@@ -47,7 +47,7 @@ func (e *kaskadExitEditor) installList() error {
 	}
 	win.SetWindowLong(list, win.GWL_STYLE, style&^win.WS_HSCROLL)
 	win.SetWindowPos(list, 0, 0, 0, 0, 0, win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOZORDER|win.SWP_NOACTIVATE|win.SWP_FRAMECHANGED)
-	e.list.SizeChanged().Attach(e.setRowHeight)
+	e.list.SizeChanged().Attach(e.resizeList)
 	e.list.Disposing().Attach(func() {
 		e.cancelDrag()
 		delete(exitLists, list)
@@ -67,6 +67,15 @@ func (e *kaskadExitEditor) setRowHeight() {
 		e.dpi = dpi
 		win.SendMessage(e.list.Handle(), win.LB_SETITEMHEIGHT, 0, uintptr(e.rowHeight()))
 	}
+}
+
+func (e *kaskadExitEditor) resizeList() {
+	e.setRowHeight()
+	width := e.list.ClientBoundsPixels().Width
+	if width > 0 {
+		win.SendMessage(e.list.Handle(), win.LB_SETCOLUMNWIDTH, uintptr(width), 0)
+	}
+	e.list.Invalidate()
 }
 
 func (e *kaskadExitEditor) rowHeight() int { return e.list.IntFrom96DPI(46) }
