@@ -52,47 +52,14 @@ func (b *kaskadUI) frame(parent walk.Container, color walk.Color) (c *walk.Compo
 	return
 }
 
-// A card's outer frame is the outline; the sole child is inset by one
-// scaled pixel. Both windows are clipped so native controls cannot paint
-// rectangular corners over the outline.
+// A card's outer frame is a one-pixel outline; the child is inset by that
+// pixel. Cards are deliberately rectangular, matching the rest of the shell.
 func (b *kaskadUI) cardFrame(parent walk.Container) *walk.Composite {
-	return b.outlinedFrame(parent, kCardRadius)
-}
-
-func (b *kaskadUI) outlinedFrame(parent walk.Container, radius int) *walk.Composite {
 	card := b.frame(parent, kCardStroke)
 	if b.err == nil {
 		card.SetLayout(newKaskadLayout(kCardInset))
-		roundKaskadWindow(card, radius)
 	}
 	return card
-}
-
-const kCardRadius = 13
-
-func roundKaskadWindow(w walk.Window, radius int) {
-	if kHighContrast() {
-		return
-	}
-	lastSize, lastRadius := walk.Size{}, 0
-	apply := func() {
-		size := w.BoundsPixels().Size()
-		r := walk.IntFrom96DPI(radius, w.DPI())
-		if size.Width <= 0 || size.Height <= 0 || size == lastSize && r == lastRadius {
-			return
-		}
-		lastSize, lastRadius = size, r
-		d := min(2*r, size.Width, size.Height)
-		region, _, _ := kCreateRoundRgn.Call(0, 0, uintptr(size.Width+1), uintptr(size.Height+1), uintptr(d), uintptr(d))
-		if region != 0 {
-			if ok, _, _ := kSetWindowRgn.Call(uintptr(w.Handle()), region, 1); ok == 0 {
-				win.DeleteObject(win.HGDIOBJ(region))
-			}
-		}
-	}
-	w.SizeChanged().Attach(apply)
-	w.VisibleChanged().Attach(apply)
-	apply()
 }
 
 func (b *kaskadUI) surface(w walk.Window, color walk.Color) {
@@ -189,13 +156,11 @@ func (b *kaskadUI) input(parent walk.Container) (input *walk.LineEdit) {
 		}
 		return
 	}
-	const radius = 7
-	frame := b.outlinedFrame(parent, radius)
+	frame := b.cardFrame(parent)
 	fill := b.frame(frame, kBackground)
 	if b.err == nil {
 		frame.SetMinMaxSize(walk.Size{Height: 31}, walk.Size{Height: 31})
 		fill.SetLayout(newKaskadLayout(kInputText))
-		roundKaskadWindow(fill, radius-1)
 		input, b.err = walk.NewLineEdit(fill)
 	}
 	if b.err == nil {
@@ -294,9 +259,7 @@ var (
 	kGdi            = windows.NewLazySystemDLL("gdi32.dll")
 	kCreateBrush    = kGdi.NewProc("CreateSolidBrush")
 	kCreatePen      = kGdi.NewProc("CreatePen")
-	kCreateRoundRgn = kGdi.NewProc("CreateRoundRectRgn")
 	kUser32         = windows.NewLazySystemDLL("user32.dll")
-	kSetWindowRgn   = kUser32.NewProc("SetWindowRgn")
 	kFillRect       = kUser32.NewProc("FillRect")
 )
 
@@ -482,15 +445,8 @@ func kFill(dc win.HDC, r win.RECT, color walk.Color) {
 	win.DeleteObject(win.HGDIOBJ(brush))
 }
 
-func kRoundedButton(dc win.HDC, r win.RECT, under, color walk.Color, diameter int32) {
-	kFill(dc, r, under)
-	brush, _, _ := kCreateBrush.Call(uintptr(color))
-	oldBrush := win.SelectObject(dc, win.HGDIOBJ(brush))
-	oldPen := win.SelectObject(dc, win.GetStockObject(win.NULL_PEN))
-	win.RoundRect(dc, r.Left, r.Top, r.Right, r.Bottom, diameter, diameter)
-	win.SelectObject(dc, oldBrush)
-	win.SelectObject(dc, oldPen)
-	win.DeleteObject(win.HGDIOBJ(brush))
+func kRoundedButton(dc win.HDC, r win.RECT, _ walk.Color, color walk.Color, _ int32) {
+	kFill(dc, r, color)
 }
 
 func kDot(dc win.HDC, x, y, radius int32, color walk.Color) {
@@ -501,11 +457,11 @@ func kDot(dc win.HDC, x, y, radius int32, color walk.Color) {
 	win.DeleteObject(win.HGDIOBJ(brush))
 }
 
-func kRoundedOutline(dc win.HDC, r win.RECT, diameter int32, color walk.Color) {
+func kRoundedOutline(dc win.HDC, r win.RECT, _ int32, color walk.Color) {
 	pen, _, _ := kCreatePen.Call(0, 1, uintptr(color))
 	oldPen := win.SelectObject(dc, win.HGDIOBJ(pen))
 	oldBrush := win.SelectObject(dc, win.GetStockObject(win.HOLLOW_BRUSH))
-	win.RoundRect(dc, r.Left, r.Top, r.Right, r.Bottom, diameter, diameter)
+	win.Rectangle_(dc, r.Left, r.Top, r.Right, r.Bottom)
 	win.SelectObject(dc, oldBrush)
 	win.SelectObject(dc, oldPen)
 	win.DeleteObject(win.HGDIOBJ(pen))

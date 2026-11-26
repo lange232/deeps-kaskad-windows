@@ -137,10 +137,10 @@ func (l *kaskadLayoutItem) PerformLayout() []walk.LayoutResultItem {
 		}
 	case kAdvancedTunnels: // Selected tunnel details, then persistent actions.
 		side := px(24)
-		body := walk.Rectangle{X: side, Width: max(0, size.Width-2*side), Height: size.Height}
+		body := walk.Rectangle{X: side, Y: px(20), Width: max(0, size.Width-2*side), Height: max(0, size.Height-px(20)-px(16))}
 		actions := min(px(42), body.Height)
-		add(0, walk.Rectangle{Width: body.Width, Height: max(0, body.Height-actions-px(8))})
-		add(1, walk.Rectangle{Y: max(0, body.Height-actions), Width: body.Width, Height: actions})
+		add(0, walk.Rectangle{X: body.X, Y: body.Y, Width: body.Width, Height: max(0, body.Height-actions-px(8))})
+		add(1, walk.Rectangle{X: body.X, Y: body.Y + max(0, body.Height-actions), Width: body.Width, Height: actions})
 	}
 	return result
 }

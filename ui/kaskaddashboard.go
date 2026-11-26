@@ -29,7 +29,6 @@ func (p *kaskadPage) buildDashboard() error {
 	p.signInBox = b.cardFrame(p)
 	signIn := b.column(p.signInBox, 24, kCard)
 	if b.err == nil {
-		roundKaskadWindow(signIn, kCardRadius-1)
 	}
 	brandRow := b.row(signIn)
 	if b.err == nil {
@@ -64,7 +63,6 @@ func (p *kaskadPage) buildDashboard() error {
 	hero := b.row(heroCard)
 	if b.err == nil {
 		b.surface(hero, kCard)
-		roundKaskadWindow(hero, kCardRadius-1)
 		hero.Layout().SetMargins(walk.Margins{HNear: 16, VNear: 16, HFar: 16, VFar: 16})
 		heroCard.SetMinMaxSize(walk.Size{Height: 113}, walk.Size{Height: 113})
 	}
@@ -98,7 +96,6 @@ func (p *kaskadPage) buildDashboard() error {
 	settingsCard := b.cardFrame(p.connectionMenu)
 	settingsRows := b.column(settingsCard, 0, kCardStroke)
 	if b.err == nil {
-		roundKaskadWindow(settingsRows, kCardRadius-1)
 		settingsRows.Layout().SetSpacing(1)
 	}
 	p.homeExits = b.settingsRow(settingsRows, ktext("Internet exits", "Интернет-выходы"), kButtonExits, p.openOwnExits)

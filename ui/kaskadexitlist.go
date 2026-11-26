@@ -47,7 +47,6 @@ func (e *kaskadExitEditor) installList() error {
 	}
 	win.SetWindowLong(list, win.GWL_STYLE, style&^win.WS_HSCROLL)
 	win.SetWindowPos(list, 0, 0, 0, 0, 0, win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOZORDER|win.SWP_NOACTIVATE|win.SWP_FRAMECHANGED)
-	roundKaskadWindow(e.list, kCardRadius-1)
 	e.list.SizeChanged().Attach(e.setRowHeight)
 	e.list.Disposing().Attach(func() {
 		e.cancelDrag()
