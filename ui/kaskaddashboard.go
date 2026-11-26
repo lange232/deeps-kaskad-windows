@@ -105,33 +105,10 @@ func (p *kaskadPage) buildDashboard() error {
 		p.exitEditor, b.err = newKaskadExitEditor(p)
 	}
 
-	p.devicesBox = b.column(p, 18, kSurface)
-	b.label(p.devicesBox, ktext("Devices", "Устройства"), kText, 22)
-	p.configs = b.combo(p.devicesBox)
-	p.devicesStatus = b.label(p.devicesBox, "", kMuted, 0)
-	for _, action := range []struct {
-		text string
-		run  func()
-	}{
-		{ktext("Internet exits", "Интернет-выходы"), p.manageExits},
-		{ktext("Subnets", "Подсети"), p.manageSubnets},
-		{ktext("Traffic history (24 h)", "История трафика (24 ч)"), p.showTraffic},
-		{ktext("Enable / disable on server…", "Включить / отключить на сервере…"), p.toggleConfig},
-		{ktext("Delete from server…", "Удалить с сервера…"), p.deleteConfig},
-	} {
-		p.configActions = append(p.configActions, b.button(p.devicesBox, action.text, false, func() {
-			p.configTarget = 0
-			action.run()
-		}))
+	if p.devicesBox, b.err = p.buildDevices(p, b); b.err != nil {
+		return b.err
 	}
-	row := b.row(p.devicesBox)
-	b.button(row, ktext("Refresh", "Обновить"), false, p.refreshAccount)
-	p.logout = b.button(row, ktext("Sign out", "Выйти из аккаунта"), false, p.signOut)
-	b.spacer(p.devicesBox)
 	p.status = b.label(p, "", kMuted, 0)
-	if b.err == nil {
-		p.configs.CurrentIndexChanged().Attach(p.updateControls)
-	}
 	return b.err
 }
 
@@ -212,13 +189,6 @@ func (p *kaskadPage) updateDashboard() {
 		p.handshakeStatus.SetText(fmt.Sprintf(ktext("Last handshake: %d s ago", "Последний обмен: %d с назад"), int(elapsed/time.Second)))
 	} else {
 		p.handshakeStatus.SetText(handshakeText(device.Handshake))
-	}
-	selected := p.selected()
-	if selected.ID > 0 {
-		p.devicesStatus.SetText(ktext("Upload: ", "Отправлено: ") + transferText(selected.RX) + "  ·  " +
-			ktext("Download: ", "Получено: ") + transferText(selected.TX) + "\n" + handshakeText(selected.Handshake))
-	} else {
-		p.devicesStatus.SetText(ktext("No profiles to display", "Нет профилей для отображения"))
 	}
 	p.status.SetVisible(p.status.Text() != "")
 }

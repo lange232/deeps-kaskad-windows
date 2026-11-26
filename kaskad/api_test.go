@@ -176,3 +176,28 @@ func TestErrorsDoNotExposeBody(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateNamedDevice(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/me/configs" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if err := r.ParseForm(); err != nil {
+			t.Fatal(err)
+		}
+		if r.Form.Has("device_id") {
+			t.Error("a new device must not send this PC's device_id")
+		}
+		if r.Form.Get("name") != "phone" {
+			t.Errorf("unexpected name: %q", r.Form.Get("name"))
+		}
+		fmt.Fprint(w, `{"config":{"id":9,"name":"phone","enabled":true}}`)
+	}))
+	defer server.Close()
+	cfg, err := testClient(t, server, "session").CreateNamed(context.Background(), "phone")
+	if err != nil || cfg.ID != 9 {
+		t.Fatalf("CreateNamed failed: %+v, %v", cfg, err)
+	}
+}

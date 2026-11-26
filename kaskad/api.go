@@ -14,14 +14,17 @@ import (
 )
 
 type Config struct {
-	ID        int    `json:"id"`
-	Name      string `json:"name"`
-	DeviceID  string `json:"device_id"`
-	Enabled   bool   `json:"enabled"`
-	Internet  bool   `json:"internet"`
-	Handshake int64  `json:"handshake"`
-	RX        uint64 `json:"rx"`
-	TX        uint64 `json:"tx"`
+	ID        int      `json:"id"`
+	Name      string   `json:"name"`
+	DeviceID  string   `json:"device_id"`
+	IP        string   `json:"ip"`
+	Enabled   bool     `json:"enabled"`
+	Internet  bool     `json:"internet"`
+	Handshake int64    `json:"handshake"`
+	RX        uint64   `json:"rx"`
+	TX        uint64   `json:"tx"`
+	RemoteIP  string   `json:"remote_ip"`
+	Exits     []string `json:"exits"`
 }
 
 type Account struct {
@@ -159,6 +162,22 @@ func (c *Client) Logout(ctx context.Context) error {
 func (c *Client) Create(ctx context.Context, device string) (cfg Config, err error) {
 	var result struct{ Config Config }
 	err = c.request(ctx, "POST", "/api/me/configs", nil, url.Values{"device_id": {device}, "name": {"windows"}}, &result)
+	if err == nil && result.Config.ID <= 0 {
+		err = errors.New("Kaskad returned an invalid configuration")
+	}
+	return result.Config, err
+}
+
+// CreateNamed creates a configuration for another device. It deliberately
+// omits device_id: the server must generate independent keys instead of
+// returning this PC's configuration.
+func (c *Client) CreateNamed(ctx context.Context, name string) (cfg Config, err error) {
+	form := url.Values{}
+	if name != "" {
+		form.Set("name", name)
+	}
+	var result struct{ Config Config }
+	err = c.request(ctx, "POST", "/api/me/configs", nil, form, &result)
 	if err == nil && result.Config.ID <= 0 {
 		err = errors.New("Kaskad returned an invalid configuration")
 	}

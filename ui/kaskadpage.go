@@ -18,36 +18,46 @@ import (
 
 type kaskadPage struct {
 	*walk.Composite
-	ctx                                                   context.Context
-	settings                                              kaskad.Settings
-	client                                                *kaskad.Client
-	server                                                *walk.LineEdit
-	email                                                 *walk.LineEdit
-	password                                              *walk.LineEdit
-	configs                                               *walk.ComboBox
-	status                                                *walk.TextLabel
-	login, logout                                         *walk.PushButton
-	refresh                                               *walk.PushButton
-	provision                                             *walk.PushButton
-	configActions                                         []*walk.PushButton
-	account                                               kaskad.Account
-	busy                                                  bool
-	localBusy, statusBusy                                 bool
-	requestRevision                                       uint64
-	storageOK                                             bool
-	signInBox, homeBox, devicesBox                        *walk.Composite
-	onDevices                                             bool
-	vpnStatus, exitStatus, handshakeStatus, devicesStatus *walk.TextLabel
-	connect, editApps, homeExits, homeSubnets             *walk.PushButton
-	local                                                 *manager.Tunnel
-	localState                                            manager.TunnelState
-	configTarget                                          int
-	exitSummary                                           string
-	renderAccount                                         func(string)
-	details                                               dashboardDetails
-	detailsRevision                                       uint64
-	connectionArea, connectionMenu                        *walk.Composite
-	exitEditor                                            *kaskadExitEditor
+	ctx                                          context.Context
+	settings                                     kaskad.Settings
+	client                                       *kaskad.Client
+	server                                       *walk.LineEdit
+	email                                        *walk.LineEdit
+	password                                     *walk.LineEdit
+	status                                       *walk.TextLabel
+	login, logout                                *walk.PushButton
+	refresh                                      *walk.PushButton
+	provision                                    *walk.PushButton
+	account                                      kaskad.Account
+	busy                                         bool
+	localBusy, statusBusy                        bool
+	requestRevision                              uint64
+	storageOK                                    bool
+	signInBox, homeBox, devicesBox               *walk.Composite
+	onDevices                                    bool
+	vpnStatus, exitStatus, handshakeStatus       *walk.TextLabel
+	deviceList                                   *deviceList
+	deviceCount, deviceName, deviceThisPC        *walk.TextLabel
+	deviceState, deviceIP, deviceRemote          *walk.TextLabel
+	deviceHandshake, deviceTraffic, deviceExits  *walk.TextLabel
+	deviceInternet                               *walk.TextLabel
+	deviceAddRow                                 *walk.Composite
+	deviceNameEdit                               *walk.LineEdit
+	deviceAdd, deviceAddCancel, deviceRefresh    *walk.PushButton
+	deviceSave, deviceExitsBtn, deviceSubnetsBtn *walk.PushButton
+	deviceTrafficBtn, deviceToggle, deviceDelete *walk.PushButton
+	selectedDeviceID                             int
+	devicesBusy                                  bool
+	connect, editApps, homeExits, homeSubnets    *walk.PushButton
+	local                                        *manager.Tunnel
+	localState                                   manager.TunnelState
+	configTarget                                 int
+	exitSummary                                  string
+	renderAccount                                func(string)
+	details                                      dashboardDetails
+	detailsRevision                              uint64
+	connectionArea, connectionMenu               *walk.Composite
+	exitEditor                                   *kaskadExitEditor
 }
 
 func newKaskadPage(parent walk.Container) (*kaskadPage, error) {
@@ -114,16 +124,14 @@ func kaskadButton(parent walk.Container, text string, clicked func()) (*walk.Pus
 }
 
 func (p *kaskadPage) selected() kaskad.Config {
-	if p.configTarget > 0 {
-		for _, cfg := range p.account.Configs {
-			if cfg.ID == p.configTarget {
-				return cfg
-			}
-		}
-		return kaskad.Config{}
+	id := p.configTarget
+	if id == 0 {
+		id = p.selectedDeviceID
 	}
-	if i := p.configs.CurrentIndex(); i >= 0 && i < len(p.account.Configs) {
-		return p.account.Configs[i]
+	for _, cfg := range p.account.Configs {
+		if cfg.ID == id {
+			return cfg
+		}
 	}
 	return kaskad.Config{}
 }
@@ -137,9 +145,20 @@ func (p *kaskadPage) updateControls() {
 	p.logout.SetEnabled(!p.busy && in)
 	p.refresh.SetEnabled(!p.busy && in)
 	p.provision.SetEnabled(!p.busy && in)
-	p.configs.SetEnabled(!p.busy && in)
-	for _, b := range p.configActions {
-		b.SetEnabled(!p.busy && in && p.selected().ID > 0)
+	if p.deviceList != nil {
+		p.deviceList.SetEnabled(!p.busy && in)
+	}
+	if p.deviceAdd != nil {
+		p.deviceAdd.SetEnabled(!p.busy && in)
+	}
+	if p.deviceRefresh != nil {
+		p.deviceRefresh.SetEnabled(!p.busy && in)
+	}
+	selected := in && !p.busy && p.selected().ID > 0
+	for _, button := range []*walk.PushButton{p.deviceSave, p.deviceExitsBtn, p.deviceSubnetsBtn, p.deviceTrafficBtn, p.deviceToggle, p.deviceDelete} {
+		if button != nil {
+			button.SetEnabled(selected)
+		}
 	}
 	p.updateDashboard()
 }
@@ -198,31 +217,11 @@ func (p *kaskadPage) showError(err error) {
 
 func (p *kaskadPage) setAccount(account kaskad.Account, preferred int) {
 	p.account = account
-	items := make([]string, 0, len(account.Configs))
-	index := -1
-	for i, cfg := range account.Configs {
-		state := ktext("enabled", "включено")
-		if !cfg.Enabled {
-			state = ktext("disabled", "отключено")
-		}
-		local := ""
-		if p.settings.DeviceID == cfg.DeviceID {
-			local = " — " + ktext("this PC", "этот ПК")
-			if preferred == 0 {
-				index = i
-			}
-		}
-		if preferred > 0 && cfg.ID == preferred {
-			index = i
-		}
-		items = append(items, l18n.Sprintf("%s — %s%s", cfg.Name, state, local))
+	p.configTarget = 0
+	if p.deviceList != nil {
+		p.updateDevices(preferred)
 	}
-	if index < 0 && len(items) != 0 {
-		index = 0
-	}
-	p.configs.SetModel(items)
-	p.configs.SetCurrentIndex(index)
-	if p.client != nil {
+	if p.client != nil && p.status != nil {
 		p.status.SetText("")
 	}
 }
