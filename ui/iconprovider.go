@@ -8,8 +8,8 @@ package ui
 import (
 	"github.com/lxn/walk"
 
-	"github.com/amnezia-vpn/amneziawg-windows-client/l18n"
-	"github.com/amnezia-vpn/amneziawg-windows-client/manager"
+	"deepskaskad/windows/l18n"
+	"deepskaskad/windows/manager"
 )
 
 type widthAndState struct {
@@ -136,7 +136,7 @@ func loadLogoIcon(size int) (icon *walk.Icon, err error) {
 	if icon != nil {
 		return
 	}
-	icon, err = walk.NewIconFromResourceIdWithSize(7, walk.Size{size, size})
+	icon, err = walk.NewIconFromResourceIdWithSize(6, walk.Size{size, size})
 	if err == nil {
 		cachedLogoIconsForWidth[size] = icon
 	}

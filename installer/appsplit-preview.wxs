@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <?define KaskadUpgradeCode = "f78e8ea7-4407-441b-a36e-13a679107fb7"?>
+  <Product Id="*" Name="DEEPS KASKAD (x64)" Language="1033" Version="$(var.KASKAD_VERSION)" Manufacturer="DEEPS KASKAD" UpgradeCode="$(var.KaskadUpgradeCode)">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Description="DEEPS KASKAD VPN client for Windows"/>
+    <Media Id="1" Cabinet="payload.cab" EmbedCab="yes"/>
+    <!-- Preview builds had temporary 3.1.x version numbers under this same
+         UpgradeCode. Migrate them but reject actual future releases. -->
+    <Upgrade Id="$(var.KaskadUpgradeCode)">
+      <UpgradeVersion Maximum="$(var.KASKAD_VERSION)" IncludeMaximum="yes" Property="KASKAD_OLDER_OR_SAME" MigrateFeatures="yes"/>
+      <UpgradeVersion Minimum="3.1.1" Maximum="3.1.5" IncludeMinimum="yes" IncludeMaximum="yes" Property="KASKAD_LEGACY_PREVIEW" MigrateFeatures="yes"/>
+      <UpgradeVersion Minimum="$(var.KASKAD_VERSION)" Maximum="$(var.KASKAD_VERSION)" IncludeMinimum="yes" IncludeMaximum="yes" OnlyDetect="yes" Property="KASKAD_SAME"/>
+      <UpgradeVersion Minimum="$(var.KASKAD_VERSION)" Maximum="3.1.1" IncludeMinimum="no" IncludeMaximum="no" OnlyDetect="yes" Property="KASKAD_NEWER"/>
+      <UpgradeVersion Minimum="3.1.5" IncludeMinimum="no" OnlyDetect="yes" Property="KASKAD_NEWER_PREVIEW"/>
+    </Upgrade>
+    <Condition Message="This version of DEEPS KASKAD is already installed. Uninstall it before repairing or reinstalling. A newer version also blocks this installer.">Installed OR (NOT KASKAD_NEWER AND NOT KASKAD_NEWER_PREVIEW AND NOT KASKAD_SAME)</Condition>
+    <InstallExecuteSequence>
+      <RemoveExistingProducts After="InstallValidate"/>
+    </InstallExecuteSequence>
+    <Icon Id="DeepsKaskad.ico" SourceFile="deeps-kaskad.ico"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder"><Directory Id="APP" Name="DEEPS KASKAD">
+        <Component Id="Client" Guid="*" Win64="yes">
+          <File Id="ClientExe" Source="amneziawg.exe" KeyPath="yes"/>
+          <!-- The preview used the same service name from its own directory.
+               Remove it on install and uninstall so the app can recreate it
+               pointing at this executable. -->
+          <ServiceControl Id="RemoveLegacyManager" Name="AmneziaWGManager" Stop="both" Remove="both" Wait="yes"/>
+          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="DEEPS KASKAD" Description="DEEPS KASKAD VPN client" Target="[#ClientExe]" WorkingDirectory="APP" Icon="DeepsKaskad.ico" IconIndex="0" Advertise="no"/>
+          <File Id="Wintun" Source="wintun.dll"/>
+          <File Id="License" Source="COPYING"/>
+          <File Id="TunnelLicense" Source="Tunnel-LICENSE.md"/>
+          <File Id="MPL" Source="Mullvad-LICENSE-MPL.txt"/>
+          <File Id="WintunLicense" Source="Wintun-LICENSE.txt"/>
+          <File Id="Notes" Source="app-split-tunnel.md"/>
+          <File Id="KaskadNotes" Source="kaskad.md"/>
+        </Component>
+      </Directory></Directory>
+      <Directory Id="ProgramMenuFolder"/>
+      <Directory Id="System64Folder"><Directory Id="Drivers" Name="drivers">
+        <Component Id="Driver" Guid="*" Win64="yes">
+          <File Id="DriverSys" Name="DEEPSKASKADSplit.sys" Source="mullvad-split-tunnel.sys" KeyPath="yes"/>
+          <ServiceControl Id="RemovePreviewDriver" Name="DEEPSKASKADSplit" Stop="both" Remove="both" Wait="yes"/>
+          <ServiceControl Id="RemoveLegacyDriver" Name="AmneziaWGAppSplit" Stop="both" Remove="both" Wait="yes"/>
+        </Component>
+      </Directory></Directory>
+    </Directory>
+    <Feature Id="Main" Title="Client and app exclusions" Level="1">
+      <ComponentRef Id="Client"/><ComponentRef Id="Driver"/>
+    </Feature>
+    <Property Id="ARPPRODUCTICON" Value="DeepsKaskad.ico"/>
+  </Product>
+</Wix>

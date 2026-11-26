@@ -8,9 +8,9 @@ package ui
 import (
 	"github.com/lxn/walk"
 
-	"github.com/amnezia-vpn/amneziawg-windows-client/l18n"
-	"github.com/amnezia-vpn/amneziawg-windows-client/manager"
-	"github.com/amnezia-vpn/amneziawg-windows-client/updater"
+	"deepskaskad/windows/l18n"
+	"deepskaskad/windows/manager"
+	"deepskaskad/windows/updater"
 )
 
 type UpdatePage struct {

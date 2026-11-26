@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/amnezia-vpn/amneziawg-windows-client/l18n"
-	"github.com/amnezia-vpn/amneziawg-windows-client/manager"
+	"deepskaskad/windows/l18n"
+	"deepskaskad/windows/manager"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 
 	"github.com/lxn/walk"
@@ -169,8 +169,8 @@ func (tray *Tray) addTunnelAction(tunnel *manager.Tunnel) {
 			if err != nil {
 				tray.mtw.Synchronize(func() {
 					raise(tray.mtw.Handle())
-					tray.mtw.tunnelsPage.listView.selectTunnel(tclosure.Name)
-					tray.mtw.tabs.SetCurrentIndex(0)
+					tray.mtw.advanced.selectTunnel(tclosure.Name)
+					tray.mtw.showAdvanced(0)
 					if oldState == manager.TunnelUnknown {
 						showErrorCustom(tray.mtw, l18n.Sprintf("Failed to determine tunnel state"), err.Error())
 					} else if oldState == manager.TunnelStopped {
@@ -288,7 +288,7 @@ func (tray *Tray) updateGlobalState(globalState manager.TunnelState) {
 	actions := tray.ContextMenu().Actions()
 	statusAction := actions.At(0)
 
-	tray.SetToolTip(l18n.Sprintf("AmneziaWG: %s", textForState(globalState, true)))
+	tray.SetToolTip(kaskadBrand + ": " + textForState(globalState, true))
 	stateText := textForState(globalState, false)
 	stateIcon, err := iconForState(globalState, 16)
 	if err == nil {
@@ -347,10 +347,7 @@ func (tray *Tray) UpdateFound() {
 	action.SetImage(menuIcon)
 	action.SetDefault(true)
 	showUpdateTab := func() {
-		if !tray.mtw.Visible() {
-			tray.mtw.tunnelsPage.listView.SelectFirstActiveTunnel()
-		}
-		tray.mtw.tabs.SetCurrentIndex(2)
+		tray.mtw.showAdvanced(1)
 		raise(tray.mtw.Handle())
 	}
 	action.Triggered().Attach(showUpdateTab)
@@ -373,8 +370,7 @@ func (tray *Tray) UpdateFound() {
 }
 
 func (tray *Tray) onManageTunnels() {
-	tray.mtw.tunnelsPage.listView.SelectFirstActiveTunnel()
-	tray.mtw.tabs.SetCurrentIndex(0)
+	tray.mtw.showAdvanced(0)
 	raise(tray.mtw.Handle())
 }
 
@@ -387,6 +383,7 @@ func (tray *Tray) onAbout() {
 }
 
 func (tray *Tray) onImport() {
+	tray.mtw.showAdvanced(0)
 	raise(tray.mtw.Handle())
-	tray.mtw.tunnelsPage.onImport()
+	tray.mtw.advanced.importTunnels()
 }

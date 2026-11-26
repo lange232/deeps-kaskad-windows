@@ -20,12 +20,13 @@ import (
 
 	"github.com/amnezia-vpn/amneziawg-windows/v3/tunnel"
 
-	"github.com/amnezia-vpn/amneziawg-windows-client/elevate"
-	"github.com/amnezia-vpn/amneziawg-windows-client/l18n"
-	"github.com/amnezia-vpn/amneziawg-windows-client/manager"
-	"github.com/amnezia-vpn/amneziawg-windows-client/ringlogger"
-	"github.com/amnezia-vpn/amneziawg-windows-client/ui"
-	"github.com/amnezia-vpn/amneziawg-windows-client/updater"
+	"deepskaskad/windows/elevate"
+	"deepskaskad/windows/l18n"
+	"deepskaskad/windows/manager"
+	"deepskaskad/windows/ringlogger"
+	"deepskaskad/windows/ui"
+	"deepskaskad/windows/updater"
+	"deepskaskad/windows/version"
 )
 
 func setLogFile() {
@@ -103,7 +104,7 @@ func checkForWow64() {
 		fatalf("Unable to determine whether the process is running under WOW64: %v", err)
 	}
 	if b {
-                fatalf("You must use the native version of AmneziaWG on this computer.")
+		fatalf("You must use the native version of %s on this computer.", version.ProductName)
 	}
 }
 
@@ -116,14 +117,14 @@ func checkForAdminGroup() {
 	}
 	defer processToken.Close()
 	if !elevate.TokenIsElevatedOrElevatable(processToken) {
-                fatalf("AmneziaWG may only be used by users who are a member of the Builtin %s group.", elevate.AdminGroupName())
+		fatalf("%s may only be used by users who are a member of the Builtin %s group.", version.ProductName, elevate.AdminGroupName())
 	}
 }
 
 func checkForAdminDesktop() {
 	adminDesktop, err := elevate.IsAdminDesktop()
 	if !adminDesktop && err == nil {
-                fatalf("AmneziaWG is running, but the UI is only accessible from desktops of the Builtin %s group.", elevate.AdminGroupName())
+		fatalf("%s is running, but the UI is only accessible from desktops of the Builtin %s group.", version.ProductName, elevate.AdminGroupName())
 	}
 }
 
@@ -182,7 +183,7 @@ func main() {
 		}
 		checkForAdminDesktop()
 		time.Sleep(30 * time.Second)
-                fatalf("AmneziaWG system tray icon did not appear after 30 seconds.")
+		fatalf("%s system tray icon did not appear after 30 seconds.", version.ProductName)
 		return
 	case "/uninstallmanagerservice":
 		if len(os.Args) != 2 {

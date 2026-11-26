@@ -10,9 +10,9 @@ import (
 	"time"
 	_ "unsafe"
 
-	"github.com/amnezia-vpn/amneziawg-windows-client/services"
-	"github.com/amnezia-vpn/amneziawg-windows-client/updater"
-	"github.com/amnezia-vpn/amneziawg-windows-client/version"
+	"deepskaskad/windows/services"
+	"deepskaskad/windows/updater"
+	"deepskaskad/windows/version"
 )
 
 //go:linkname fastrandn runtime.fastrandn

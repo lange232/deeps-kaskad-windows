@@ -1,0 +1,17 @@
+DEEPS KASKAD for Windows
+
+This repository is a fork of the AmneziaWG Windows Client:
+https://github.com/amnezia-vpn/amneziawg-windows-client
+
+Upstream history is retained. The Windows tunnel module is based on:
+https://github.com/amnezia-vpn/amneziawg-windows
+
+Changes in this fork include the Kaskad panel integration, device and
+exits/subnets screens, Windows app exclusions, the DEEPS KASKAD interface,
+and an independent MSI build. The fork is not an official Amnezia build and
+does not use the upstream release or update feeds.
+
+The client remains MIT-licensed; see COPYING. The tunnel module under
+third_party/amneziawg-windows and the bundled Wintun and Mullvad split-tunnel
+driver retain their own licenses, included with the MSI and documented in
+docs/app-split-tunnel.md.

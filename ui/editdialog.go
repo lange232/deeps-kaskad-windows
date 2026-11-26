@@ -7,15 +7,16 @@ package ui
 
 import (
 	"net"
+	"runtime"
 	"strings"
 
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
 	"golang.org/x/sys/windows"
 
-	"github.com/amnezia-vpn/amneziawg-windows-client/l18n"
-	"github.com/amnezia-vpn/amneziawg-windows-client/manager"
-	"github.com/amnezia-vpn/amneziawg-windows-client/ui/syntax"
+	"deepskaskad/windows/l18n"
+	"deepskaskad/windows/manager"
+	"deepskaskad/windows/ui/syntax"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 )
 
@@ -26,6 +27,7 @@ type EditDialog struct {
 	syntaxEdit                      *syntax.SyntaxEdit
 	blockUntunneledTrafficCB        *walk.CheckBox
 	saveButton                      *walk.PushButton
+	excludedAppsButton              *walk.PushButton
 	config                          conf.Config
 	lastPrivateKey                  string
 	blockUntunneledTraficCheckGuard bool
@@ -63,7 +65,10 @@ func newEditDialog(owner walk.Form, tunnel *manager.Tunnel) (*EditDialog, error)
 		pk, _ := conf.NewPrivateKey()
 		dlg.config = conf.Config{Interface: conf.Interface{PrivateKey: *pk}}
 	} else {
-		dlg.config, _ = tunnel.StoredConfig()
+		dlg.config, err = tunnel.StoredConfig()
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	layout := walk.NewGridLayout()
@@ -78,7 +83,7 @@ func newEditDialog(owner walk.Form, tunnel *manager.Tunnel) (*EditDialog, error)
 	dlg.SetIcon(owner.Icon())
 	dlg.SetTitle(title)
 	dlg.SetLayout(layout)
-	dlg.SetMinMaxSize(walk.Size{500, 500}, walk.Size{0, 0})
+	dlg.SetMinMaxSize(walk.Size{600, 500}, walk.Size{0, 0})
 	if icon, err := loadSystemIcon("imageres", -114, 32); err == nil {
 		dlg.SetIcon(icon)
 	}
@@ -135,6 +140,21 @@ func newEditDialog(owner walk.Form, tunnel *manager.Tunnel) (*EditDialog, error)
 	dlg.blockUntunneledTrafficCB.CheckedChanged().Attach(dlg.onBlockUntunneledTrafficCBCheckedChanged)
 
 	walk.NewHSpacer(buttonsContainer)
+
+	if runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64" {
+		if dlg.excludedAppsButton, err = walk.NewPushButton(buttonsContainer); err != nil {
+			return nil, err
+		}
+		dlg.updateExcludedAppsButton()
+		dlg.excludedAppsButton.Clicked().Attach(func() {
+			apps, err := pickExcludedApps(dlg, dlg.config.ExcludedApps)
+			if showError(err, dlg) || apps == nil {
+				return
+			}
+			dlg.config.ExcludedApps = apps
+			dlg.updateExcludedAppsButton()
+		})
+	}
 
 	if dlg.saveButton, err = walk.NewPushButton(buttonsContainer); err != nil {
 		return nil, err
@@ -349,6 +369,15 @@ func (dlg *EditDialog) onSaveButtonClicked() {
 		return
 	}
 
+	cfg.ExcludedApps = dlg.config.ExcludedApps
+	if err := cfg.ValidateAppExclusions(); err != nil {
+		showErrorCustom(dlg, l18n.Sprintf("Invalid application exclusions"), err.Error())
+		return
+	}
 	dlg.config = *cfg
 	dlg.Accept()
+}
+
+func (dlg *EditDialog) updateExcludedAppsButton() {
+	dlg.excludedAppsButton.SetText(l18n.Sprintf("Excluded apps (%d)…", len(dlg.config.ExcludedApps)))
 }

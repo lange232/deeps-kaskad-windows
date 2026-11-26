@@ -15,9 +15,9 @@ import (
 	"github.com/lxn/win"
 	"golang.org/x/sys/windows"
 
-	"github.com/amnezia-vpn/amneziawg-windows-client/l18n"
-	"github.com/amnezia-vpn/amneziawg-windows-client/manager"
-	"github.com/amnezia-vpn/amneziawg-windows-client/version"
+	"deepskaskad/windows/l18n"
+	"deepskaskad/windows/manager"
+	"deepskaskad/windows/version"
 )
 
 var (
@@ -79,7 +79,8 @@ func RunUI() {
 					tray.UpdateFound()
 				}
 			case manager.UpdateStateUpdatesDisabledUnofficialBuild:
-				mtw.SetTitle(l18n.Sprintf("%s (unsigned build, no updates)", mtw.Title()))
+				// An independent build does not use the upstream update feed.
+				// Keep the normal title instead of marking it as broken.
 			}
 		})
 	}

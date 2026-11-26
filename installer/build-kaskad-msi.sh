@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$root"
+go=${GO:-go}
+windres=${WINDRES:-x86_64-w64-mingw32-windres}
+wixl=${WIXL:-wixl}
+rsvg=${RSVG_CONVERT:-rsvg-convert}
+msiinfo=${MSIINFO:-msiinfo}
+msibuild=${MSIBUILD:-msibuild}
+for tool in "$go" "$windres" "$wixl" "$rsvg" "$msiinfo" "$msibuild" python3 curl sha256sum unzip; do
+    command -v -- "$tool" >/dev/null || { printf 'Missing tool: %s\n' "$tool" >&2; exit 1; }
+done
+python3 -c 'from PIL import Image'
+
+version=$(sed -n 's/^[[:space:]]*Number[[:space:]]*=[[:space:]]*"\([0-9.]*\)"$/\1/p' version/version.go)
+[[ $version =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { printf 'Invalid MSI version: %s\n' "$version" >&2; exit 1; }
+version_rc=${BASH_REMATCH[1]},${BASH_REMATCH[2]},${BASH_REMATCH[3]},0
+
+mkdir -p .deps .distfiles dist
+stage=$(mktemp -d "$root/.deps/build-msi.XXXXXXXX")
+resource=resources_kaskad_amd64.syso
+if [[ -e resources_amd64.syso || -e "$resource" || -L "$resource" ]]; then
+    rmdir -- "$stage"
+    printf 'Another build has a resource object in the project root. Move it aside before building.\n' >&2
+    exit 1
+fi
+trap 'rm -f -- "$root/$resource"; rm -rf -- "$stage"' EXIT
+
+fetch_checked() {
+    local destination=$1 url=$2 hash=$3
+    if [[ -f $destination ]] && printf '%s  %s\n' "$hash" "$destination" | sha256sum -c --status; then
+        return
+    fi
+    curl --proto '=https' --fail --silent --show-error --location --retry 2 --max-time 120 -o "$stage/download" "$url"
+    printf '%s  %s\n' "$hash" "$stage/download" | sha256sum -c --status
+    mv -f -- "$stage/download" "$destination"
+}
+
+fetch_checked "$root/.distfiles/wintun-0.14.1.zip" 'https://www.wintun.net/builds/wintun-0.14.1.zip' \
+    07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
+fetch_checked "$root/.distfiles/Mullvad-LICENSE-MPL.txt" \
+    'https://raw.githubusercontent.com/mullvad/win-split-tunnel/198ecde6e8cf547a01810b9ae87cefba562f7f99/LICENSE-MPL.txt' \
+    66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172
+driver=$(bash installer/fetch-split-tunnel-driver.sh amd64 | tail -n 1)
+unzip -p .distfiles/wintun-0.14.1.zip wintun/bin/amd64/wintun.dll > "$stage/wintun.dll"
+unzip -p .distfiles/wintun-0.14.1.zip wintun/LICENSE.txt > "$stage/Wintun-LICENSE.txt"
+cp -- "$driver/mullvad-split-tunnel.sys" .distfiles/Mullvad-LICENSE-MPL.txt "$stage/"
+
+mkdir -p "$stage/ui/icon"
+cp -- resources.rc manifest.xml "$stage/"
+cp -- ui/icon/deeps-kaskad.ico "$stage/ui/icon/"
+for icon in dot wireguard; do
+    "$rsvg" -w 256 -h 256 -o "$stage/$icon.png" "ui/icon/$icon.svg"
+    python3 - "$stage/$icon.png" "$stage/ui/icon/$icon.ico" <<'PY'
+from PIL import Image
+import sys
+with Image.open(sys.argv[1]) as image:
+    image.save(sys.argv[2], sizes=[(n, n) for n in (16, 20, 24, 32, 48, 64, 96, 128, 256)])
+PY
+done
+
+resolve_tool() {
+    local path
+    path=$(command -v -- "$1")
+    realpath -- "$path"
+}
+windres=$(resolve_tool "$windres")
+wixl=$(resolve_tool "$wixl")
+msiinfo=$(resolve_tool "$msiinfo")
+msibuild=$(resolve_tool "$msibuild")
+resource_flags=()
+if [[ -n ${WINDRES_CPP:-} ]]; then
+    resource_flags+=(--preprocessor="$(resolve_tool "$WINDRES_CPP")" --preprocessor-arg=-DRC_INVOKED --preprocessor-arg=-D_WIN32)
+fi
+if [[ -n ${WINDRES_INCLUDE:-} ]]; then
+    resource_flags+=(-I "$(realpath -- "$WINDRES_INCLUDE")")
+fi
+(
+    cd "$stage"
+    "$windres" "${resource_flags[@]}" -O coff -c 65001 \
+        "-DWIREGUARD_VERSION_ARRAY=$version_rc" "-DWIREGUARD_VERSION_STR=$version" \
+        -i resources.rc -o "$root/$resource"
+)
+
+export GOWORK=off
+export GOPATH=${GOPATH:-$root/.deps/gopath}
+export GOCACHE=${GOCACHE:-$root/.deps/gocache}
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 "$go" build -mod=readonly -trimpath -buildvcs=false -ldflags='-H windowsgui -s -w' -o "$stage/amneziawg.exe" .
+
+cp -- installer/appsplit-preview.wxs COPYING docs/{app-split-tunnel,kaskad}.md ui/icon/deeps-kaskad.ico "$stage/"
+cp -- third_party/amneziawg-windows/README.md "$stage/Tunnel-LICENSE.md"
+msi="deeps-kaskad-$version-x64.msi"
+(
+    cd "$stage"
+    "$wixl" -a x64 -D "KASKAD_VERSION=$version" -o "$msi" appsplit-preview.wxs
+)
+# wixl 0.106 ignores WiX's File/@Version. Windows Installer needs versioned
+# keyfiles to replace them during a major upgrade, so fill the File table
+# directly and import it back into the finished database.
+"$msiinfo" export "$stage/$msi" File > "$stage/File.idt"
+python3 - "$stage/File.idt" "$version" <<'PY'
+import sys
+path, version = sys.argv[1], sys.argv[2]
+with open(path, 'r', encoding='utf-8', newline='') as source:
+    rows = source.readlines()
+for i, line in enumerate(rows):
+    fields = line.rstrip('\r\n').split('\t')
+    if fields and fields[0] == 'ClientExe':
+        fields[4] = version + '.0'
+        rows[i] = '\t'.join(fields) + '\r\n'
+    elif fields and fields[0] == 'DriverSys':
+        fields[4] = '1.2.5.0'
+        rows[i] = '\t'.join(fields) + '\r\n'
+with open(path, 'w', encoding='utf-8', newline='') as target:
+    target.writelines(rows)
+PY
+"$msibuild" "$stage/$msi" -i "$stage/File.idt"
+mv -f -- "$stage/$msi" "$root/dist/$msi"
+sha256sum "$root/dist/$msi"

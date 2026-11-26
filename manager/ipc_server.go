@@ -19,7 +19,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 
-	"github.com/amnezia-vpn/amneziawg-windows-client/updater"
+	"deepskaskad/windows/updater"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/services"
 )
@@ -213,17 +213,36 @@ func (s *ManagerService) GlobalState() TunnelState {
 	return trackedTunnelsGlobalState()
 }
 
-func (s *ManagerService) Create(tunnelConfig *conf.Config) (*Tunnel, error) {
+func (s *ManagerService) Create(tunnelConfig *conf.Config, overwrite bool) (*Tunnel, error) {
 	if s.elevatedToken == 0 {
 		return nil, windows.ERROR_ACCESS_DENIED
 	}
-	err := tunnelConfig.Save(true)
+	err := tunnelConfig.Save(overwrite)
 	if err != nil {
 		return nil, err
 	}
 	return &Tunnel{tunnelConfig.Name}, nil
 	// TODO: handle already existing situation
 	// TODO: handle already running and existing situation
+}
+
+func (s *ManagerService) setAppExclusions(name string, apps []string) error {
+	if s.elevatedToken == 0 {
+		return windows.ERROR_ACCESS_DENIED
+	}
+	state, err := s.State(name)
+	if err != nil {
+		return err
+	}
+	if state != TunnelStopped {
+		return fmt.Errorf("disconnect the tunnel before editing app exclusions")
+	}
+	cfg, err := conf.LoadFromName(name)
+	if err != nil {
+		return err
+	}
+	cfg.ExcludedApps = apps
+	return cfg.Save(true)
 }
 
 func (s *ManagerService) Tunnels() ([]Tunnel, error) {
@@ -400,13 +419,13 @@ func (s *ManagerService) ServeConn(reader io.Reader, writer io.Writer) {
 			if err != nil {
 				return
 			}
-		case CreateMethodType:
+		case CreateMethodType, CreateWithoutOverwriteMethodType:
 			var config conf.Config
 			err := decoder.Decode(&config)
 			if err != nil {
 				return
 			}
-			tunnel, retErr := s.Create(&config)
+			tunnel, retErr := s.Create(&config, methodType == CreateMethodType)
 			if tunnel == nil {
 				tunnel = &Tunnel{}
 			}
@@ -415,6 +434,16 @@ func (s *ManagerService) ServeConn(reader io.Reader, writer io.Writer) {
 				return
 			}
 			err = encoder.Encode(errToString(retErr))
+			if err != nil {
+				return
+			}
+		case SetAppExclusionsMethodType:
+			var name string
+			var apps []string
+			if decoder.Decode(&name) != nil || decoder.Decode(&apps) != nil {
+				return
+			}
+			err = encoder.Encode(errToString(s.setAppExclusions(name, apps)))
 			if err != nil {
 				return
 			}

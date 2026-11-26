@@ -1,0 +1,559 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+	"sync"
+	"unsafe"
+
+	"deepskaskad/windows/l18n"
+	"deepskaskad/windows/manager"
+	"github.com/lxn/walk"
+	"github.com/lxn/win"
+	"golang.org/x/sys/windows"
+)
+
+const (
+	kBackground walk.Color = 0x161616
+	kSurface    walk.Color = 0x242424
+	kCard       walk.Color = 0x2e2e2e
+	kCardStroke walk.Color = 0x464646
+	kText       walk.Color = 0xf2f2f2
+	kMuted      walk.Color = 0xb8b8b8
+	kAccent     walk.Color = 0x83b2fa // COLORREF is BGR.
+	kGreen      walk.Color = 0x8bb56d
+)
+
+var (
+	kRussian      = sync.OnceValue(l18n.IsRussian)
+	kHighContrast = sync.OnceValue(func() bool {
+		hc := win.HIGHCONTRAST{}
+		hc.CbSize = uint32(unsafe.Sizeof(hc))
+		return win.SystemParametersInfo(0x0042, hc.CbSize, unsafe.Pointer(&hc), 0) && hc.DwFlags&1 != 0
+	})
+)
+
+func ktext(en, ru string) string {
+	if kRussian() {
+		return ru
+	}
+	return en
+}
+
+type kaskadUI struct{ err error }
+
+func (b *kaskadUI) frame(parent walk.Container, color walk.Color) (c *walk.Composite) {
+	if b.err == nil {
+		c, b.err = walk.NewComposite(parent)
+		if b.err == nil {
+			b.surface(c, color)
+		}
+	}
+	return
+}
+
+// A card's outer frame is the outline; the sole child is inset by one
+// scaled pixel. Both windows are clipped so native controls cannot paint
+// rectangular corners over the outline.
+func (b *kaskadUI) cardFrame(parent walk.Container) *walk.Composite {
+	return b.outlinedFrame(parent, kCardRadius)
+}
+
+func (b *kaskadUI) outlinedFrame(parent walk.Container, radius int) *walk.Composite {
+	card := b.frame(parent, kCardStroke)
+	if b.err == nil {
+		card.SetLayout(newKaskadLayout(kCardInset))
+		roundKaskadWindow(card, radius)
+	}
+	return card
+}
+
+const kCardRadius = 13
+
+func roundKaskadWindow(w walk.Window, radius int) {
+	if kHighContrast() {
+		return
+	}
+	lastSize, lastRadius := walk.Size{}, 0
+	apply := func() {
+		size := w.BoundsPixels().Size()
+		r := walk.IntFrom96DPI(radius, w.DPI())
+		if size.Width <= 0 || size.Height <= 0 || size == lastSize && r == lastRadius {
+			return
+		}
+		lastSize, lastRadius = size, r
+		d := min(2*r, size.Width, size.Height)
+		region, _, _ := kCreateRoundRgn.Call(0, 0, uintptr(size.Width+1), uintptr(size.Height+1), uintptr(d), uintptr(d))
+		if region != 0 {
+			if ok, _, _ := kSetWindowRgn.Call(uintptr(w.Handle()), region, 1); ok == 0 {
+				win.DeleteObject(win.HGDIOBJ(region))
+			}
+		}
+	}
+	w.SizeChanged().Attach(apply)
+	w.VisibleChanged().Attach(apply)
+	apply()
+}
+
+func (b *kaskadUI) surface(w walk.Window, color walk.Color) {
+	if b.err != nil || kHighContrast() {
+		return
+	}
+	brush, err := walk.NewSolidColorBrush(color)
+	if err != nil {
+		b.err = err
+		return
+	}
+	w.SetBackground(brush)
+	w.Disposing().Attach(brush.Dispose)
+}
+
+func (b *kaskadUI) column(parent walk.Container, pad int, color walk.Color) (c *walk.Composite) {
+	if c = b.frame(parent, color); b.err == nil {
+		layout := walk.NewVBoxLayout()
+		layout.SetMargins(walk.Margins{HNear: pad, VNear: pad, HFar: pad, VFar: pad})
+		layout.SetSpacing(7)
+		layout.SetAlignment(walk.AlignHNearVNear)
+		c.SetLayout(layout)
+	}
+	return
+}
+
+func (b *kaskadUI) row(parent walk.Container) (c *walk.Composite) {
+	if b.err == nil {
+		c, b.err = kaskadRow(parent)
+		if b.err == nil {
+			c.Layout().(*walk.BoxLayout).SetAlignment(walk.AlignHNearVCenter)
+		}
+	}
+	return
+}
+
+func (b *kaskadUI) scroll(parent walk.Container, color walk.Color) *walk.ScrollView {
+	if b.err != nil {
+		return nil
+	}
+	view, err := walk.NewScrollView(parent)
+	if err != nil {
+		b.err = err
+		return nil
+	}
+	layout := walk.NewVBoxLayout()
+	layout.SetMargins(walk.Margins{HNear: 10, VNear: 8, HFar: 10, VFar: 8})
+	layout.SetSpacing(2)
+	view.SetLayout(layout)
+	b.surface(view, color)
+	if !kHighContrast() {
+		win.SetWindowTheme(view.Handle(), windows.StringToUTF16Ptr("DarkMode_Explorer"), nil)
+	}
+	return view
+}
+
+func (b *kaskadUI) spacer(parent walk.Container) {
+	if b.err == nil {
+		_, b.err = walk.NewVSpacer(parent)
+	}
+}
+
+func (b *kaskadUI) label(parent walk.Container, text string, color walk.Color, points int) (l *walk.TextLabel) {
+	if b.err != nil {
+		return
+	}
+	if l, b.err = walk.NewTextLabel(parent); b.err == nil {
+		l.SetText(text)
+		kLabelColor(l, color)
+		if points > 0 {
+			font, err := walk.NewFont("Segoe UI", points, walk.FontBold)
+			if err == nil {
+				l.SetFont(font)
+			}
+		}
+	}
+	return
+}
+
+func kLabelColor(label *walk.TextLabel, color walk.Color) {
+	if !kHighContrast() {
+		label.SetTextColor(color)
+	}
+}
+
+func (b *kaskadUI) input(parent walk.Container) (input *walk.LineEdit) {
+	if b.err != nil {
+		return
+	}
+	if kHighContrast() {
+		input, b.err = walk.NewLineEdit(parent)
+		if b.err == nil {
+			input.SetMinMaxSize(walk.Size{Height: 28}, walk.Size{})
+		}
+		return
+	}
+	const radius = 7
+	frame := b.outlinedFrame(parent, radius)
+	fill := b.frame(frame, kBackground)
+	if b.err == nil {
+		frame.SetMinMaxSize(walk.Size{Height: 31}, walk.Size{Height: 31})
+		fill.SetLayout(newKaskadLayout(kInputText))
+		roundKaskadWindow(fill, radius-1)
+		input, b.err = walk.NewLineEdit(fill)
+	}
+	if b.err == nil {
+		input.SetMinMaxSize(walk.Size{Height: 28}, walk.Size{})
+		input.SetTextColor(kText)
+		b.surface(input, kBackground)
+		h := input.Handle()
+		ex := win.GetWindowLong(h, win.GWL_EXSTYLE)
+		win.SetWindowLong(h, win.GWL_EXSTYLE, ex&^win.WS_EX_CLIENTEDGE)
+		win.SetWindowPos(h, 0, 0, 0, 0, 0, win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOZORDER|win.SWP_NOACTIVATE|win.SWP_FRAMECHANGED)
+		normal := frame.Background()
+		focus, err := walk.NewSolidColorBrush(kAccent)
+		if err == nil {
+			frame.Disposing().Attach(focus.Dispose)
+			input.Property("Focused").Changed().Attach(func() {
+				if input.Focused() {
+					frame.SetBackground(focus)
+				} else {
+					frame.SetBackground(normal)
+				}
+			})
+		}
+	}
+	return
+}
+
+func (b *kaskadUI) combo(parent walk.Container) (combo *walk.ComboBox) {
+	if b.err == nil {
+		combo, b.err = walk.NewComboBox(parent)
+	}
+	return
+}
+
+func (b *kaskadUI) button(parent walk.Container, text string, primary bool, run func()) (button *walk.PushButton) {
+	if b.err != nil {
+		return
+	}
+	if button, b.err = kaskadButton(parent, text, run); b.err == nil {
+		button.SetMinMaxSize(walk.Size{Height: 34}, walk.Size{})
+		styleKaskadButton(parent, button, primary)
+	}
+	return
+}
+
+const (
+	kButtonExits uintptr = iota + 5
+	kButtonSubnets
+	kButtonApps
+	kButtonSave
+	kButtonQuietCard
+	kButtonTabOff
+	kButtonTabOn
+	kButtonSidebarOff
+	kButtonSidebarOn
+)
+
+var sidebarTunnelStates = make(map[win.HWND]manager.TunnelState)
+
+func styleSidebarTunnel(button *walk.PushButton, state manager.TunnelState) {
+	hwnd := button.Handle()
+	sidebarTunnelStates[hwnd] = state
+	styleKaskadButtonMode(button.Parent(), button, kButtonSidebarOff)
+	button.Disposing().Attach(func() { delete(sidebarTunnelStates, hwnd) })
+}
+
+func markSidebarTunnel(button *walk.PushButton, selected bool) {
+	ref := kButtonSidebarOff
+	if selected {
+		ref = kButtonSidebarOn
+	}
+	styleKaskadButtonMode(button.Parent(), button, ref)
+	button.Invalidate()
+}
+
+func (b *kaskadUI) settingsRow(parent walk.Container, text string, icon uintptr, run func()) *walk.PushButton {
+	button := b.button(parent, text, false, run)
+	if b.err == nil {
+		styleKaskadButtonMode(parent, button, icon)
+		button.SetMinMaxSize(walk.Size{Height: 41}, walk.Size{})
+	}
+	return button
+}
+
+// Keep native button behavior for keyboard and assistive technology; replace only drawing.
+var (
+	kComctl         = windows.NewLazySystemDLL("comctl32.dll")
+	kSubclass       = kComctl.NewProc("SetWindowSubclass")
+	kRemoveSubclass = kComctl.NewProc("RemoveWindowSubclass")
+	kDefSubclass    = kComctl.NewProc("DefSubclassProc")
+	kButtonDraw     uintptr
+	kGdi            = windows.NewLazySystemDLL("gdi32.dll")
+	kCreateBrush    = kGdi.NewProc("CreateSolidBrush")
+	kCreatePen      = kGdi.NewProc("CreatePen")
+	kCreateRoundRgn = kGdi.NewProc("CreateRoundRectRgn")
+	kUser32         = windows.NewLazySystemDLL("user32.dll")
+	kSetWindowRgn   = kUser32.NewProc("SetWindowRgn")
+	kFillRect       = kUser32.NewProc("FillRect")
+)
+
+func init() {
+	kButtonDraw = windows.NewCallback(drawKaskadButton)
+}
+
+func styleKaskadButton(parent walk.Container, button *walk.PushButton, primary bool) {
+	if kHighContrast() || kSubclass.Find() != nil {
+		return
+	}
+	var ref uintptr
+	if primary {
+		ref = 1
+	}
+	styleKaskadButtonMode(parent, button, ref)
+	button.Disposing().Attach(func() { kRemoveSubclass.Call(uintptr(parent.Handle()), kButtonDraw, uintptr(button.Handle())) })
+}
+
+func styleKaskadButtonMode(parent walk.Container, button *walk.PushButton, ref uintptr) {
+	if kHighContrast() || kSubclass.Find() != nil {
+		return
+	}
+	id := uintptr(button.Handle())
+	if result, _, _ := kSubclass.Call(uintptr(parent.Handle()), kButtonDraw, id, ref); result != 0 {
+		hwnd := button.Handle()
+		style := win.GetWindowLong(hwnd, win.GWL_STYLE)
+		win.SetWindowLong(hwnd, win.GWL_STYLE, style&^0xf|win.BS_OWNERDRAW)
+	}
+}
+
+func markAdvancedTab(button *walk.PushButton, selected bool) {
+	if kSubclass.Find() != nil {
+		return
+	}
+	ref := uintptr(kButtonTabOff)
+	if selected {
+		ref = kButtonTabOn
+	}
+	kSubclass.Call(uintptr(button.Parent().Handle()), kButtonDraw, uintptr(button.Handle()), ref)
+	button.Invalidate()
+}
+
+func markKaskadNavigation(button *walk.PushButton, selected bool) {
+	if kSubclass.Find() != nil {
+		return
+	}
+	ref := uintptr(2)
+	if selected {
+		ref = 3
+	}
+	kSubclass.Call(uintptr(button.Parent().Handle()), kButtonDraw, uintptr(button.Handle()), ref)
+	button.Invalidate()
+}
+
+func drawKaskadButton(hwnd, msg, wp, lp, id, primary uintptr) uintptr {
+	if msg == win.WM_NCDESTROY {
+		kRemoveSubclass.Call(hwnd, kButtonDraw, id)
+	}
+	if msg == win.WM_DRAWITEM && lp != 0 {
+		draw := (*win.DRAWITEMSTRUCT)(unsafe.Pointer(lp))
+		if uintptr(draw.HwndItem) == id {
+			fg, bg := kText, kCard
+			isPrimary := primary == 1 || primary == kButtonSave
+			if isPrimary {
+				fg, bg = kBackground, kAccent
+			}
+			if primary == 2 || primary == 3 {
+				bg = kBackground
+				if primary == 3 {
+					fg, bg = kAccent, kCard
+				}
+			}
+			if primary == kButtonTabOff || primary == kButtonTabOn {
+				fg, bg = kMuted, kSurface
+				if primary == kButtonTabOn {
+					fg, bg = kAccent, kCard
+				}
+			}
+			if primary == kButtonSidebarOff || primary == kButtonSidebarOn {
+				fg, bg = kMuted, kBackground
+				if primary == kButtonSidebarOn {
+					fg, bg = kAccent, kCard
+				}
+			}
+			switch {
+			case draw.ItemState&win.ODS_DISABLED != 0 || !win.IsWindowEnabled(draw.HwndItem):
+				fg = 0x969696
+				if isPrimary {
+					bg = 0x363636
+				}
+			case draw.ItemState&1 != 0: // ODS_SELECTED (button pressed)
+				bg = 0x494949
+				if isPrimary {
+					bg = 0x72a0e6
+				}
+			}
+			rect := draw.RcItem
+			gap := max(int32(9), (rect.Bottom-rect.Top)/3)
+			curve := max(int32(12), (rect.Bottom-rect.Top)/2)
+			switch primary {
+			case 1, kButtonQuietCard:
+				kRoundedButton(draw.HDC, rect, kCard, bg, curve)
+			case kButtonSave, 0, kButtonTabOff, kButtonTabOn:
+				kRoundedButton(draw.HDC, rect, kSurface, bg, curve)
+			case kButtonSidebarOff, kButtonSidebarOn:
+				kRoundedButton(draw.HDC, rect, kBackground, bg, curve)
+			case 3:
+				kRoundedButton(draw.HDC, rect, kBackground, bg, curve)
+			default:
+				kFill(draw.HDC, rect, bg)
+			}
+			if primary == 3 || primary == kButtonTabOn || primary == kButtonSidebarOn {
+				marker := rect
+				marker.Left += 1
+				marker.Right = marker.Left + 3
+				marker.Top += gap / 2
+				marker.Bottom -= gap / 2
+				kFill(draw.HDC, marker, kAccent)
+			}
+			font := win.SendMessage(draw.HwndItem, win.WM_GETFONT, 0, 0)
+			if font != 0 {
+				old := win.SelectObject(draw.HDC, win.HGDIOBJ(font))
+				defer win.SelectObject(draw.HDC, old)
+			}
+			win.SetBkMode(draw.HDC, win.TRANSPARENT)
+			win.SetTextColor(draw.HDC, win.COLORREF(fg))
+			var text [256]uint16
+			win.SendMessage(draw.HwndItem, win.WM_GETTEXT, uintptr(len(text)), uintptr(unsafe.Pointer(&text[0])))
+			flags := uint32(win.DT_VCENTER | win.DT_SINGLELINE | win.DT_END_ELLIPSIS)
+			textRect := rect
+			switch primary {
+			case 2, 3:
+				textRect.Left += gap
+				win.DrawTextEx(draw.HDC, &text[0], -1, &textRect, flags|win.DT_LEFT, nil)
+			case kButtonSidebarOff, kButtonSidebarOn:
+				name := windows.UTF16ToString(text[:])
+				dot := kMuted
+				if state, ok := sidebarTunnelStates[draw.HwndItem]; ok {
+					switch state {
+					case manager.TunnelStarted:
+						dot = kGreen
+					case manager.TunnelStarting:
+						dot = kAccent
+					}
+				}
+				kDot(draw.HDC, rect.Left+gap+2, (rect.Top+rect.Bottom)/2, max(int32(2), (rect.Bottom-rect.Top)/10), dot)
+				textRect.Left += gap + 2 + max(int32(2), (rect.Bottom-rect.Top)/10)*3
+				win.DrawTextEx(draw.HDC, windows.StringToUTF16Ptr(name), -1, &textRect, flags|win.DT_LEFT, nil)
+			case kButtonExits, kButtonSubnets, kButtonApps:
+				label, detail, _ := strings.Cut(windows.UTF16ToString(text[:]), "\t")
+				radius := max(int32(7), (rect.Bottom-rect.Top)/5)
+				kSettingsIcon(draw.HDC, primary, rect.Left+gap+radius, (rect.Top+rect.Bottom)/2, radius)
+				textRect.Left += 2*gap + 2*radius
+				textRect.Right -= gap
+				titleRect := textRect
+				titleRect.Right -= (textRect.Right - textRect.Left) * 2 / 5
+				win.DrawTextEx(draw.HDC, windows.StringToUTF16Ptr(label), -1, &titleRect, flags|win.DT_LEFT, nil)
+				detailRect := textRect
+				detailRect.Left = titleRect.Right
+				win.SetTextColor(draw.HDC, win.COLORREF(kMuted))
+				win.DrawTextEx(draw.HDC, windows.StringToUTF16Ptr(strings.TrimSpace(detail+"   ›")), -1, &detailRect, flags|win.DT_RIGHT, nil)
+			default:
+				win.DrawTextEx(draw.HDC, &text[0], -1, &rect, flags|win.DT_CENTER, nil)
+			}
+			if draw.ItemState&win.ODS_FOCUS != 0 && draw.ItemState&0x0200 == 0 { // ODS_NOFOCUSRECT
+				rect.Left += 2
+				rect.Top += 2
+				rect.Right -= 2
+				rect.Bottom -= 2
+				win.DrawFocusRect(draw.HDC, &rect)
+			}
+			return 1
+		}
+	}
+	result, _, _ := kDefSubclass.Call(hwnd, msg, wp, lp)
+	return result
+}
+
+func kFill(dc win.HDC, r win.RECT, color walk.Color) {
+	brush, _, _ := kCreateBrush.Call(uintptr(color))
+	kFillRect.Call(uintptr(dc), uintptr(unsafe.Pointer(&r)), brush)
+	win.DeleteObject(win.HGDIOBJ(brush))
+}
+
+func kRoundedButton(dc win.HDC, r win.RECT, under, color walk.Color, diameter int32) {
+	kFill(dc, r, under)
+	brush, _, _ := kCreateBrush.Call(uintptr(color))
+	oldBrush := win.SelectObject(dc, win.HGDIOBJ(brush))
+	oldPen := win.SelectObject(dc, win.GetStockObject(win.NULL_PEN))
+	win.RoundRect(dc, r.Left, r.Top, r.Right, r.Bottom, diameter, diameter)
+	win.SelectObject(dc, oldBrush)
+	win.SelectObject(dc, oldPen)
+	win.DeleteObject(win.HGDIOBJ(brush))
+}
+
+func kDot(dc win.HDC, x, y, radius int32, color walk.Color) {
+	brush, _, _ := kCreateBrush.Call(uintptr(color))
+	old := win.SelectObject(dc, win.HGDIOBJ(brush))
+	win.Ellipse(dc, x-radius, y-radius, x+radius+1, y+radius+1)
+	win.SelectObject(dc, old)
+	win.DeleteObject(win.HGDIOBJ(brush))
+}
+
+func kRoundedOutline(dc win.HDC, r win.RECT, diameter int32, color walk.Color) {
+	pen, _, _ := kCreatePen.Call(0, 1, uintptr(color))
+	oldPen := win.SelectObject(dc, win.HGDIOBJ(pen))
+	oldBrush := win.SelectObject(dc, win.GetStockObject(win.HOLLOW_BRUSH))
+	win.RoundRect(dc, r.Left, r.Top, r.Right, r.Bottom, diameter, diameter)
+	win.SelectObject(dc, oldBrush)
+	win.SelectObject(dc, oldPen)
+	win.DeleteObject(win.HGDIOBJ(pen))
+}
+
+func kSettingsIcon(dc win.HDC, icon uintptr, x, y, r int32) {
+	pen, _, _ := kCreatePen.Call(0, uintptr(max(1, r/6)), uintptr(kMuted))
+	oldPen := win.SelectObject(dc, win.HGDIOBJ(pen))
+	oldBrush := win.SelectObject(dc, win.GetStockObject(win.HOLLOW_BRUSH))
+	line := func(x1, y1, x2, y2 int32) {
+		win.MoveToEx(dc, int(x+x1), int(y+y1), nil)
+		win.LineTo(dc, x+x2, y+y2)
+	}
+	switch icon {
+	case kButtonExits:
+		win.Ellipse(dc, x-r, y-r, x+r+1, y+r+1)
+		win.Ellipse(dc, x-r/2, y-r, x+r/2+1, y+r+1)
+		line(-r, 0, r, 0)
+	case kButtonSubnets:
+		win.Rectangle_(dc, x-r/3, y-r, x+r/3+1, y-r/3+1)
+		line(0, -r/3, 0, r)
+		line(-r, r/3, r+1, r/3)
+		line(-r, r/3, -r, r)
+		line(r, r/3, r, r)
+	case kButtonApps:
+		win.RoundRect(dc, x-r, y-r+1, x+r+1, y+r, 4, 4)
+		line(-r, -r/3, r, -r/3)
+	}
+	win.SelectObject(dc, oldBrush)
+	win.SelectObject(dc, oldPen)
+	win.DeleteObject(win.HGDIOBJ(pen))
+}
+
+func enableKaskadTitleBar(w walk.Window) {
+	if !kHighContrast() {
+		proc := windows.NewLazySystemDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute")
+		if proc.Find() == nil {
+			dark := uint32(1)
+			proc.Call(uintptr(w.Handle()), 20, uintptr(unsafe.Pointer(&dark)), unsafe.Sizeof(dark))
+		}
+	}
+}
+
+func transferText(n uint64) string {
+	if n < 1024 {
+		return fmt.Sprintf("%d B", n)
+	}
+	v := float64(n) / 1024
+	for _, unit := range []string{"KiB", "MiB", "GiB", "TiB", "PiB", "EiB"} {
+		if v < 1024 || unit == "EiB" {
+			return fmt.Sprintf("%.1f %s", v, unit)
+		}
+		v /= 1024
+	}
+	return ""
+}

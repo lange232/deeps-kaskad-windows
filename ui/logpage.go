@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/amnezia-vpn/amneziawg-windows-client/l18n"
-	"github.com/amnezia-vpn/amneziawg-windows-client/ringlogger"
+	"deepskaskad/windows/l18n"
+	"deepskaskad/windows/ringlogger"
 	"github.com/lxn/walk"
 )
 

@@ -13,8 +13,8 @@ import (
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
 
-	"github.com/amnezia-vpn/amneziawg-windows-client/l18n"
-	"github.com/amnezia-vpn/amneziawg-windows-client/manager"
+	"deepskaskad/windows/l18n"
+	"deepskaskad/windows/manager"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 )
 

@@ -6,9 +6,11 @@
 package l18n
 
 import (
+	"strings"
 	"sync"
 
-	"github.com/amnezia-vpn/amneziawg-windows-client/services"
+	"deepskaskad/windows/services"
+	"deepskaskad/windows/version"
 	"golang.org/x/sys/windows"
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
@@ -67,7 +69,14 @@ func lang() (tag language.Tag) {
 
 // Sprintf is like fmt.Sprintf, but using language-specific formatting.
 func Sprintf(key message.Reference, a ...any) string {
-	return prn().Sprintf(key, a...)
+	// The upstream catalogs translate WireGuard-based strings containing the
+	// old product name. Keep their translations and rebrand after lookup.
+	return strings.ReplaceAll(prn().Sprintf(key, a...), "AmneziaWG", version.ProductName)
+}
+
+func IsRussian() bool {
+	base, _ := lang().Base()
+	return base.String() == "ru"
 }
 
 // EnumerationSeparator returns enumeration separator. For English and western languages,

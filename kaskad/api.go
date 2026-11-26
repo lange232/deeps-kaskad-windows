@@ -1,0 +1,226 @@
+package kaskad
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Config struct {
+	ID        int    `json:"id"`
+	Name      string `json:"name"`
+	DeviceID  string `json:"device_id"`
+	Enabled   bool   `json:"enabled"`
+	Internet  bool   `json:"internet"`
+	Handshake int64  `json:"handshake"`
+	RX        uint64 `json:"rx"`
+	TX        uint64 `json:"tx"`
+}
+
+type Account struct {
+	Email   string   `json:"email"`
+	Configs []Config `json:"configs"`
+}
+
+type Session struct {
+	Account
+	Token     string `json:"token"`
+	ExpiresAt int64  `json:"expires_at"`
+}
+
+type Exit struct {
+	ID          int      `json:"id"`
+	Name        string   `json:"name"`
+	Country     string   `json:"country"`
+	StatusFresh bool     `json:"status_fresh"`
+	Alive       *bool    `json:"alive"`
+	Degraded    *bool    `json:"degraded"`
+	Current     *bool    `json:"current"`
+	Pinned      bool     `json:"pinned"`
+	RTTMS       *float64 `json:"rtt_ms"`
+}
+
+type Subnet struct {
+	ID      int    `json:"id"`
+	Name    string `json:"name"`
+	Routes  string `json:"routes"`
+	Enabled bool   `json:"enabled"`
+}
+
+type Traffic struct {
+	Points []struct {
+		RX uint64 `json:"rx"` // Client upload.
+		TX uint64 `json:"tx"` // Client download.
+	} `json:"points"`
+}
+
+type HTTPError struct {
+	Status int
+	Path   string
+}
+
+func (e *HTTPError) Error() string {
+	return fmt.Sprintf("Kaskad %s: HTTP %d", e.Path, e.Status)
+}
+
+type Client struct {
+	base  string
+	token string
+	http  *http.Client
+}
+
+func New(server, token string) (*Client, error) {
+	u, err := url.Parse(strings.TrimSpace(server))
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
+		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return nil, errors.New("enter the panel address as https://host[:port], without a path")
+	}
+	return &Client{
+		base: "https://" + u.Host, token: token,
+		http: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}},
+	}, nil
+}
+
+func (c *Client) Server() string { return c.base }
+
+func (c *Client) request(ctx context.Context, method, path string, query, form url.Values, out any) error {
+	address := c.base + path
+	if len(query) != 0 {
+		address += "?" + query.Encode()
+	}
+	var body io.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+	req, err := http.NewRequestWithContext(ctx, method, address, body)
+	if err != nil {
+		return err
+	}
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("cannot reach the Kaskad panel: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return &HTTPError{resp.StatusCode, path}
+	}
+	const maxBody = 2 << 20
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > maxBody {
+		return errors.New("Kaskad response is too large")
+	}
+	if dst, ok := out.(*string); ok {
+		*dst = string(data)
+		return nil
+	}
+	if out != nil {
+		if err := json.Unmarshal(data, out); err != nil {
+			return errors.New("invalid Kaskad response")
+		}
+	}
+	return nil
+}
+
+func (c *Client) Login(ctx context.Context, email, password string) (s Session, err error) {
+	err = c.request(ctx, "POST", "/api/login", nil, url.Values{"email": {email}, "password": {password}}, &s)
+	if err == nil && (s.Token == "" || s.ExpiresAt <= time.Now().Unix()) {
+		err = errors.New("Kaskad returned an invalid session")
+	}
+	return
+}
+
+func (c *Client) Me(ctx context.Context) (a Account, err error) {
+	err = c.request(ctx, "GET", "/api/me", nil, nil, &a)
+	return
+}
+
+func (c *Client) Logout(ctx context.Context) error {
+	return c.request(ctx, "POST", "/api/logout", nil, nil, nil)
+}
+
+func (c *Client) Create(ctx context.Context, device string) (cfg Config, err error) {
+	var result struct{ Config Config }
+	err = c.request(ctx, "POST", "/api/me/configs", nil, url.Values{"device_id": {device}, "name": {"windows"}}, &result)
+	if err == nil && result.Config.ID <= 0 {
+		err = errors.New("Kaskad returned an invalid configuration")
+	}
+	return result.Config, err
+}
+
+func configPath(id int) string { return "/api/me/configs/" + strconv.Itoa(id) }
+func configParam(id int) url.Values {
+	return url.Values{"config_id": {strconv.Itoa(id)}}
+}
+
+func (c *Client) Download(ctx context.Context, id int) (text string, err error) {
+	err = c.request(ctx, "GET", configPath(id)+"/conf", nil, nil, &text)
+	return
+}
+
+func (c *Client) Toggle(ctx context.Context, id int) error {
+	return c.request(ctx, "POST", configPath(id)+"/toggle", nil, nil, nil)
+}
+
+func (c *Client) Delete(ctx context.Context, id int) error {
+	return c.request(ctx, "DELETE", configPath(id), nil, nil, nil)
+}
+
+func (c *Client) Traffic(ctx context.Context, id int) (t Traffic, err error) {
+	err = c.request(ctx, "GET", configPath(id)+"/traffic", url.Values{"hours": {"24"}}, nil, &t)
+	return
+}
+
+func (c *Client) Exits(ctx context.Context, id int) (exits []Exit, err error) {
+	err = c.request(ctx, "GET", "/api/me/exits", configParam(id), nil, &exits)
+	return
+}
+
+func (c *Client) Pin(ctx context.Context, id, exit int) error {
+	form := configParam(id)
+	if exit == 0 {
+		form.Set("action", "auto")
+	} else {
+		form.Set("action", "pin")
+		form.Set("exit_id", strconv.Itoa(exit))
+	}
+	return c.request(ctx, "POST", "/api/me/exits/pin", nil, form, nil)
+}
+
+func (c *Client) Order(ctx context.Context, id int, exits []int) error {
+	return c.setIDs(ctx, "/api/me/exits/order", "exit_id", id, exits)
+}
+
+func (c *Client) Subnets(ctx context.Context, id int) (subnets []Subnet, err error) {
+	err = c.request(ctx, "GET", "/api/me/subnets", configParam(id), nil, &subnets)
+	return
+}
+
+func (c *Client) SetSubnets(ctx context.Context, id int, subnets []int) error {
+	return c.setIDs(ctx, "/api/me/subnets", "subnet_id", id, subnets)
+}
+
+func (c *Client) setIDs(ctx context.Context, path, field string, id int, ids []int) error {
+	form := configParam(id)
+	for _, value := range ids {
+		form.Add(field, strconv.Itoa(value))
+	}
+	return c.request(ctx, "POST", path, nil, form, nil)
+}

@@ -1,0 +1,39 @@
+name: build
+
+on:
+  push:
+    branches: [master, develop]
+  workflow_dispatch:
+
+jobs:
+  msi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install MSI and icon tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 \
+            wixl msitools librsvg2-bin python3-pil
+
+      - name: Test the panel API client
+        run: make test
+
+      - name: Build the x64 MSI
+        env:
+          WINDRES_CPP: cpp
+          WINDRES_INCLUDE: /usr/share/mingw-w64/include
+        run: make msi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deeps-kaskad-msi
+          path: dist/*.msi
+          if-no-files-found: error

@@ -11,7 +11,7 @@ import (
 	"os"
 	"sync"
 
-	"github.com/amnezia-vpn/amneziawg-windows-client/updater"
+	"deepskaskad/windows/updater"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 )
 
@@ -55,6 +55,8 @@ const (
 	QuitMethodType
 	UpdateStateMethodType
 	UpdateMethodType
+	CreateWithoutOverwriteMethodType
+	SetAppExclusionsMethodType
 )
 
 var (
@@ -354,10 +356,33 @@ func IPCClientGlobalState() (tunnelState TunnelState, err error) {
 }
 
 func IPCClientNewTunnel(conf *conf.Config) (tunnel Tunnel, err error) {
+	return ipcClientCreateTunnel(conf, CreateMethodType)
+}
+
+func IPCClientImportNewTunnel(conf *conf.Config) (tunnel Tunnel, err error) {
+	return ipcClientCreateTunnel(conf, CreateWithoutOverwriteMethodType)
+}
+
+func (t *Tunnel) SetAppExclusions(apps []string) error {
+	rpcMutex.Lock()
+	defer rpcMutex.Unlock()
+	if err := rpcEncoder.Encode(SetAppExclusionsMethodType); err != nil {
+		return err
+	}
+	if err := rpcEncoder.Encode(t.Name); err != nil {
+		return err
+	}
+	if err := rpcEncoder.Encode(apps); err != nil {
+		return err
+	}
+	return rpcDecodeError()
+}
+
+func ipcClientCreateTunnel(conf *conf.Config, method MethodType) (tunnel Tunnel, err error) {
 	rpcMutex.Lock()
 	defer rpcMutex.Unlock()
 
-	err = rpcEncoder.Encode(CreateMethodType)
+	err = rpcEncoder.Encode(method)
 	if err != nil {
 		return
 	}

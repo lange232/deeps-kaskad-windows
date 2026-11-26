@@ -1,0 +1,48 @@
+# Kaskad on Windows
+
+Open **DEEPS KASKAD** from Start. Enter the HTTPS address of the panel and
+sign in with a regular panel account. The first sign-in with Windows
+administrator privileges creates or reuses this PC's server configuration.
+If its local tunnel is missing, the client imports it without overwriting
+existing tunnels. If initial setup could not complete, use **Set up this PC**
+to retry. The **Connect / Disconnect** button on **This PC** controls the local
+VPN; signing in does not connect automatically.
+
+Use **Apps outside the VPN** on **This PC** to update local app exclusions
+while disconnected. Use **Devices** for the other server configurations and
+traffic history. Use **Advanced** for manual tunnel imports, the original
+tunnel editor, and logs.
+
+On **This PC → Internet exits**, the lower panel slides in without opening
+another window. To reorder exits, drag their handles (or select a row and
+press Ctrl+Up/Down). Click a row's pin or press Space to pin it; do the same
+again to return to automatic selection. **Save** submits only the changed
+priority and pin. The current exit is displayed separately from the draft.
+
+The client uses Windows' trusted certificates; HTTPS verification remains
+enabled. A panel with a self-signed certificate requires a trust anchor
+installed and verified separately. The password is not saved. The session
+token and the stable device identifier are protected by Windows DPAPI.
+
+The configuration selector identifies the server-side target for exit
+priority, pinning, subnet switches, statistics, enable/disable, and deletion.
+These operations do not download a `.conf`, rewrite local settings, or
+restart the tunnel. Server-side deletion does not remove the local copy.
+
+An internet-enabled profile already sends the default IPv4 route through
+the tunnel. On a subnet-only profile, enabling a subnet on the server does
+not create a missing client route or update local DNS. Traffic for a newly
+enabled subnet must already be covered by the local profile to use it.
+
+The Windows client does not call the Android update endpoint or the public
+panel monitoring endpoints.
+
+The MSI upgrades only the DEEPS KASKAD installer family, including the
+previous previews with temporary 3.1.x version numbers. It installs to
+`C:\Program Files\DEEPS KASKAD`, keeps profiles in
+`C:\Program Files\AmneziaWG\Data`, and replaces the preview driver with
+`DEEPSKASKADSplit`. Disconnect any
+active tunnel and quit the old client before installing. The client uses
+the branded Android launcher icon (`ui/icon/deeps-kaskad.ico`,
+converted from `deeps-kaskad-awg`'s `mipmap-xxxhdpi/ic_launcher.webp`) and the
+same graphite and peach theme.

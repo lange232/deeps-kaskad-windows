@@ -13,17 +13,25 @@ import (
 	"github.com/lxn/win"
 	"golang.org/x/sys/windows"
 
-	"github.com/amnezia-vpn/amneziawg-windows-client/l18n"
-	"github.com/amnezia-vpn/amneziawg-windows-client/manager"
+	"deepskaskad/windows/l18n"
+	"deepskaskad/windows/manager"
 )
 
 type ManageTunnelsWindow struct {
 	walk.FormBase
 
-	tabs        *walk.TabWidget
-	tunnelsPage *TunnelsPage
-	logPage     *LogPage
-	updatePage  *UpdatePage
+	tabs                           *walk.TabWidget
+	tunnelsPage                    *TunnelsPage
+	logPage                        *LogPage
+	updatePage                     *UpdatePage
+	kaskadPage                     *kaskadPage
+	advanced                       *advancedPage
+	advancedMenu                   *walk.Composite
+	advancedExpanded               bool
+	nav                            [3]*walk.PushButton
+	sidebar, accountPanel, content *walk.Composite
+	navPanel                       *walk.ScrollView
+	accountLabel                   *walk.TextLabel
 
 	tunnelChangedCB *manager.TunnelChangeCallback
 }
@@ -39,6 +47,42 @@ var taskbarButtonCreatedMsg uint32
 var initedManageTunnels sync.Once
 
 func NewManageTunnelsWindow() (*ManageTunnelsWindow, error) {
+	mtw, err := newKaskadShell()
+	if err != nil {
+		return nil, err
+	}
+	var disposables walk.Disposables
+	defer disposables.Treat()
+	disposables.Add(mtw)
+	mtw.kaskadPage.loadSettings()
+
+	if mtw.tunnelsPage, err = NewTunnelsPage(); err != nil {
+		return nil, err
+	}
+	mtw.tabs.Pages().Add(mtw.tunnelsPage.TabPage)
+	if mtw.logPage, err = NewLogPage(); err != nil {
+		return nil, err
+	}
+	mtw.tabs.Pages().Add(mtw.logPage.TabPage)
+	if mtw.advanced, err = newAdvancedPage(mtw.content, mtw.tunnelsPage, mtw.logPage); err != nil {
+		return nil, err
+	}
+	mtw.advanced.onTunnelsChanged = mtw.refreshSidebar
+	mtw.tabs.SetVisible(false)
+	mtw.advanced.SetVisible(false)
+	mtw.showKaskad(false)
+	mtw.refreshSidebar()
+	mtw.tunnelChangedCB = manager.IPCClientRegisterTunnelChange(mtw.onTunnelChange)
+	globalState, _ := manager.IPCClientGlobalState()
+	mtw.onTunnelChange(nil, manager.TunnelUnknown, globalState, nil)
+	disposables.Spare()
+	if mtw.kaskadPage.client != nil {
+		mtw.kaskadPage.refreshAccount()
+	}
+	return mtw, nil
+}
+
+func newKaskadShell() (*ManageTunnelsWindow, error) {
 	initedManageTunnels.Do(func() {
 		walk.AppendToWalkInit(func() {
 			walk.MustRegisterWindowClass(manageWindowWindowClass)
@@ -66,16 +110,16 @@ func NewManageTunnelsWindow() (*ManageTunnelsWindow, error) {
 	win.ChangeWindowMessageFilterEx(mtw.Handle(), raiseMsg, win.MSGFLT_ALLOW, nil)
 	mtw.SetPersistent(true)
 
-	if icon, err := loadLogoIcon(32); err == nil {
+	if icon, err := walk.NewIconFromResourceIdWithSize(6, walk.Size{Width: 32, Height: 32}); err == nil {
 		mtw.SetIcon(icon)
+		mtw.Disposing().Attach(icon.Dispose)
 	}
-	mtw.SetTitle("AmneziaWG")
+	mtw.SetTitle(kaskadBrand)
+	enableKaskadTitleBar(mtw)
 	mtw.SetFont(font)
-	mtw.SetSize(walk.Size{675, 525})
-	mtw.SetMinMaxSize(walk.Size{500, 400}, walk.Size{0, 0})
-	vlayout := walk.NewVBoxLayout()
-	vlayout.SetMargins(walk.Margins{5, 5, 5, 5})
-	mtw.SetLayout(vlayout)
+	mtw.SetSize(walk.Size{820, 540})
+	mtw.SetMinMaxSize(walk.Size{760, 480}, walk.Size{})
+	mtw.SetLayout(newKaskadLayout(kShell))
 	mtw.Closing().Attach(func(canceled *bool, reason walk.CloseReason) {
 		// "Close to tray" instead of exiting application
 		*canceled = true
@@ -87,31 +131,44 @@ func NewManageTunnelsWindow() (*ManageTunnelsWindow, error) {
 	})
 	mtw.VisibleChanged().Attach(func() {
 		if mtw.Visible() {
-			mtw.tunnelsPage.updateConfView()
 			win.SetForegroundWindow(mtw.Handle())
 			win.BringWindowToTop(mtw.Handle())
-			mtw.logPage.scrollToBottom()
+			if mtw.advanced != nil && mtw.advanced.Visible() {
+				mtw.advanced.onVisible()
+			}
 		}
 	})
 
-	if mtw.tabs, err = walk.NewTabWidget(mtw); err != nil {
+	b := kaskadUI{}
+	b.surface(mtw, kSurface)
+	mtw.sidebar = b.frame(mtw, kBackground)
+	mtw.navPanel = b.scroll(mtw.sidebar, kBackground)
+	mtw.nav[0] = b.button(mtw.navPanel, ktext("This PC", "Этот ПК"), false, func() { mtw.fromConnectionSettings(func() { mtw.showKaskad(false) }) })
+	mtw.nav[1] = b.button(mtw.navPanel, ktext("Devices", "Устройства"), false, func() { mtw.fromConnectionSettings(func() { mtw.showKaskad(true) }) })
+	mtw.nav[2] = b.button(mtw.navPanel, ktext("Advanced   ▾", "Дополнительно   ▾"), false, func() { mtw.fromConnectionSettings(mtw.toggleAdvanced) })
+	mtw.advancedMenu = b.column(mtw.navPanel, 0, kBackground)
+	if b.err == nil {
+		mtw.advancedMenu.Layout().SetMargins(walk.Margins{})
+		mtw.advancedMenu.SetVisible(false)
+	}
+	mtw.accountPanel = b.column(mtw.sidebar, 12, kBackground)
+	b.label(mtw.accountPanel, ktext("ACCOUNT", "АККАУНТ"), kAccent, 9)
+	mtw.accountLabel = b.label(mtw.accountPanel, "", kMuted, 0)
+	mtw.content = b.frame(mtw, kSurface)
+	if b.err != nil {
+		return nil, b.err
+	}
+	mtw.sidebar.SetLayout(newKaskadLayout(kSidebar))
+	mtw.content.SetLayout(newKaskadLayout(kContent))
+	if mtw.kaskadPage, err = newKaskadPage(mtw.content); err != nil {
+		return nil, err
+	}
+	mtw.kaskadPage.renderAccount = mtw.renderAccount
+	if mtw.tabs, err = walk.NewTabWidget(mtw.content); err != nil {
 		return nil, err
 	}
 
-	if mtw.tunnelsPage, err = NewTunnelsPage(); err != nil {
-		return nil, err
-	}
-	mtw.tabs.Pages().Add(mtw.tunnelsPage.TabPage)
-	mtw.tunnelsPage.CreateToolbar()
-
-	if mtw.logPage, err = NewLogPage(); err != nil {
-		return nil, err
-	}
-	mtw.tabs.Pages().Add(mtw.logPage.TabPage)
-
-	mtw.tunnelChangedCB = manager.IPCClientRegisterTunnelChange(mtw.onTunnelChange)
-	globalState, _ := manager.IPCClientGlobalState()
-	mtw.onTunnelChange(nil, manager.TunnelUnknown, globalState, nil)
+	mtw.showKaskad(false)
 
 	systemMenu := win.GetSystemMenu(mtw.Handle(), false)
 	if systemMenu != 0 {
@@ -119,7 +176,7 @@ func NewManageTunnelsWindow() (*ManageTunnelsWindow, error) {
 			CbSize:     uint32(unsafe.Sizeof(win.MENUITEMINFO{})),
 			FMask:      win.MIIM_ID | win.MIIM_STRING | win.MIIM_FTYPE,
 			FType:      win.MIIM_STRING,
-			DwTypeData: windows.StringToUTF16Ptr(l18n.Sprintf("&About AmneziaWG…")),
+			DwTypeData: windows.StringToUTF16Ptr(ktext("&About DEEPS KASKAD…", "&О DEEPS KASKAD…")),
 			WID:        uint32(aboutWireGuardCmd),
 		})
 		win.InsertMenuItem(systemMenu, 1, true, &win.MENUITEMINFO{
@@ -130,8 +187,131 @@ func NewManageTunnelsWindow() (*ManageTunnelsWindow, error) {
 	}
 
 	disposables.Spare()
-
 	return mtw, nil
+}
+
+func (mtw *ManageTunnelsWindow) renderAccount(email string) {
+	mtw.nav[1].SetEnabled(email != "")
+	if email == "" {
+		email = ktext("Not signed in", "Вход не выполнен")
+	}
+	mtw.accountLabel.SetText(email)
+}
+
+func (mtw *ManageTunnelsWindow) fromConnectionSettings(next func()) {
+	if editor := mtw.kaskadPage.exitEditor; editor != nil && editor.open && mtw.kaskadPage.Visible() && !mtw.kaskadPage.onDevices {
+		editor.requestLeave(next)
+		return
+	}
+	next()
+}
+
+func (mtw *ManageTunnelsWindow) showKaskad(devices bool) {
+	if mtw.kaskadPage.client == nil {
+		devices = false
+	}
+	mtw.tabs.SetVisible(false)
+	if mtw.advanced != nil {
+		mtw.advanced.SetVisible(false)
+	}
+	mtw.kaskadPage.SetVisible(true)
+	mtw.kaskadPage.showDashboard(devices)
+	index := 0
+	if devices {
+		index = 1
+	}
+	mtw.selectNavigation(index)
+}
+
+func (mtw *ManageTunnelsWindow) toggleAdvanced() {
+	switch {
+	case !mtw.advancedExpanded:
+		mtw.advancedExpanded = true
+		mtw.advancedMenu.SetVisible(true)
+		mtw.showAdvanced(0)
+	case mtw.advanced.Visible():
+		mtw.advancedExpanded = false
+		mtw.advancedMenu.SetVisible(false)
+	default:
+		mtw.showAdvanced(0)
+	}
+}
+
+func (mtw *ManageTunnelsWindow) showAdvanced(section int) {
+	mtw.advancedExpanded = true
+	mtw.advancedMenu.SetVisible(true)
+	mtw.kaskadPage.SetVisible(false)
+	mtw.tabs.SetVisible(false)
+	mtw.advanced.SetVisible(true)
+	mtw.advanced.show(section)
+	mtw.selectNavigation(2)
+	mtw.refreshSidebar()
+}
+
+func (mtw *ManageTunnelsWindow) showAdvancedTunnel(name string) {
+	mtw.advancedExpanded = true
+	mtw.advancedMenu.SetVisible(true)
+	mtw.kaskadPage.SetVisible(false)
+	mtw.tabs.SetVisible(false)
+	mtw.advanced.SetVisible(true)
+	mtw.advanced.showTunnel(name)
+	mtw.selectNavigation(2)
+	mtw.refreshSidebar()
+}
+
+func (mtw *ManageTunnelsWindow) showAdvancedLog() {
+	mtw.advancedExpanded = true
+	mtw.advancedMenu.SetVisible(true)
+	mtw.kaskadPage.SetVisible(false)
+	mtw.tabs.SetVisible(false)
+	mtw.advanced.SetVisible(true)
+	mtw.advanced.showLog()
+	mtw.selectNavigation(2)
+	mtw.refreshSidebar()
+}
+
+func (mtw *ManageTunnelsWindow) refreshSidebar() {
+	if mtw.advancedMenu == nil || mtw.advanced == nil {
+		return
+	}
+	mtw.advancedMenu.SetSuspended(true)
+	mtw.advancedMenu.Children().Clear()
+	current := mtw.advanced.selectedName()
+	for _, row := range mtw.advanced.sidebarTunnels() {
+		name := row.Name
+		button, err := kaskadButton(mtw.advancedMenu, name, func() { mtw.showAdvancedTunnel(name) })
+		if err != nil {
+			continue
+		}
+		button.SetMinMaxSize(walk.Size{Width: 166, Height: 30}, walk.Size{Width: 166, Height: 30})
+		styleSidebarTunnel(button, row.State)
+		if name == current {
+			markSidebarTunnel(button, true)
+		}
+	}
+	separator, err := walk.NewComposite(mtw.advancedMenu)
+	if err == nil {
+		separator.SetMinMaxSize(walk.Size{Height: 1}, walk.Size{Height: 1})
+		b := kaskadUI{}
+		b.surface(separator, kCardStroke)
+	}
+	journal, err := kaskadButton(mtw.advancedMenu, ktext("Log", "Журнал"), mtw.showAdvancedLog)
+	if err == nil {
+		journal.SetMinMaxSize(walk.Size{Width: 166, Height: 30}, walk.Size{Width: 166, Height: 30})
+		styleKaskadButtonMode(mtw.advancedMenu, journal, 2)
+		markKaskadNavigation(journal, mtw.advanced.section == 1)
+	}
+	mtw.advancedMenu.SetSuspended(false)
+	mtw.advancedMenu.SetVisible(mtw.advancedExpanded)
+}
+
+func (mtw *ManageTunnelsWindow) selectNavigation(index int) {
+	if kHighContrast() {
+		return
+	}
+	for i, button := range mtw.nav {
+		markKaskadNavigation(button, i == index)
+	}
 }
 
 func (mtw *ManageTunnelsWindow) Dispose() {
@@ -164,6 +344,10 @@ func (mtw *ManageTunnelsWindow) updateProgressIndicator(globalState manager.Tunn
 func (mtw *ManageTunnelsWindow) onTunnelChange(tunnel *manager.Tunnel, state, globalState manager.TunnelState, err error) {
 	mtw.Synchronize(func() {
 		mtw.updateProgressIndicator(globalState)
+		mtw.kaskadPage.localChanged(tunnel, state)
+		if mtw.advanced != nil && mtw.advanced.Visible() {
+			mtw.advanced.refreshTunnels()
+		}
 
 		if err != nil && mtw.Visible() {
 			errMsg := err.Error()
@@ -205,25 +389,22 @@ func (mtw *ManageTunnelsWindow) WndProc(hwnd win.HWND, msg uint32, wParam, lPara
 			return 0
 		}
 	case raiseMsg:
-		if mtw.tunnelsPage == nil || mtw.tabs == nil {
+		if mtw.tunnelsPage == nil || mtw.advanced == nil {
 			mtw.Synchronize(func() {
 				mtw.SendMessage(msg, wParam, lParam)
 			})
 			return 0
 		}
 		if !mtw.Visible() {
-			mtw.tunnelsPage.listView.SelectFirstActiveTunnel()
-			if mtw.tabs.Pages().Len() != 3 {
-				mtw.tabs.SetCurrentIndex(0)
-			}
-		}
-		if mtw.tabs.Pages().Len() == 3 {
-			mtw.tabs.SetCurrentIndex(2)
+			mtw.showKaskad(false)
 		}
 		raise(mtw.Handle())
 		return 0
 	case taskbarButtonCreatedMsg:
 		ret := mtw.FormBase.WndProc(hwnd, msg, wParam, lParam)
+		if mtw.tunnelChangedCB == nil {
+			return ret
+		}
 		go func() {
 			globalState, err := manager.IPCClientGlobalState()
 			if err == nil {

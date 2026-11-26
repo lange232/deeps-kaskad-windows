@@ -15,9 +15,9 @@ import (
 
 	"golang.org/x/crypto/blake2b"
 
-	"github.com/amnezia-vpn/amneziawg-windows-client/elevate"
-	"github.com/amnezia-vpn/amneziawg-windows-client/updater/winhttp"
-	"github.com/amnezia-vpn/amneziawg-windows-client/version"
+	"deepskaskad/windows/elevate"
+	"deepskaskad/windows/updater/winhttp"
+	"deepskaskad/windows/version"
 )
 
 type DownloadProgress struct {

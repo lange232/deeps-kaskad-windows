@@ -1,47 +1,35 @@
-# [AmneziaWG](https://amnezia.org/) for Windows
+# DEEPS KASKAD for Windows
 
-This is a fully-featured AmneziaWG client for Windows that uses [Wintun](https://www.wintun.net/). It is the only official and recommended way of using AmneziaWG on Windows.
+An independent Windows x64 client for the DEEPS KASKAD panel, based on AmneziaWG and Wintun. It includes account and device screens, server-managed exits and subnets, manual tunnels, and Windows app exclusions.
 
-## Download &amp; Install
+## Build an MSI on Linux
 
-If you've come here looking to simply run WireGuard for Windows, [the main download page has links](https://www.wireguard.com/install/). There you will find two things:
+Use Go 1.25 or newer, the x64 MinGW GCC/binutils toolchain, `wixl`, `msitools`, `rsvg-convert`, Python 3 with Pillow, `curl` and `unzip`. On Debian/Ubuntu the relevant packages include `gcc-mingw-w64-x86-64`, `wixl`, `librsvg2-bin` and `python3-pil`.
 
-- [The WireGuard Installer](https://download.wireguard.com/windows-client/wireguard-installer.exe) &ndash; This selects the most recent version for your architecture, downloads it, checks signatures and hashes, and installs it.
-- [Standalone MSIs](https://download.wireguard.com/windows-client/) &ndash; These are for system admins who wish to deploy the MSIs directly. For most end users, the ordinary installer takes care of downloading these automatically.
-
-## Documentation
-
-In addition to this [`README.md`](README.md), the following documents are also available:
-
-- [`adminregistry.md`](docs/adminregistry.md) &ndash; A list of registry keys settable by the system administrator for changing the behavior of the application.
-- [`attacksurface.md`](docs/attacksurface.md) &ndash; A discussion of the various components from a security perspective, so that future auditors of this code have a head start in assessing its security design.
-- [`buildrun.md`](docs/buildrun.md) &ndash; Instructions on building, localizing, running, and developing for this repository.
-- [`enterprise.md`](docs/enterprise.md) &ndash; A summary of various features and tips for making the application usable in enterprise settings.
-- [`netquirk.md`](docs/netquirk.md) &ndash; A description of various networking quirks and "kill-switch" semantics.
-- [`userregistry.md`](docs/userregistry.md) &ndash; A list of registry keys settable by the user for changing the behavior of the application.
-
-## License
-
-This repository is MIT-licensed.
-
-```text
-Copyright (C) 2018-2022 WireGuard LLC. All Rights Reserved.
-
-Permission is hereby granted, free of charge, to any person obtaining a
-copy of this software and associated documentation files (the "Software"),
-to deal in the Software without restriction, including without limitation
-the rights to use, copy, modify, merge, publish, distribute, sublicense,
-and/or sell copies of the Software, and to permit persons to whom the
-Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
-FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
+```sh
+make test
+make msi
 ```
+
+On Debian/Ubuntu the packaged binutils need the host preprocessor and
+MinGW headers for the resource compiler:
+
+```sh
+WINDRES_CPP=cpp WINDRES_INCLUDE=/usr/share/mingw-w64/include make msi
+```
+
+The build downloads checksum-verified Wintun and split-tunnel driver assets into `.distfiles/`. The MSI is written to `dist/deeps-kaskad-<version>-x64.msi`. No adjacent source checkouts, VM access, signing keys or panel credentials are required. Tool locations can be supplied through `GO`, `WINDRES`, `WIXL` and `RSVG_CONVERT`; `WINDRES_CPP` and `WINDRES_INCLUDE` are available for separately installed MinGW binutils and headers.
+
+See [Kaskad on Windows](docs/kaskad.md) and [Windows app exclusions](docs/app-split-tunnel.md) for details.
+
+**Advanced** expands in the sidebar: the tunnel list and **Log** live under it, while the content area shows only the selected tunnel or the log. The selected tunnel has a details panel and actions; the log is a dark read-only view with copy and save. The manual tunnel editor and file pickers remain native Windows dialogs.
+
+## Upgrading from a preview
+
+Disconnect the VPN and exit the old client from the system tray. Install the new MSI, then open **DEEPS KASKAD** from Start. Version **0.3.0** starts the independent version series; its MSI explicitly upgrades previews **3.1.1–3.1.5**. It installs to `C:\Program Files\DEEPS KASKAD`, removes the preview's manager service and keeps the existing profile store (`C:\Program Files\AmneziaWG\Data`), account session and app-exclusion settings. Do not uninstall the vanilla AmneziaWG client for this migration. Both clients share the `AmneziaWGManager` service and the profile store, so do not run them at the same time.
+
+## Upstream and licenses
+
+- The client retains the [AmneziaWG Windows Client](https://github.com/amnezia-vpn/amneziawg-windows-client) history through `800416d`. This is not an official Amnezia build. The upstream release workflows are not used.
+- The modified Windows tunnel module is included as source under [`third_party/amneziawg-windows`](third_party/amneziawg-windows/README.md), based on [AmneziaWG Windows](https://github.com/amnezia-vpn/amneziawg-windows/tree/e90531d15802cb976773f3b63443bc281f738ca3). Its upstream Go import name is retained for compatibility.
+- Client license: [COPYING](COPYING). Wintun and the Mullvad driver retain their own licenses, bundled with the MSI. See the [driver source and license](docs/app-split-tunnel.md#driver-sources).

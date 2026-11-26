@@ -19,9 +19,9 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 
-	"github.com/amnezia-vpn/amneziawg-windows-client/elevate"
-	"github.com/amnezia-vpn/amneziawg-windows-client/ringlogger"
-	"github.com/amnezia-vpn/amneziawg-windows-client/services"
+	"deepskaskad/windows/elevate"
+	"deepskaskad/windows/ringlogger"
+	"deepskaskad/windows/services"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 )
 
