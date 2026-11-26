@@ -57,6 +57,13 @@ func newDeviceList(parent walk.Container, onSelect func(int)) (*deviceList, erro
 			d.onSelect(list.CurrentIndex())
 		}
 	})
+	list.SizeChanged().Attach(func() {
+		width := list.ClientBoundsPixels().Width
+		if width > 0 {
+			win.SendMessage(list.Handle(), 0x001E /* LB_SETCOLUMNWIDTH */, uintptr(width), 0)
+		}
+		list.Invalidate()
+	})
 	list.Disposing().Attach(func() {
 		delete(deviceLists, list.Handle())
 		kRemoveSubclass.Call(uintptr(d.parent), deviceListParentProc, uintptr(list.Handle()))
@@ -68,13 +75,24 @@ func newDeviceList(parent walk.Container, onSelect func(int)) (*deviceList, erro
 }
 
 func (d *deviceList) SetRows(rows []deviceRow) {
-	d.rows = rows
-	items := make([]string, len(rows))
-	for i, row := range rows {
-		items[i] = row.Config.Name
+	sameNames := len(d.rows) == len(rows)
+	if sameNames {
+		for i := range rows {
+			if d.rows[i].Config.Name != rows[i].Config.Name {
+				sameNames = false
+				break
+			}
+		}
 	}
-	d.SetModel(items)
-	win.SendMessage(d.Handle(), win.LB_SETITEMHEIGHT, 0, uintptr(d.IntFrom96DPI(50)))
+	d.rows = rows
+	if !sameNames {
+		items := make([]string, len(rows))
+		for i, row := range rows {
+			items[i] = row.Config.Name
+		}
+		d.SetModel(items)
+		win.SendMessage(d.Handle(), win.LB_SETITEMHEIGHT, 0, uintptr(d.IntFrom96DPI(50)))
+	}
 	d.Invalidate()
 }
 

@@ -85,7 +85,9 @@ func (p *kaskadPage) buildDevices(parent walk.Container, b kaskadUI) (*walk.Comp
 		grid := walk.NewGridLayout()
 		grid.SetMargins(walk.Margins{})
 		grid.SetSpacing(4)
+		grid.SetAlignment(walk.AlignHNearVNear)
 		gridFrame.SetLayout(grid)
+		gridFrame.SetMinMaxSize(walk.Size{Height: 92}, walk.Size{Height: 92})
 		fields := []struct {
 			key   string
 			label string
@@ -131,6 +133,9 @@ func (p *kaskadPage) buildDevices(parent walk.Container, b kaskadUI) (*walk.Comp
 			grid.SetRange(label, walk.Rectangle{X: col, Y: i / 2, Width: 1, Height: 1})
 			grid.SetRange(value, walk.Rectangle{X: col + 1, Y: i / 2, Width: 1, Height: 1})
 		}
+	}
+	if b.err == nil {
+		_, b.err = walk.NewVSpacer(detailsInner)
 	}
 
 	actions := b.row(box)
