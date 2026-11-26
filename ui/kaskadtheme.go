@@ -261,6 +261,11 @@ func styleSidebarTunnel(button *walk.PushButton, state manager.TunnelState) {
 	button.Disposing().Attach(func() { delete(sidebarTunnelStates, hwnd) })
 }
 
+func updateSidebarTunnelState(button *walk.PushButton, state manager.TunnelState) {
+	sidebarTunnelStates[button.Handle()] = state
+	button.Invalidate()
+}
+
 func markSidebarTunnel(button *walk.PushButton, selected bool) {
 	ref := kButtonSidebarOff
 	if selected {

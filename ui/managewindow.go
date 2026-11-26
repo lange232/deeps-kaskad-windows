@@ -28,6 +28,9 @@ type ManageTunnelsWindow struct {
 	advanced                       *advancedPage
 	advancedMenu                   *walk.Composite
 	advancedExpanded               bool
+	sidebarTunnels                 map[string]*walk.PushButton
+	sidebarOrder                   []string
+	sidebarJournal                 *walk.PushButton
 	nav                            [3]*walk.PushButton
 	sidebar, accountPanel, content *walk.Composite
 	navPanel                       *walk.ScrollView
@@ -151,6 +154,7 @@ func newKaskadShell() (*ManageTunnelsWindow, error) {
 		mtw.advancedMenu.Layout().SetMargins(walk.Margins{})
 		mtw.advancedMenu.SetVisible(false)
 	}
+	mtw.sidebarTunnels = make(map[string]*walk.PushButton)
 	mtw.accountPanel = b.column(mtw.sidebar, 12, kBackground)
 	b.label(mtw.accountPanel, ktext("ACCOUNT", "АККАУНТ"), kAccent, 9)
 	mtw.accountLabel = b.label(mtw.accountPanel, "", kMuted, 0)
@@ -274,10 +278,53 @@ func (mtw *ManageTunnelsWindow) refreshSidebar() {
 	if mtw.advancedMenu == nil || mtw.advanced == nil {
 		return
 	}
-	mtw.advancedMenu.SetSuspended(true)
-	mtw.advancedMenu.Children().Clear()
+	rows := mtw.advanced.sidebarTunnels()
+	names := make([]string, len(rows))
+	for i := range rows {
+		names[i] = rows[i].Name
+	}
+	if !sameSidebarOrder(mtw.sidebarOrder, names) {
+		mtw.rebuildSidebar(rows)
+	} else {
+		for _, row := range rows {
+			if button := mtw.sidebarTunnels[row.Name]; button != nil {
+				updateSidebarTunnelState(button, row.State)
+			}
+		}
+	}
 	current := mtw.advanced.selectedName()
-	for _, row := range mtw.advanced.sidebarTunnels() {
+	for name, button := range mtw.sidebarTunnels {
+		markSidebarTunnel(button, name == current)
+	}
+	if mtw.sidebarJournal != nil {
+		markKaskadNavigation(mtw.sidebarJournal, mtw.advanced.section == 1)
+	}
+	mtw.advancedMenu.SetVisible(mtw.advancedExpanded)
+}
+
+func sameSidebarOrder(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func (mtw *ManageTunnelsWindow) rebuildSidebar(rows []sidebarTunnelRow) {
+	mtw.advancedMenu.SetSuspended(true)
+	// Children().Clear only detaches widgets; without Dispose the old buttons
+	// become visible top-level windows and appear in the taskbar.
+	for mtw.advancedMenu.Children().Len() > 0 {
+		children := mtw.advancedMenu.Children()
+		children.At(children.Len() - 1).Dispose()
+	}
+	mtw.sidebarTunnels = make(map[string]*walk.PushButton, len(rows))
+	mtw.sidebarOrder = mtw.sidebarOrder[:0]
+	for _, row := range rows {
 		name := row.Name
 		button, err := kaskadButton(mtw.advancedMenu, name, func() { mtw.showAdvancedTunnel(name) })
 		if err != nil {
@@ -285,9 +332,8 @@ func (mtw *ManageTunnelsWindow) refreshSidebar() {
 		}
 		button.SetMinMaxSize(walk.Size{Width: 166, Height: 30}, walk.Size{Width: 166, Height: 30})
 		styleSidebarTunnel(button, row.State)
-		if name == current {
-			markSidebarTunnel(button, true)
-		}
+		mtw.sidebarTunnels[name] = button
+		mtw.sidebarOrder = append(mtw.sidebarOrder, name)
 	}
 	separator, err := walk.NewComposite(mtw.advancedMenu)
 	if err == nil {
@@ -299,10 +345,9 @@ func (mtw *ManageTunnelsWindow) refreshSidebar() {
 	if err == nil {
 		journal.SetMinMaxSize(walk.Size{Width: 166, Height: 30}, walk.Size{Width: 166, Height: 30})
 		styleKaskadButtonMode(mtw.advancedMenu, journal, 2)
-		markKaskadNavigation(journal, mtw.advanced.section == 1)
 	}
+	mtw.sidebarJournal = journal
 	mtw.advancedMenu.SetSuspended(false)
-	mtw.advancedMenu.SetVisible(mtw.advancedExpanded)
 }
 
 func (mtw *ManageTunnelsWindow) selectNavigation(index int) {
