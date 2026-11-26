@@ -136,22 +136,22 @@ func (l *kaskadLayoutItem) PerformLayout() []walk.LayoutResultItem {
 		for i := range children {
 			add(i, body)
 		}
-	case kDevices: // Header, optional create form, list, details and actions.
+	case kDevices: // Header, list, details and actions.
 		pad := px(18)
 		body := walk.Rectangle{X: pad, Width: max(0, size.Width-2*pad)}
 		header := min(px(46), size.Height)
 		add(0, walk.Rectangle{X: body.X, Width: body.Width, Height: header})
-		y := header
-		if len(children) > 1 && children[1].Visible() {
-			add(1, walk.Rectangle{X: body.X, Y: y, Width: body.Width, Height: px(42)})
-			y += px(48)
-		}
-		actions := min(px(40), max(0, size.Height-y))
-		remaining := max(0, size.Height-y-actions-px(8))
-		list := min(px(176), max(px(120), remaining*46/100))
-		add(2, walk.Rectangle{X: body.X, Y: y, Width: body.Width, Height: list})
-		add(3, walk.Rectangle{X: body.X, Y: y + list + px(8), Width: body.Width, Height: max(0, size.Height-y-list-px(8)-actions)})
-		add(4, walk.Rectangle{X: body.X, Y: size.Height - actions, Width: body.Width, Height: actions})
+		actions := min(px(40), max(0, size.Height-header))
+		remaining := max(0, size.Height-header-actions-2*px(8))
+		details := min(px(118), remaining)
+		// Keep the list at whole rows: its header, 58 px per device and a
+		// small margin so the last row is never clipped by a few pixels.
+		space := max(0, remaining-details)
+		rows := min(5, max(3, (space-px(46))/max(1, px(58))))
+		list := min(space, px(46)+rows*px(58))
+		add(1, walk.Rectangle{X: body.X, Y: header, Width: body.Width, Height: list})
+		add(2, walk.Rectangle{X: body.X, Y: header + list + px(8), Width: body.Width, Height: details})
+		add(3, walk.Rectangle{X: body.X, Y: size.Height - actions, Width: body.Width, Height: actions})
 	case kAdvancedTunnels: // Selected tunnel details, then persistent actions.
 		side := px(24)
 		body := walk.Rectangle{X: side, Y: px(20), Width: max(0, size.Width-2*side), Height: max(0, size.Height-px(20)-px(16))}

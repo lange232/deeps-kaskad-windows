@@ -39,11 +39,8 @@ type kaskadPage struct {
 	vpnStatus, exitStatus, handshakeStatus       *walk.TextLabel
 	deviceList                                   *deviceList
 	deviceCount, deviceName, deviceThisPC        *walk.TextLabel
-	deviceState, deviceIP, deviceRemote          *walk.TextLabel
-	deviceHandshake, deviceTraffic, deviceExits  *walk.TextLabel
-	deviceInternet                               *walk.TextLabel
-	deviceAddRow                                 *walk.Composite
-	deviceNameEdit                               *walk.LineEdit
+	deviceState, deviceRemote                    *walk.TextLabel
+	deviceExits, deviceInternet, deviceNote      *walk.TextLabel
 	deviceAdd, deviceAddCancel, deviceRefresh    *walk.PushButton
 	deviceSave, deviceExitsBtn, deviceSubnetsBtn *walk.PushButton
 	deviceTrafficBtn, deviceToggle, deviceDelete *walk.PushButton

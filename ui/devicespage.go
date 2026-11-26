@@ -35,26 +35,6 @@ func (p *kaskadPage) buildDevices(parent walk.Container, b kaskadUI) (*walk.Comp
 		p.logout.SetMinMaxSize(walk.Size{Width: 74, Height: 32}, walk.Size{Width: 74, Height: 32})
 	}
 
-	p.deviceAddRow = b.row(box)
-	if b.err == nil {
-		p.deviceAddRow.SetVisible(false)
-	}
-	nameLabel := b.label(p.deviceAddRow, ktext("Name (optional)", "Имя (необязательно)"), kMuted, 0)
-	if b.err == nil {
-		nameLabel.SetMinMaxSize(walk.Size{Width: 120}, walk.Size{Width: 120})
-	}
-	p.deviceNameEdit = b.input(p.deviceAddRow)
-	if b.err == nil {
-		p.deviceNameEdit.SetMinMaxSize(walk.Size{Width: 200, Height: 31}, walk.Size{Width: 200, Height: 31})
-		p.deviceNameEdit.SetCueBanner(ktext("e.g. phone", "например phone"))
-	}
-	create := b.button(p.deviceAddRow, ktext("Create", "Создать"), true, p.createDevice)
-	cancel := b.button(p.deviceAddRow, ktext("Cancel", "Отмена"), false, p.cancelAddDevice)
-	if b.err == nil {
-		create.SetMinMaxSize(walk.Size{Width: 90, Height: 32}, walk.Size{Width: 90, Height: 32})
-		cancel.SetMinMaxSize(walk.Size{Width: 82, Height: 32}, walk.Size{Width: 82, Height: 32})
-	}
-
 	listCard := b.cardFrame(box)
 	listInner := b.column(listCard, 6, kCard)
 	listHeader := b.row(listInner)
@@ -80,62 +60,37 @@ func (p *kaskadPage) buildDevices(parent walk.Container, b kaskadUI) (*walk.Comp
 	}
 	p.deviceState = b.label(nameRow, "", kMuted, 0)
 
-	gridFrame := b.frame(detailsInner, kCard)
+	fields := []struct {
+		key   string
+		label string
+	}{
+		{"remote", ktext("Last address", "Последний адрес")},
+		{"internet", ktext("Internet", "Интернет")},
+		{"exits", ktext("Subnets", "Подсети")},
+	}
 	if b.err == nil {
-		grid := walk.NewGridLayout()
-		grid.SetMargins(walk.Margins{})
-		grid.SetSpacing(4)
-		grid.SetAlignment(walk.AlignHNearVNear)
-		gridFrame.SetLayout(grid)
-		gridFrame.SetMinMaxSize(walk.Size{Height: 92}, walk.Size{Height: 92})
-		fields := []struct {
-			key   string
-			label string
-		}{
-			{"ip", ktext("IP address", "IP-адрес")},
-			{"remote", ktext("Last address", "Последний адрес")},
-			{"handshake", ktext("Handshake", "Обмен")},
-			{"traffic", ktext("Traffic", "Трафик")},
-			{"internet", ktext("Internet", "Интернет")},
-			{"exits", ktext("Subnets", "Подсети")},
-		}
-		for i, field := range fields {
-			label, err := walk.NewTextLabel(gridFrame)
-			if err != nil {
-				b.err = err
+		values := b.column(detailsInner, 0, kCard)
+		values.Layout().SetSpacing(2)
+		for _, field := range fields {
+			row := b.row(values)
+			label := b.label(row, field.label, kMuted, 0)
+			if b.err != nil {
 				break
 			}
-			label.SetText(field.label)
-			kLabelColor(label, kMuted)
-			label.SetMinMaxSize(walk.Size{Width: 104}, walk.Size{})
-			value, err := walk.NewTextLabel(gridFrame)
-			if err != nil {
-				b.err = err
-				break
-			}
-			value.SetText("—")
-			kLabelColor(value, kText)
+			label.SetMinMaxSize(walk.Size{Width: 118}, walk.Size{Width: 118})
+			value := b.label(row, "—", kText, 0)
 			switch field.key {
-			case "ip":
-				p.deviceIP = value
 			case "remote":
 				p.deviceRemote = value
-			case "handshake":
-				p.deviceHandshake = value
-			case "traffic":
-				p.deviceTraffic = value
 			case "internet":
 				p.deviceInternet = value
 			case "exits":
 				p.deviceExits = value
 			}
-			col := (i % 2) * 2
-			grid.SetRange(label, walk.Rectangle{X: col, Y: i / 2, Width: 1, Height: 1})
-			grid.SetRange(value, walk.Rectangle{X: col + 1, Y: i / 2, Width: 1, Height: 1})
 		}
 	}
 	if b.err == nil {
-		_, b.err = walk.NewVSpacer(detailsInner)
+		p.deviceNote = b.label(detailsInner, "", kMuted, 0)
 	}
 
 	actions := b.row(box)
@@ -168,7 +123,7 @@ func (p *kaskadPage) updateDevices(preferred int) {
 		rows = append(rows, deviceRow{Config: cfg, ThisPC: p.settings.DeviceID != "" && strings.EqualFold(cfg.DeviceID, p.settings.DeviceID)})
 	}
 	p.deviceList.SetRows(rows)
-	p.deviceCount.SetText(fmt.Sprintf("%d", len(rows)))
+	p.deviceCount.SetText(fmt.Sprintf(ktext("Configurations: %d", "Конфигурации: %d"), len(rows)))
 	id := preferred
 	if id == 0 {
 		id = p.selectedDeviceID
@@ -218,10 +173,13 @@ func (p *kaskadPage) updateDeviceDetails() {
 		p.deviceName.SetText(ktext("No devices", "Нет устройств"))
 		p.deviceThisPC.SetText("")
 		p.deviceState.SetText("")
-		for _, label := range []*walk.TextLabel{p.deviceIP, p.deviceRemote, p.deviceHandshake, p.deviceTraffic, p.deviceInternet, p.deviceExits} {
+		for _, label := range []*walk.TextLabel{p.deviceRemote, p.deviceInternet, p.deviceExits} {
 			if label != nil {
 				label.SetText("—")
 			}
+		}
+		if p.deviceNote != nil {
+			p.deviceNote.SetText("")
 		}
 	} else {
 		p.deviceName.SetText(cfg.Name)
@@ -237,17 +195,16 @@ func (p *kaskadPage) updateDeviceDetails() {
 			p.deviceState.SetText(ktext("Disabled", "Отключено"))
 			kLabelColor(p.deviceState, kMuted)
 		}
-		p.deviceIP.SetText(valueOrDash(cfg.IP))
 		p.deviceRemote.SetText(valueOrDash(cfg.RemoteIP))
-		p.deviceHandshake.SetText(deviceHandshakeText(cfg.Handshake))
-		p.deviceTraffic.SetText(fmt.Sprintf("↓ %s  ↑ %s", transferText(cfg.RX), transferText(cfg.TX)))
 		if cfg.Internet {
 			p.deviceInternet.SetText(ktext("Yes", "Да"))
 		} else {
 			p.deviceInternet.SetText(ktext("No", "Нет"))
 		}
-		exits := strings.TrimSpace(strings.Join(cfg.Exits, ", "))
-		p.deviceExits.SetText(valueOrDash(exits))
+		p.deviceExits.SetText(fmt.Sprintf("%d", len(cfg.Exits)))
+		if p.deviceNote != nil {
+			p.deviceNote.SetText(fmt.Sprintf(ktext("Selected device %s. Actions apply to it.", "Выбрано устройство %s. Действия применяются к нему."), cfg.Name))
+		}
 		p.deviceToggle.SetText(ktext("Disable", "Отключить"))
 		if !cfg.Enabled {
 			p.deviceToggle.SetText(ktext("Enable", "Включить"))
@@ -287,29 +244,17 @@ func deviceHandshakeText(epoch int64) string {
 }
 
 func (p *kaskadPage) startAddDevice() {
-	if p.client == nil || p.deviceAddRow == nil {
+	if p.client == nil || p.busy {
 		return
 	}
-	p.deviceNameEdit.SetText("")
-	p.deviceAddRow.SetVisible(true)
-	p.devicesBox.RequestLayout()
-	p.deviceNameEdit.SetFocus()
+	name, ok := promptDeviceName(p.Form())
+	if !ok {
+		return
+	}
+	p.createDevice(name)
 }
 
-func (p *kaskadPage) cancelAddDevice() {
-	if p.deviceAddRow == nil {
-		return
-	}
-	p.deviceAddRow.SetVisible(false)
-	p.devicesBox.RequestLayout()
-}
-
-func (p *kaskadPage) createDevice() {
-	name := strings.TrimSpace(p.deviceNameEdit.Text())
-	if name != "" && !deviceNamePattern.MatchString(name) {
-		p.status.SetText(ktext("Name: latin letters, digits, dot and dash, up to 32 characters.", "Имя: латиница, цифры, точка и дефис, до 32 символов."))
-		return
-	}
+func (p *kaskadPage) createDevice(name string) {
 	client := p.client
 	if client == nil {
 		return
@@ -325,7 +270,6 @@ func (p *kaskadPage) createDevice() {
 		}
 		return func() {
 			p.setAccount(account, created.ID)
-			p.cancelAddDevice()
 			p.status.SetText(ktext("Device created. Save its .conf to configure it.", "Устройство создано. Сохраните его .conf для настройки."))
 		}, nil
 	})
