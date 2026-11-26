@@ -121,7 +121,7 @@ func newKaskadShell() (*ManageTunnelsWindow, error) {
 	enableKaskadTitleBar(mtw)
 	mtw.SetFont(font)
 	mtw.SetSize(walk.Size{820, 540})
-	mtw.SetMinMaxSize(walk.Size{760, 480}, walk.Size{})
+	mtw.SetMinMaxSize(walk.Size{760, 540}, walk.Size{})
 	mtw.SetLayout(newKaskadLayout(kShell))
 	mtw.Closing().Attach(func(canceled *bool, reason walk.CloseReason) {
 		// "Close to tray" instead of exiting application

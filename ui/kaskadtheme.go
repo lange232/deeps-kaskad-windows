@@ -22,6 +22,9 @@ const (
 	kMuted      walk.Color = 0xb8b8b8
 	kAccent     walk.Color = 0x83b2fa // COLORREF is BGR.
 	kGreen      walk.Color = 0x8bb56d
+	kBlue       walk.Color = 0xf7b87d // #7db8f7, active and pinned exits
+	kWarn       walk.Color = 0x78a4ff // #ffa478, degraded exit
+	kDown       walk.Color = 0x7966cf // #cf6679, unavailable exit
 )
 
 var (
@@ -110,6 +113,29 @@ func (b *kaskadUI) scroll(parent walk.Container, color walk.Color) *walk.ScrollV
 	layout.SetSpacing(2)
 	view.SetLayout(layout)
 	b.surface(view, color)
+	if !kHighContrast() {
+		win.SetWindowTheme(view.Handle(), windows.StringToUTF16Ptr("DarkMode_Explorer"), nil)
+	}
+	return view
+}
+
+// A scrollable page: the account screen can exceed the window height on small
+// windows, and the mobile cabinet has the same single-column flow.
+func (b *kaskadUI) page(parent walk.Container) *walk.ScrollView {
+	if b.err != nil {
+		return nil
+	}
+	view, err := walk.NewScrollView(parent)
+	if err != nil {
+		b.err = err
+		return nil
+	}
+	layout := walk.NewVBoxLayout()
+	layout.SetMargins(walk.Margins{HNear: 24, VNear: 18, HFar: 24, VFar: 18})
+	layout.SetSpacing(6)
+	layout.SetAlignment(walk.AlignHNearVNear)
+	view.SetLayout(layout)
+	b.surface(view, kSurface)
 	if !kHighContrast() {
 		win.SetWindowTheme(view.Handle(), windows.StringToUTF16Ptr("DarkMode_Explorer"), nil)
 	}
@@ -215,9 +241,21 @@ const (
 	kButtonTabOn
 	kButtonSidebarOff
 	kButtonSidebarOn
+	kButtonLink
+	kButtonExitRow
 )
 
 var sidebarTunnelStates = make(map[win.HWND]manager.TunnelState)
+
+// Summary rows on the account page: the button text holds "name\tmeta",
+// while the dot and the state label are supplied by the renderer.
+type kaskadExitRowView struct {
+	dot, stateColor walk.Color
+	state           string
+	last            bool
+}
+
+var kaskadExitRowViews = make(map[win.HWND]*kaskadExitRowView)
 
 func styleSidebarTunnel(button *walk.PushButton, state manager.TunnelState) {
 	hwnd := button.Handle()
@@ -244,7 +282,7 @@ func (b *kaskadUI) settingsRow(parent walk.Container, text string, icon uintptr,
 	button := b.button(parent, text, false, run)
 	if b.err == nil {
 		styleKaskadButtonMode(parent, button, icon)
-		button.SetMinMaxSize(walk.Size{Height: 41}, walk.Size{})
+		button.SetMinMaxSize(walk.Size{Height: 38}, walk.Size{})
 	}
 	return button
 }
@@ -327,6 +365,9 @@ func drawKaskadButton(hwnd, msg, wp, lp, id, primary uintptr) uintptr {
 			if isPrimary {
 				fg, bg = kBackground, kAccent
 			}
+			if primary == kButtonLink {
+				fg, bg = kMuted, kSurface
+			}
 			if primary == 2 || primary == 3 {
 				bg = kBackground
 				if primary == 3 {
@@ -365,6 +406,8 @@ func drawKaskadButton(hwnd, msg, wp, lp, id, primary uintptr) uintptr {
 				kRoundedButton(draw.HDC, rect, kCard, bg, curve)
 			case kButtonSave, 0, kButtonTabOff, kButtonTabOn:
 				kRoundedButton(draw.HDC, rect, kSurface, bg, curve)
+			case kButtonLink:
+				kFill(draw.HDC, rect, kSurface)
 			case kButtonSidebarOff, kButtonSidebarOn:
 				kRoundedButton(draw.HDC, rect, kBackground, bg, curve)
 			case 3:
@@ -422,6 +465,31 @@ func drawKaskadButton(hwnd, msg, wp, lp, id, primary uintptr) uintptr {
 				detailRect.Left = titleRect.Right
 				win.SetTextColor(draw.HDC, win.COLORREF(kMuted))
 				win.DrawTextEx(draw.HDC, windows.StringToUTF16Ptr(strings.TrimSpace(detail+"   ›")), -1, &detailRect, flags|win.DT_RIGHT, nil)
+			case kButtonLink:
+				win.DrawTextEx(draw.HDC, &text[0], -1, &textRect, flags|win.DT_RIGHT, nil)
+			case kButtonExitRow:
+				view := kaskadExitRowViews[draw.HwndItem]
+				name, meta, _ := strings.Cut(windows.UTF16ToString(text[:]), "\t")
+				height := rect.Bottom - rect.Top
+				px := func(n int32) int32 { return max(1, n*height/40) }
+				cy := (rect.Top + rect.Bottom) / 2
+				if view != nil {
+					kDot(draw.HDC, rect.Left+px(22), cy-px(1), px(4), view.dot)
+				}
+				nameRect := win.RECT{Left: rect.Left + px(38), Right: rect.Right - px(132), Top: rect.Top + px(4), Bottom: cy + px(2)}
+				win.SetTextColor(draw.HDC, win.COLORREF(fg))
+				win.DrawTextEx(draw.HDC, windows.StringToUTF16Ptr(name), -1, &nameRect, flags|win.DT_LEFT, nil)
+				metaRect := win.RECT{Left: nameRect.Left, Right: nameRect.Right, Top: cy + px(1), Bottom: rect.Bottom - px(3)}
+				win.SetTextColor(draw.HDC, win.COLORREF(kMuted))
+				win.DrawTextEx(draw.HDC, windows.StringToUTF16Ptr(meta), -1, &metaRect, flags|win.DT_LEFT, nil)
+				if view != nil && view.state != "" {
+					stateRect := win.RECT{Left: rect.Right - px(130), Right: rect.Right - px(18), Top: rect.Top, Bottom: rect.Bottom}
+					win.SetTextColor(draw.HDC, win.COLORREF(view.stateColor))
+					win.DrawTextEx(draw.HDC, windows.StringToUTF16Ptr(view.state), -1, &stateRect, flags|win.DT_RIGHT, nil)
+				}
+				if view == nil || !view.last {
+					kFill(draw.HDC, win.RECT{Left: rect.Left + px(38), Right: rect.Right, Top: rect.Bottom - 1, Bottom: rect.Bottom}, kCardStroke)
+				}
 			default:
 				win.DrawTextEx(draw.HDC, &text[0], -1, &rect, flags|win.DT_CENTER, nil)
 			}

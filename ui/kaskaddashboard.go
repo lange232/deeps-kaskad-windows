@@ -57,14 +57,14 @@ func (p *kaskadPage) buildDashboard() error {
 		p.server.SetCueBanner("https://panel.example.org")
 	}
 
-	p.homeBox = b.column(p, 24, kSurface)
+	p.homeBox = b.page(p)
 	b.label(p.homeBox, ktext("This PC", "Этот ПК"), kText, 22)
 	heroCard := b.cardFrame(p.homeBox)
 	hero := b.row(heroCard)
 	if b.err == nil {
 		b.surface(hero, kCard)
 		hero.Layout().SetMargins(walk.Margins{HNear: 16, VNear: 16, HFar: 16, VFar: 16})
-		heroCard.SetMinMaxSize(walk.Size{Height: 113}, walk.Size{Height: 113})
+		heroCard.SetMinMaxSize(walk.Size{Height: 92}, walk.Size{Height: 92})
 	}
 	info := b.column(hero, 0, kCard)
 	p.vpnStatus = b.label(info, "", kGreen, 13)
@@ -82,8 +82,8 @@ func (p *kaskadPage) buildDashboard() error {
 	p.refresh = b.button(controls, ktext("Refresh", "Обновить"), false, p.refreshAccount)
 	if b.err == nil {
 		styleKaskadButtonMode(controls, p.refresh, kButtonQuietCard)
-		_, b.err = walk.NewVSpacerFixed(p.homeBox, 4)
 	}
+	p.cabinet = p.buildCabinet(p.homeBox, &b)
 	p.connectionArea = b.frame(p.homeBox, kSurface)
 	if b.err == nil {
 		p.connectionArea.SetLayout(newKaskadLayout(kConnectionSlide))
@@ -98,7 +98,6 @@ func (p *kaskadPage) buildDashboard() error {
 	if b.err == nil {
 		settingsRows.Layout().SetSpacing(1)
 	}
-	p.homeExits = b.settingsRow(settingsRows, ktext("Internet exits", "Интернет-выходы"), kButtonExits, p.openOwnExits)
 	p.homeSubnets = b.settingsRow(settingsRows, ktext("Subnets", "Подсети"), kButtonSubnets, p.openOwnSubnets)
 	p.editApps = b.settingsRow(settingsRows, ktext("Apps outside the VPN", "Приложения мимо VPN"), kButtonApps, p.pickLocalApps)
 	if b.err == nil {
@@ -132,15 +131,14 @@ func (p *kaskadPage) updateDashboard() {
 	}
 
 	device := ownConfig(p.account, p.settings.DeviceID)
+	p.updateCabinet()
 	p.provision.SetVisible(IsAdmin && p.local == nil)
 	p.connect.SetVisible(p.local != nil)
 	started := p.localState == manager.TunnelStarted
 	stopped := p.localState == manager.TunnelStopped
 	p.connect.SetEnabled(!p.localBusy && p.local != nil && (started || stopped && device.Enabled))
-	p.homeExits.SetEnabled(!p.busy && device.ID > 0)
 	p.homeSubnets.SetEnabled(!p.busy && device.ID > 0)
 	p.editApps.SetEnabled(!p.busy && !p.localBusy && IsAdmin && p.local != nil)
-	updateDashboardRow(p.homeExits, ktext("Internet exits", "Интернет-выходы"), p.details.exitPolicy)
 	subnets, apps := "", ""
 	if p.details.subnetsKnown {
 		subnets = fmt.Sprintf(ktext("Enabled: %d", "Включено: %d"), p.details.subnets)
@@ -351,6 +349,11 @@ func (p *kaskadPage) refreshDashboardStatus() {
 					return
 				}
 				p.exitSummary = kaskadCurrentExitLabel(rows)
+				if err == nil && own.ID > 0 {
+					p.setOwnExits(rows)
+				} else if err != nil {
+					p.failOwnExits()
+				}
 				p.exitEditor.refreshLive(rows, own.ID)
 				if err == nil {
 					p.setAccount(account, p.selected().ID)

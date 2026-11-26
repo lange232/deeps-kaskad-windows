@@ -10,6 +10,9 @@
 /dist
 
 # Misc
+/AGENTS.md
+/docs/build-msi.md
+/docs/test-vm.md
 /locales/*/out.gotext.json
 /sign.bat
 *.swp

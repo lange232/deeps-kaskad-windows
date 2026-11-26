@@ -114,6 +114,9 @@ func (e *kaskadExitEditor) enter(client *kaskad.Client, id int, fetch bool) {
 func (e *kaskadExitEditor) setRows(rows []kaskad.Exit) {
 	e.loaded = true
 	e.draft = kaskad.NewExitDraft(rows)
+	if own := ownConfig(e.page.account, e.page.settings.DeviceID); e.id == own.ID {
+		e.page.setOwnExits(rows)
+	}
 	e.hint.SetText(ktext("Drag to reorder. Click the pin to lock an exit.", "Перетащи выходы. Пин закрепляет один выход."))
 	e.note.SetText("")
 	e.update(true)
@@ -133,6 +136,9 @@ func (e *kaskadExitEditor) refreshLive(rows []kaskad.Exit, id int) {
 		d := &e.draft.Rows[i]
 		row := live[d.ID]
 		d.Current, d.Alive, d.Degraded, d.StatusFresh, d.RTTMS = row.Current, row.Alive, row.Degraded, row.StatusFresh, row.RTTMS
+	}
+	if own := ownConfig(e.page.account, e.page.settings.DeviceID); e.id == own.ID {
+		e.page.setOwnExits(rows)
 	}
 	e.reloadList()
 }
@@ -296,8 +302,8 @@ func (e *kaskadExitEditor) slide(open bool) {
 		e.frame.SetVisible(open)
 		e.page.connectionMenu.SetVisible(!open)
 		viewport.RequestLayout()
-		if !open && e.page.homeExits.Visible() {
-			e.page.homeExits.SetFocus()
+		if !open && e.page.cabinet != nil && e.page.cabinet.change != nil {
+			e.page.cabinet.change.SetFocus()
 		}
 	}
 	if start == end || !kAnimationsEnabled() {

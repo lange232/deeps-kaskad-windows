@@ -33,7 +33,8 @@ type kaskadPage struct {
 	localBusy, statusBusy                        bool
 	requestRevision                              uint64
 	storageOK                                    bool
-	signInBox, homeBox, devicesBox               *walk.Composite
+	signInBox, devicesBox                        *walk.Composite
+	homeBox                                      *walk.ScrollView
 	onDevices                                    bool
 	vpnStatus, exitStatus, handshakeStatus       *walk.TextLabel
 	deviceList                                   *deviceList
@@ -48,7 +49,7 @@ type kaskadPage struct {
 	deviceTrafficBtn, deviceToggle, deviceDelete *walk.PushButton
 	selectedDeviceID                             int
 	devicesBusy                                  bool
-	connect, editApps, homeExits, homeSubnets    *walk.PushButton
+	connect, editApps, homeSubnets               *walk.PushButton
 	local                                        *manager.Tunnel
 	localState                                   manager.TunnelState
 	configTarget                                 int
@@ -58,6 +59,7 @@ type kaskadPage struct {
 	detailsRevision                              uint64
 	connectionArea, connectionMenu               *walk.Composite
 	exitEditor                                   *kaskadExitEditor
+	cabinet                                      *kaskadCabinet
 }
 
 func newKaskadPage(parent walk.Container) (*kaskadPage, error) {
@@ -267,6 +269,7 @@ func (p *kaskadPage) clearSession() error {
 	p.settings.OwnConfig = kaskad.Config{}
 	p.client = nil
 	p.local, p.localState, p.exitSummary = nil, manager.TunnelUnknown, ""
+	p.resetOwnExits()
 	p.details = dashboardDetails{}
 	if p.exitEditor != nil {
 		p.exitEditor.leave(nil)
@@ -306,15 +309,16 @@ func (p *kaskadPage) refreshAccount() {
 	p.run(func() (func(), error) {
 		account, err := client.Me(p.ctx)
 		if err != nil {
-			local, state, _ := p.deviceStatus(settings.Server, nil, fallback, settings.DeviceID)
-			return func() { p.local, p.localState, p.exitSummary = local, state, "" }, err
+			local, state, _, rows := p.deviceStatus(settings.Server, client, fallback, settings.DeviceID)
+			return func() { p.local, p.localState, p.exitSummary = local, state, ""; p.setOwnExits(rows) }, err
 		}
-		local, state, summary := p.deviceStatus(settings.Server, client, account, settings.DeviceID)
+		local, state, summary, rows := p.deviceStatus(settings.Server, client, account, settings.DeviceID)
 		settings.OwnConfig = ownConfig(account, settings.DeviceID)
 		saveErr := settings.Save()
 		return func() {
 			p.settings = settings
 			p.local, p.localState, p.exitSummary = local, state, summary
+			p.setOwnExits(rows)
 			p.setAccount(account, id)
 			p.loadDashboardDetails()
 		}, saveErr
@@ -354,12 +358,13 @@ func (p *kaskadPage) prepareDevice(account kaskad.Account, provision bool) {
 				state, _ = local.State()
 			}
 		}
-		summary := p.currentExit(client, cfg.ID)
+		summary, rows := p.currentExit(client, cfg.ID)
 		settings.OwnConfig = cfg
 		saveErr := settings.Save()
 		return func() {
 			p.settings = settings
 			p.local, p.localState, p.exitSummary = local, state, summary
+			p.setOwnExits(rows)
 			p.setAccount(account, cfg.ID)
 			p.loadDashboardDetails()
 		}, errors.Join(err, saveErr)
@@ -412,31 +417,32 @@ func (p *kaskadPage) importDevice(client *kaskad.Client, id int) (*manager.Tunne
 	return &tunnel, nil
 }
 
-func (p *kaskadPage) deviceStatus(server string, client *kaskad.Client, account kaskad.Account, device string) (*manager.Tunnel, manager.TunnelState, string) {
+func (p *kaskadPage) deviceStatus(server string, client *kaskad.Client, account kaskad.Account, device string) (*manager.Tunnel, manager.TunnelState, string, []kaskad.Exit) {
 	id := ownConfig(account, device).ID
 	if id == 0 {
-		return nil, manager.TunnelUnknown, ""
+		return nil, manager.TunnelUnknown, "", nil
 	}
 	tunnel, err := findDeviceTunnel(server, id)
 	state := manager.TunnelUnknown
 	if err == nil && tunnel != nil {
 		state, _ = tunnel.State()
 	}
-	return tunnel, state, p.currentExit(client, id)
+	summary, rows := p.currentExit(client, id)
+	return tunnel, state, summary, rows
 }
 
-func (p *kaskadPage) currentExit(client *kaskad.Client, id int) string {
+func (p *kaskadPage) currentExit(client *kaskad.Client, id int) (string, []kaskad.Exit) {
 	return currentKaskadExit(p.ctx, client, id)
 }
 
-func currentKaskadExit(ctx context.Context, client *kaskad.Client, id int) string {
+func currentKaskadExit(ctx context.Context, client *kaskad.Client, id int) (string, []kaskad.Exit) {
 	if id > 0 && client != nil {
 		exits, err := client.Exits(ctx, id)
 		if err == nil {
-			return kaskadCurrentExitLabel(exits)
+			return kaskadCurrentExitLabel(exits), exits
 		}
 	}
-	return ""
+	return "", nil
 }
 
 func kaskadCurrentExitLabel(exits []kaskad.Exit) string {
