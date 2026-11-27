@@ -46,7 +46,7 @@ type kaskadPage struct {
 	deviceTrafficBtn, deviceToggle, deviceDelete *walk.PushButton
 	selectedDeviceID                             int
 	devicesBusy                                  bool
-	connect, editApps, homeSubnets               *walk.PushButton
+	connect                                      *walk.PushButton
 	local                                        *manager.Tunnel
 	localState                                   manager.TunnelState
 	configTarget                                 int
@@ -54,6 +54,7 @@ type kaskadPage struct {
 	renderAccount                                func(string)
 	details                                      dashboardDetails
 	detailsRevision                              uint64
+	heroCard                                     *walk.Composite
 	connectionArea, connectionMenu               *walk.Composite
 	exitEditor                                   *kaskadExitEditor
 	cabinet                                      *kaskadCabinet

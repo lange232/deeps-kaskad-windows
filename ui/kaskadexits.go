@@ -295,6 +295,16 @@ func (e *kaskadExitEditor) slide(open bool) {
 	if open {
 		end = 1000
 	}
+	e.page.hideCabinet(open)
+	if e.page.heroCard != nil {
+		e.page.heroCard.SetVisible(!open)
+	}
+	if open {
+		height := max(e.page.homeBox.IntFrom96DPI(340), e.page.homeBox.ClientBoundsPixels().Height-e.page.homeBox.IntFrom96DPI(64))
+		e.page.connectionArea.SetMinMaxSize(walk.Size{Height: height}, walk.Size{Height: height})
+	} else {
+		e.page.connectionArea.SetMinMaxSize(walk.Size{}, walk.Size{})
+	}
 	e.frame.SetVisible(true)
 	e.page.connectionMenu.SetVisible(true)
 	finish := func() {
@@ -302,8 +312,14 @@ func (e *kaskadExitEditor) slide(open bool) {
 		e.frame.SetVisible(open)
 		e.page.connectionMenu.SetVisible(!open)
 		viewport.RequestLayout()
-		if !open && e.page.cabinet != nil && e.page.cabinet.change != nil {
-			e.page.cabinet.change.SetFocus()
+		if !open {
+			e.page.hideCabinet(false)
+			if e.page.heroCard != nil {
+				e.page.heroCard.SetVisible(true)
+			}
+			if e.page.cabinet != nil && e.page.cabinet.exits.changeBtn != nil {
+				e.page.cabinet.exits.changeBtn.SetFocus()
+			}
 		}
 	}
 	if start == end || !kAnimationsEnabled() {

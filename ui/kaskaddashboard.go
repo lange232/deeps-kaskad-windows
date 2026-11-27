@@ -19,6 +19,8 @@ type dashboardDetails struct {
 	exitPolicy              string
 	subnets, excludedApps   int
 	subnetsKnown, appsKnown bool
+	subnetRows              []kaskad.Subnet
+	appPaths                []string
 }
 
 func (p *kaskadPage) buildDashboard() error {
@@ -60,6 +62,7 @@ func (p *kaskadPage) buildDashboard() error {
 	p.homeBox = b.page(p)
 	b.label(p.homeBox, ktext("This PC", "Этот ПК"), kText, 22)
 	heroCard := b.cardFrame(p.homeBox)
+	p.heroCard = heroCard
 	hero := b.row(heroCard)
 	if b.err == nil {
 		b.surface(hero, kCard)
@@ -92,14 +95,6 @@ func (p *kaskadPage) buildDashboard() error {
 	if b.err == nil {
 		p.connectionMenu.SetLayout(newKaskadLayout(kConnectionMenu))
 	}
-	b.label(p.connectionMenu, ktext("CONNECTION SETTINGS", "НАСТРОЙКИ ПОДКЛЮЧЕНИЯ"), kMuted, 9)
-	settingsCard := b.cardFrame(p.connectionMenu)
-	settingsRows := b.column(settingsCard, 0, kCardStroke)
-	if b.err == nil {
-		settingsRows.Layout().SetSpacing(1)
-	}
-	p.homeSubnets = b.settingsRow(settingsRows, ktext("Subnets", "Подсети"), kButtonSubnets, p.openOwnSubnets)
-	p.editApps = b.settingsRow(settingsRows, ktext("Apps outside the VPN", "Приложения мимо VPN"), kButtonApps, p.pickLocalApps)
 	if b.err == nil {
 		p.exitEditor, b.err = newKaskadExitEditor(p)
 	}
@@ -137,18 +132,6 @@ func (p *kaskadPage) updateDashboard() {
 	started := p.localState == manager.TunnelStarted
 	stopped := p.localState == manager.TunnelStopped
 	p.connect.SetEnabled(!p.localBusy && p.local != nil && (started || stopped && device.Enabled))
-	p.homeSubnets.SetEnabled(!p.busy && device.ID > 0)
-	p.editApps.SetEnabled(!p.busy && !p.localBusy && IsAdmin && p.local != nil)
-	subnets, apps := "", ""
-	if p.details.subnetsKnown {
-		subnets = fmt.Sprintf(ktext("Enabled: %d", "Включено: %d"), p.details.subnets)
-	}
-	if p.details.appsKnown {
-		apps = fmt.Sprintf(ktext("Excluded: %d", "Исключено: %d"), p.details.excludedApps)
-	}
-	updateDashboardRow(p.homeSubnets, ktext("Subnets", "Подсети"), subnets)
-	updateDashboardRow(p.editApps, ktext("Apps outside the VPN", "Приложения мимо VPN"), apps)
-
 	p.connect.SetText(ktext("Connect", "Подключить"))
 	kLabelColor(p.vpnStatus, kMuted)
 	switch {
@@ -191,15 +174,6 @@ func (p *kaskadPage) updateDashboard() {
 	p.status.SetVisible(p.status.Text() != "")
 }
 
-func updateDashboardRow(button *walk.PushButton, label, detail string) {
-	if detail != "" {
-		label += "\t" + detail
-	}
-	if button.Text() != label {
-		button.SetText(label)
-	}
-}
-
 func (p *kaskadPage) loadDashboardDetails() {
 	client, tunnel := p.client, p.local
 	cfg := ownConfig(p.account, p.settings.DeviceID)
@@ -216,6 +190,7 @@ func (p *kaskadPage) loadDashboardDetails() {
 		if tunnel != nil && IsAdmin {
 			if local, err := tunnel.StoredConfig(); err == nil {
 				d.appsKnown, d.excludedApps = true, len(local.ExcludedApps)
+				d.appPaths = local.ExcludedApps
 			}
 		}
 		if exits, err := client.Exits(ctx, cfg.ID); err == nil && len(exits) > 0 {
@@ -229,6 +204,7 @@ func (p *kaskadPage) loadDashboardDetails() {
 		}
 		if subnets, err := client.Subnets(ctx, cfg.ID); err == nil {
 			d.subnetsKnown = true
+			d.subnetRows = subnets
 			for _, subnet := range subnets {
 				if subnet.Enabled {
 					d.subnets++
@@ -241,6 +217,8 @@ func (p *kaskadPage) loadDashboardDetails() {
 		p.Synchronize(func() {
 			if p.ctx.Err() == nil && p.client == client && p.detailsRevision == revision && ownConfig(p.account, p.settings.DeviceID).ID == cfg.ID {
 				p.details = d
+				p.setOwnSubnets(d.subnetRows, d.subnetsKnown)
+				p.setOwnApps(d.appPaths, d.appsKnown)
 				p.updateDashboard()
 			}
 		})

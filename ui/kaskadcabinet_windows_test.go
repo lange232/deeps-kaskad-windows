@@ -61,6 +61,24 @@ func TestKaskadCabinetPreview(t *testing.T) {
 
 	yes, no := true, false
 	first, second, third := 24.0, 9.0, 40.0
+	p.setOwnSubnets([]kaskad.Subnet{
+		{ID: 1, Name: "Офис", Routes: "10.30.1.0/24", Enabled: true},
+		{ID: 2, Name: "Склад", Routes: "10.40.0.0/16", Enabled: false},
+		{ID: 3, Name: "Лаборатория", Routes: "10.50.0.0/24, 10.51.0.0/24", Enabled: true},
+	}, true)
+	p.setOwnApps([]string{
+		`C:\Program Files\Telegram Desktop\Telegram.exe`,
+		`C:\Games\Steam\steam.exe`,
+	}, true)
+	if os.Getenv("KASKAD_CABINET_EDITOR") == "1" {
+		p.exitEditor.enter(p.client, 1, false)
+		yesValue, noValue := true, false
+		rttValue := 24.0
+		p.exitEditor.setRows([]kaskad.Exit{
+			{ID: 1, Name: "Амстердам", Country: "Нидерланды", Alive: &yesValue, Current: &yesValue, StatusFresh: true, RTTMS: &rttValue},
+			{ID: 2, Name: "Хельсинки", Country: "Финляндия", Alive: &yesValue, Current: &noValue, StatusFresh: true, RTTMS: &rttValue},
+		})
+	}
 	p.setOwnExits([]kaskad.Exit{
 		{ID: 1, Name: "Амстердам", Country: "Нидерланды", Alive: &yes, Current: &yes, StatusFresh: true, RTTMS: &first},
 		{ID: 2, Name: "Хельсинки", Country: "Финляндия", Alive: &yes, Current: &no, StatusFresh: true, RTTMS: &second},

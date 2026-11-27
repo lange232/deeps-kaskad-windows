@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -10,27 +11,37 @@ import (
 )
 
 // The account page follows the mobile cabinet: a summary card with the
-// session, then a read-only list of the exits granted to this PC. The page
-// shows at most cabinetExitRows rows so it always fits the minimum window
-// height; the full list stays in the exit editor.
-const cabinetExitRows = 3
-
+// session, then read-only lists of exits, subnets and excluded applications.
 type kaskadCabinet struct {
 	ui      *kaskadUI
 	account *walk.Composite
 	server  *walk.TextLabel
 	session *walk.TextLabel
-	heading *walk.TextLabel
-	change  *walk.PushButton
-	card    *walk.Composite
-	list    *walk.Composite
-	noteBox *walk.Composite
-	note    *walk.TextLabel
-	rows    []*walk.PushButton
-	exits   []kaskad.Exit
-	height  int
-	known   bool
-	failed  bool
+	exits   *cabinetSection
+	subnets *cabinetSection
+	apps    *cabinetSection
+}
+
+type cabinetSection struct {
+	title     string
+	action    func()
+	header    *walk.Composite
+	heading   *walk.TextLabel
+	changeBtn *walk.PushButton
+	card      *walk.Composite
+	list      *walk.Composite
+	noteBox   *walk.Composite
+	note      *walk.TextLabel
+	rows      []*walk.PushButton
+	data      []cabinetRow
+	height    int
+	threshold int
+}
+
+type cabinetRow struct {
+	name, meta, state string
+	dot, stateColor   walk.Color
+	dotSet            bool
 }
 
 func (p *kaskadPage) buildCabinet(parent walk.Container, b *kaskadUI) *kaskadCabinet {
@@ -48,60 +59,233 @@ func (p *kaskadPage) buildCabinet(parent walk.Container, b *kaskadUI) *kaskadCab
 			c.account.Disposing().Attach(font.Dispose)
 		}
 	}
-
-	header := b.row(parent)
-	c.heading = b.label(header, ktext("INTERNET EXITS", "ИНТЕРНЕТ-ВЫХОДЫ"), kMuted, 9)
-	if b.err == nil {
-		if _, b.err = walk.NewHSpacer(header); b.err == nil {
-			c.change = b.button(header, ktext("Change  ›", "Изменить  ›"), false, p.openOwnExits)
-		}
-		if b.err == nil {
-			c.change.SetMinMaxSize(walk.Size{Height: 20}, walk.Size{})
-			styleKaskadButtonMode(header, c.change, kButtonLink)
-		}
-	}
-
-	card := b.cardFrame(parent)
-	c.card = card
-	inner := b.column(card, 0, kCard)
-	if b.err == nil {
-		inner.Layout().SetSpacing(0)
-	}
-	c.noteBox = b.column(inner, 16, kCard)
-	if b.err == nil {
-		c.noteBox.SetMinMaxSize(walk.Size{Height: 54}, walk.Size{Height: 54})
-	}
-	c.note = b.label(c.noteBox, "", kMuted, 0)
-	c.list = b.column(inner, 0, kCard)
-	if b.err == nil {
-		c.list.Layout().SetSpacing(0)
-	}
+	c.exits = c.section(parent, b, ktext("INTERNET EXITS", "ИНТЕРНЕТ-ВЫХОДЫ"), p.openOwnExits, 3)
+	c.subnets = c.section(parent, b, ktext("SUBNETS", "ПОДСЕТИ"), p.openOwnSubnets, 0)
+	c.apps = c.section(parent, b, ktext("APPS OUTSIDE THE VPN", "ПРИЛОЖЕНИЯ МИМО VPN"), p.pickLocalApps, 0)
 	p.renderCabinet()
 	return c
 }
 
+func (c *kaskadCabinet) section(parent walk.Container, b *kaskadUI, title string, action func(), threshold int) *cabinetSection {
+	s := &cabinetSection{title: title, action: action, threshold: threshold}
+	s.header = b.row(parent)
+	header := s.header
+	s.heading = b.label(header, title, kMuted, 9)
+	if b.err == nil {
+		if _, b.err = walk.NewHSpacer(header); b.err == nil {
+			s.changeBtn = b.button(header, ktext("Change  ›", "Изменить  ›"), false, s.action)
+			if b.err == nil {
+				s.changeBtn.SetMinMaxSize(walk.Size{Height: 20}, walk.Size{})
+				styleKaskadButtonMode(header, s.changeBtn, kButtonLink)
+			}
+		}
+	}
+	s.card = b.cardFrame(parent)
+	inner := b.column(s.card, 0, kCard)
+	if b.err == nil {
+		inner.Layout().SetSpacing(0)
+	}
+	s.noteBox = b.column(inner, 16, kCard)
+	if b.err == nil {
+		s.noteBox.SetMinMaxSize(walk.Size{Height: 54}, walk.Size{Height: 54})
+	}
+	s.note = b.label(s.noteBox, "", kMuted, 0)
+	s.list = b.column(inner, 0, kCard)
+	if b.err == nil {
+		s.list.Layout().SetSpacing(0)
+	}
+	return s
+}
+
 func (p *kaskadPage) setOwnExits(rows []kaskad.Exit) {
-	if p.cabinet == nil {
+	if p.cabinet == nil || p.cabinet.exits == nil {
 		return
 	}
-	p.cabinet.exits, p.cabinet.known, p.cabinet.failed = rows, true, false
-	p.renderCabinet()
+	list := make([]cabinetRow, 0, len(rows))
+	for _, exit := range rows {
+		row := cabinetRow{name: rowText(exit.Name), dot: exitStatusColor(exit), dotSet: true}
+		row.meta = strings.TrimSpace(rowText(exit.Country))
+		if status := strings.TrimSpace(exitStatusText(exit)); status != "" {
+			if row.meta != "" {
+				row.meta += " · "
+			}
+			row.meta += status
+		}
+		if exit.StatusFresh && exit.Current != nil && *exit.Current {
+			row.state, row.stateColor = ktext("Active", "Активный"), kBlue
+		} else if exit.Pinned {
+			row.state, row.stateColor = ktext("Pinned", "Закреплён"), kBlue
+		}
+		list = append(list, row)
+	}
+	p.showSection(p.cabinet.exits, list,
+		ktext("No internet exits are granted.", "Интернет-выходы не выданы."),
+		ktext("Could not load exits.", "Не удалось загрузить выходы."), true, false)
+}
+
+func (p *kaskadPage) setOwnSubnets(rows []kaskad.Subnet, known bool) {
+	if p.cabinet == nil || p.cabinet.subnets == nil {
+		return
+	}
+	if !known && len(rows) == 0 {
+		p.showSection(p.cabinet.subnets, nil,
+			ktext("No subnets are granted.", "Подсети не выданы."),
+			ktext("Could not load subnets.", "Не удалось загрузить подсети."), false, false)
+		return
+	}
+	list := make([]cabinetRow, 0, len(rows))
+	for _, subnet := range rows {
+		row := cabinetRow{name: rowText(subnet.Name), meta: rowText(subnet.Routes), dot: kMuted, dotSet: true}
+		if subnet.Enabled {
+			row.dot, row.state, row.stateColor = kGreen, ktext("Enabled", "Включено"), kGreen
+		} else {
+			row.state = ktext("Disabled", "Отключено")
+			row.stateColor = kMuted
+		}
+		list = append(list, row)
+	}
+	p.showSection(p.cabinet.subnets, list,
+		ktext("No subnets are granted.", "Подсети не выданы."),
+		ktext("Could not load subnets.", "Не удалось загрузить подсети."), known, false)
+}
+
+func (p *kaskadPage) setOwnApps(paths []string, known bool) {
+	if p.cabinet == nil || p.cabinet.apps == nil {
+		return
+	}
+	if !known {
+		p.showSection(p.cabinet.apps, nil,
+			ktext("The local profile is not set up.", "Локальный профиль не настроен."),
+			ktext("The local profile is not set up.", "Локальный профиль не настроен."), false, false)
+		return
+	}
+	list := make([]cabinetRow, 0, len(paths))
+	for _, path := range paths {
+		path = strings.TrimSpace(path)
+		if path == "" {
+			continue
+		}
+		list = append(list, cabinetRow{name: filepath.Base(path), meta: path})
+	}
+	p.showSection(p.cabinet.apps, list,
+		ktext("No applications are outside the VPN.", "Исключённых приложений нет."),
+		ktext("Could not read the local profile.", "Не удалось прочитать локальный профиль."), true, false)
+}
+
+func (p *kaskadPage) showSection(s *cabinetSection, rows []cabinetRow, empty, failed string, known, fail bool) {
+	if s == nil || p.cabinet == nil || p.cabinet.ui == nil || p.cabinet.ui.err != nil {
+		return
+	}
+	s.data = rows
+	height := 54
+	if len(rows) > 0 {
+		height = 40*len(rows) + 2
+	}
+	if height != s.height {
+		s.height = height
+		s.card.SetMinMaxSize(walk.Size{Height: height}, walk.Size{Height: height})
+		if s.card.Parent() != nil {
+			s.card.Parent().RequestLayout()
+		}
+	}
+	if len(s.rows) != len(rows) {
+		for _, row := range s.rows {
+			row.Dispose()
+		}
+		s.rows = s.rows[:0]
+		for range rows {
+			row := p.cabinet.ui.button(s.list, "", false, s.action)
+			if row == nil {
+				break
+			}
+			row.SetMinMaxSize(walk.Size{Height: 40}, walk.Size{Height: 40})
+			styleKaskadButtonMode(s.list, row, kButtonExitRow)
+			hwnd := row.Handle()
+			row.Disposing().Attach(func() { delete(kaskadExitRowViews, hwnd) })
+			s.rows = append(s.rows, row)
+		}
+	}
+	for i, row := range s.rows {
+		if i >= len(rows) {
+			break
+		}
+		item := rows[i]
+		view := &kaskadExitRowView{dot: item.dot, dotSet: item.dotSet, state: item.state, stateColor: item.stateColor, last: i == len(rows)-1}
+		kaskadExitRowViews[row.Handle()] = view
+		row.SetText(item.name + "\t" + item.meta)
+		row.Invalidate()
+	}
+	title := s.title
+	showCount := len(rows) > 0
+	if s.threshold > 0 {
+		showCount = len(rows) > s.threshold
+	}
+	if showCount {
+		title = fmt.Sprintf("%s · %d", title, len(rows))
+	}
+	s.heading.SetText(title)
+	if len(rows) == 0 {
+		text, color := ktext("Loading…", "Загрузка…"), kMuted
+		switch {
+		case fail:
+			text, color = failed, kAccent
+		case known:
+			text, color = empty, kMuted
+		}
+		s.note.SetText(text)
+		kLabelColor(s.note, color)
+	}
+	s.noteBox.SetVisible(len(rows) == 0)
+	s.list.SetVisible(len(rows) > 0)
 }
 
 func (p *kaskadPage) failOwnExits() {
-	if p.cabinet == nil || len(p.cabinet.exits) > 0 {
+	if p.cabinet == nil || p.cabinet.exits == nil || len(p.cabinet.exits.data) > 0 {
 		return
 	}
-	p.cabinet.failed = true
-	p.renderCabinet()
+	p.showSection(p.cabinet.exits, nil,
+		ktext("No internet exits are granted.", "Интернет-выходы не выданы."),
+		ktext("Could not load exits.", "Не удалось загрузить выходы."), false, true)
+}
+
+func (p *kaskadPage) failOwnSubnets() {
+	if p.cabinet == nil || p.cabinet.subnets == nil || len(p.cabinet.subnets.data) > 0 {
+		return
+	}
+	p.showSection(p.cabinet.subnets, nil,
+		ktext("No subnets are granted.", "Подсети не выданы."),
+		ktext("Could not load subnets.", "Не удалось загрузить подсети."), false, true)
 }
 
 func (p *kaskadPage) resetOwnExits() {
 	if p.cabinet == nil {
 		return
 	}
-	p.cabinet.exits, p.cabinet.known, p.cabinet.failed = nil, false, false
-	p.renderCabinet()
+	p.showSection(p.cabinet.exits, nil,
+		ktext("No internet exits are granted.", "Интернет-выходы не выданы."),
+		ktext("Could not load exits.", "Не удалось загрузить выходы."), false, false)
+	p.showSection(p.cabinet.subnets, nil,
+		ktext("No subnets are granted.", "Подсети не выданы."),
+		ktext("Could not load subnets.", "Не удалось загрузить подсети."), false, false)
+	p.showSection(p.cabinet.apps, nil,
+		ktext("The local profile is not set up.", "Локальный профиль не настроен."),
+		ktext("The local profile is not set up.", "Локальный профиль не настроен."), false, false)
+}
+
+func (p *kaskadPage) hideCabinet(hidden bool) {
+	c := p.cabinet
+	if c == nil {
+		return
+	}
+	if c.account != nil {
+		c.account.SetVisible(!hidden)
+	}
+	for _, s := range []*cabinetSection{c.exits, c.subnets, c.apps} {
+		if s != nil {
+			s.header.SetVisible(!hidden)
+			s.card.SetVisible(!hidden)
+		}
+	}
 }
 
 func (p *kaskadPage) updateCabinet() {
@@ -123,80 +307,6 @@ func (p *kaskadPage) renderCabinet() {
 	c.server.SetText(line)
 	c.session.SetText(sessionExpiryText(p.settings.ExpiresAt))
 	kLabelColor(c.session, sessionExpiryColor(p.settings.ExpiresAt))
-
-	shown := c.exits
-	if len(shown) > cabinetExitRows {
-		shown = shown[:cabinetExitRows]
-	}
-	height := 54
-	if len(shown) > 0 {
-		height = 40*len(shown) + 2
-	}
-	if height != c.height {
-		c.height = height
-		c.card.SetMinMaxSize(walk.Size{Height: height}, walk.Size{Height: height})
-		c.card.Parent().RequestLayout()
-	}
-
-	if len(c.rows) != len(shown) {
-		for _, row := range c.rows {
-			row.Dispose()
-		}
-		c.rows = c.rows[:0]
-		for range shown {
-			row := c.ui.button(c.list, "", false, p.openOwnExits)
-			if row == nil {
-				break
-			}
-			row.SetMinMaxSize(walk.Size{Height: 40}, walk.Size{Height: 40})
-			styleKaskadButtonMode(c.list, row, kButtonExitRow)
-			hwnd := row.Handle()
-			row.Disposing().Attach(func() { delete(kaskadExitRowViews, hwnd) })
-			c.rows = append(c.rows, row)
-		}
-	}
-	for i, row := range c.rows {
-		if i >= len(shown) {
-			break
-		}
-		exit := shown[i]
-		meta := strings.TrimSpace(rowText(exit.Country))
-		if status := strings.TrimSpace(exitStatusText(exit)); status != "" {
-			if meta != "" {
-				meta += " · "
-			}
-			meta += status
-		}
-		view := &kaskadExitRowView{dot: exitStatusColor(exit), last: i == len(shown)-1}
-		if exit.StatusFresh && exit.Current != nil && *exit.Current {
-			view.state, view.stateColor = ktext("Active", "Активный"), kBlue
-		} else if exit.Pinned {
-			view.state, view.stateColor = ktext("Pinned", "Закреплён"), kBlue
-		}
-		kaskadExitRowViews[row.Handle()] = view
-		row.SetText(rowText(exit.Name) + "\t" + meta)
-		row.Invalidate()
-	}
-
-	if len(shown) == 0 {
-		text, color := ktext("Loading exits…", "Загрузка выходов…"), kMuted
-		switch {
-		case c.failed:
-			text = ktext("Could not load exits.", "Не удалось загрузить выходы.")
-			color = kAccent
-		case c.known:
-			text = ktext("No internet exits are granted.", "Интернет-выходы не выданы.")
-		}
-		c.note.SetText(text)
-		kLabelColor(c.note, color)
-	}
-	c.noteBox.SetVisible(len(shown) == 0)
-	c.list.SetVisible(len(shown) > 0)
-	title := ktext("INTERNET EXITS", "ИНТЕРНЕТ-ВЫХОДЫ")
-	if len(c.exits) > cabinetExitRows {
-		title = fmt.Sprintf("%s · %d", title, len(c.exits))
-	}
-	c.heading.SetText(title)
 }
 
 func exitStatusColor(row kaskad.Exit) walk.Color {

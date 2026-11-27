@@ -59,10 +59,23 @@ func (l *kaskadLayoutItem) LayoutFlags() walk.LayoutFlags {
 	return walk.GrowableHorz | walk.GrowableVert | walk.ShrinkableHorz | walk.ShrinkableVert
 }
 
-func (*kaskadLayoutItem) MinSize() walk.Size                 { return walk.Size{} }
-func (*kaskadLayoutItem) MinSizeForSize(walk.Size) walk.Size { return walk.Size{} }
-func (*kaskadLayoutItem) HasHeightForWidth() bool            { return false }
-func (*kaskadLayoutItem) HeightForWidth(int) int             { return 0 }
+func (l *kaskadLayoutItem) MinSize() walk.Size {
+	if l.region == kCardInset {
+		// A card frame delegates its size to the inset content. Reporting it
+		// here lets scroll views compute the real height of a page of cards.
+		if children := l.Children(); len(children) > 0 {
+			if child, ok := children[0].(walk.MinSizer); ok {
+				size := child.MinSize()
+				return walk.Size{Width: size.Width + 2, Height: size.Height + 2}
+			}
+		}
+	}
+	return walk.Size{}
+}
+
+func (l *kaskadLayoutItem) MinSizeForSize(size walk.Size) walk.Size { return l.MinSize() }
+func (*kaskadLayoutItem) HasHeightForWidth() bool                   { return false }
+func (*kaskadLayoutItem) HeightForWidth(int) int                    { return 0 }
 
 func (l *kaskadLayoutItem) PerformLayout() []walk.LayoutResultItem {
 	size := l.Geometry().ClientSize

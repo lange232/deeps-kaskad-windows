@@ -252,6 +252,7 @@ var sidebarTunnelStates = make(map[win.HWND]manager.TunnelState)
 type kaskadExitRowView struct {
 	dot, stateColor walk.Color
 	state           string
+	dotSet          bool
 	last            bool
 }
 
@@ -473,10 +474,12 @@ func drawKaskadButton(hwnd, msg, wp, lp, id, primary uintptr) uintptr {
 				height := rect.Bottom - rect.Top
 				px := func(n int32) int32 { return max(1, n*height/40) }
 				cy := (rect.Top + rect.Bottom) / 2
-				if view != nil {
+				nameLeft := px(16)
+				if view != nil && view.dotSet {
 					kDot(draw.HDC, rect.Left+px(22), cy-px(1), px(4), view.dot)
+					nameLeft = px(38)
 				}
-				nameRect := win.RECT{Left: rect.Left + px(38), Right: rect.Right - px(132), Top: rect.Top + px(4), Bottom: cy + px(2)}
+				nameRect := win.RECT{Left: rect.Left + nameLeft, Right: rect.Right - px(132), Top: rect.Top + px(4), Bottom: cy + px(2)}
 				win.SetTextColor(draw.HDC, win.COLORREF(fg))
 				win.DrawTextEx(draw.HDC, windows.StringToUTF16Ptr(name), -1, &nameRect, flags|win.DT_LEFT, nil)
 				metaRect := win.RECT{Left: nameRect.Left, Right: nameRect.Right, Top: cy + px(1), Bottom: rect.Bottom - px(3)}
@@ -488,7 +491,7 @@ func drawKaskadButton(hwnd, msg, wp, lp, id, primary uintptr) uintptr {
 					win.DrawTextEx(draw.HDC, windows.StringToUTF16Ptr(view.state), -1, &stateRect, flags|win.DT_RIGHT, nil)
 				}
 				if view == nil || !view.last {
-					kFill(draw.HDC, win.RECT{Left: rect.Left + px(38), Right: rect.Right, Top: rect.Bottom - 1, Bottom: rect.Bottom}, kCardStroke)
+					kFill(draw.HDC, win.RECT{Left: rect.Left + nameLeft, Right: rect.Right, Top: rect.Bottom - 1, Bottom: rect.Bottom}, kCardStroke)
 				}
 			default:
 				win.DrawTextEx(draw.HDC, &text[0], -1, &rect, flags|win.DT_CENTER, nil)
