@@ -157,6 +157,18 @@ func TestRouteSelectionDisabled(t *testing.T) {
 	}
 }
 
+func TestRouteSelectionRequired(t *testing.T) {
+	presets := []RoutePreset{{ID: "telegram", CIDRs: []string{"91.105.192.0/23"}}}
+	selection := RouteSelection{Split: true, Presets: []string{"telegram"}}
+	routes, err := selection.AllowedIPsWith(presets, []string{"10.80.0.1/32"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(routes, []string{"10.80.0.1/32", "91.105.192.0/23"}) {
+		t.Fatalf("got %v", routes)
+	}
+}
+
 func TestRouteSelectionErrors(t *testing.T) {
 	presets := []RoutePreset{{ID: "telegram", CIDRs: []string{"91.105.192.0/23"}}}
 	if _, err := (RouteSelection{Presets: []string{"gone"}}).AllowedIPs(presets); err == nil ||

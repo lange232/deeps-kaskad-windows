@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"net"
 	"path/filepath"
 	"strings"
 	"unsafe"
@@ -73,7 +74,8 @@ func (p *kaskadPage) openOwnRoutes() {
 			if storedConfigID != cfg.ID {
 				originalRoutes = kaskad.OriginalRoutes(nil, currentAllowed)
 			}
-			p.showRouteEditor(client, cfg.ID, catalog, icons, fetchErr, initial, originalRoutes)
+			required := serverRoutes(current)
+			p.showRouteEditor(client, cfg.ID, catalog, icons, fetchErr, initial, originalRoutes, required)
 		}, nil
 	})
 }
@@ -85,6 +87,7 @@ type routeEditor struct {
 	catalog  kaskad.PresetCatalog
 	icons    map[string]string
 	original []string
+	required []string
 
 	full    *walk.CheckBox
 	chosen  map[string]bool
@@ -127,7 +130,7 @@ func (e *routeEditor) refreshSummary() {
 		return
 	}
 	count := 0
-	if routes, err := e.selection().AllowedIPs(e.catalog.Presets); err == nil {
+	if routes, err := e.selection().AllowedIPsWith(e.catalog.Presets, e.required); err == nil {
 		count = len(routes)
 	} else {
 		for _, preset := range e.catalog.Presets {
@@ -243,7 +246,19 @@ func routePrefixCount(n int) string {
 	return fmt.Sprintf("%d prefixes", n)
 }
 
-func (p *kaskadPage) showRouteEditor(client *kaskad.Client, configID int, catalog kaskad.PresetCatalog, icons map[string]string, fetchErr error, selection kaskad.RouteSelection, original []string) {
+// serverRoutes are addresses that must stay in the tunnel in split mode: the
+// tunnel DNS servers, which are the server's addresses inside the tunnel.
+func serverRoutes(cfg conf.Config) []string {
+	var routes []string
+	for _, ip := range cfg.Interface.DNS {
+		if ip4 := ip.To4(); ip4 != nil {
+			routes = append(routes, net.IP(ip4).String()+"/32")
+		}
+	}
+	return routes
+}
+
+func (p *kaskadPage) showRouteEditor(client *kaskad.Client, configID int, catalog kaskad.PresetCatalog, icons map[string]string, fetchErr error, selection kaskad.RouteSelection, original, required []string) {
 	dlg, err := walk.NewDialog(p.Form())
 	if err != nil {
 		p.showError(err)
@@ -256,7 +271,7 @@ func (p *kaskadPage) showRouteEditor(client *kaskad.Client, configID int, catalo
 
 	e := &routeEditor{
 		page: p, client: client, configID: configID, catalog: catalog, icons: icons,
-		original: original, chosen: make(map[string]bool),
+		original: original, required: required, chosen: make(map[string]bool),
 		custom: append([]kaskad.NamedRoute(nil), selection.Custom...),
 	}
 	for _, id := range selection.Presets {
@@ -384,7 +399,7 @@ func (e *routeEditor) applySelection(dlg *walk.Dialog) {
 	var routes []string
 	if split {
 		var err error
-		routes, err = e.selection().AllowedIPs(e.catalog.Presets)
+		routes, err = e.selection().AllowedIPsWith(e.catalog.Presets, e.required)
 		if err != nil {
 			e.showNote(err.Error())
 			return

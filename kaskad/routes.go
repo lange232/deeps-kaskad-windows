@@ -130,6 +130,20 @@ func ParseCIDRList(text string) ([]string, error) {
 	return NormalizeCIDRs(values)
 }
 
+// AllowedIPsWith adds routes that must stay in the tunnel even though the
+// user did not select them, such as the tunnel's DNS server (the server's
+// address inside the tunnel).
+func (s RouteSelection) AllowedIPsWith(presets []RoutePreset, required []string) ([]string, error) {
+	routes, err := s.AllowedIPs(presets)
+	if err != nil {
+		return nil, err
+	}
+	if len(required) == 0 {
+		return routes, nil
+	}
+	return NormalizeCIDRs(append(routes, required...))
+}
+
 // NormalizeCIDRs validates, deduplicates and collapses IPv4 prefixes into the
 // shortest equivalent list. The default route is never allowed: a split
 // tunnel must not silently become a full tunnel.
