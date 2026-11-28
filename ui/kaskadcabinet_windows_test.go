@@ -1,7 +1,11 @@
 package ui
 
 import (
+	"image"
+	"image/color"
+	"image/png"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"testing"
@@ -49,10 +53,23 @@ func TestKaskadCabinetPreview(t *testing.T) {
 	p.settings.Server = "https://panel.example.test"
 	p.settings.Email = "user@example.test"
 	p.settings.DeviceID = "preview-device"
+	p.settings.RouteConfigID = 1
+	p.settings.RouteSelection = kaskad.RouteSelection{
+		Split:   true,
+		Presets: []string{"telegram"},
+		Custom: []kaskad.NamedRoute{
+			{Name: "Home office", Icon: "shield", CIDRs: []string{"10.20.0.0/16"}},
+			{Name: "Battle.net", Icon: `exe:C:\Windows\System32\notepad.exe`, CIDRs: []string{"185.60.112.0/22"}},
+			{Name: "Old VPN", Icon: "lock", Disabled: true, CIDRs: []string{"203.0.113.0/24"}},
+		},
+	}
 	p.settings.ExpiresAt = time.Now().Add(30 * 24 * time.Hour).Unix()
 	p.local = &manager.Tunnel{Name: "Kaskad-preview"}
 	p.localState = manager.TunnelStarted
 	p.exitSummary = "Амстердам"
+	if path := writePreviewIcon(); path != "" {
+		p.details.routeIcons = map[string]string{"telegram": path}
+	}
 	p.setAccount(kaskad.Account{Email: p.settings.Email, Configs: []kaskad.Config{
 		{ID: 1, Name: "preview-device", DeviceID: p.settings.DeviceID, Enabled: true, Internet: true},
 	}}, 1)
@@ -90,4 +107,27 @@ func TestKaskadCabinetPreview(t *testing.T) {
 	})
 	defer timer.Stop()
 	w.Run()
+}
+
+// writePreviewIcon makes a stand-in for the panel's PNG preset icon.
+func writePreviewIcon() string {
+	path := filepath.Join(os.TempDir(), "kaskad-preview-preset.png")
+	img := image.NewRGBA(image.Rect(0, 0, 32, 32))
+	for y := 0; y < 32; y++ {
+		for x := 0; x < 32; x++ {
+			dx, dy := float64(x-16), float64(y-16)
+			if dx*dx+dy*dy <= 14*14 {
+				img.SetRGBA(x, y, color.RGBA{R: 0x2a, G: 0xab, B: 0xee, A: 0xff})
+			}
+		}
+	}
+	file, err := os.Create(path)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	if png.Encode(file, img) != nil {
+		return ""
+	}
+	return path
 }

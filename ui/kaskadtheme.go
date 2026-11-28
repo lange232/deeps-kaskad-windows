@@ -99,6 +99,86 @@ func (b *kaskadUI) row(parent walk.Container) (c *walk.Composite) {
 	return
 }
 
+var (
+	kaskadDialogProc     uintptr
+	kaskadDialogBrushes  = make(map[win.HWND]uintptr)
+)
+
+func init() {
+	kaskadDialogProc = windows.NewCallback(kaskadDialogWndProc)
+}
+
+// styleKaskadDialog makes native checkboxes readable on the dark dialogs:
+// their text follows WM_CTLCOLORBTN, so it must be set explicitly.
+func styleKaskadDialog(dlg *walk.Dialog) {
+	if dlg == nil || kHighContrast() || kSubclass.Find() != nil {
+		return
+	}
+	hwnd := dlg.Handle()
+	if ok, _, _ := kSubclass.Call(uintptr(hwnd), kaskadDialogProc, 1, 0); ok == 0 {
+		return
+	}
+	if brush, _, _ := kCreateBrush.Call(uintptr(kBackground)); brush != 0 {
+		kaskadDialogBrushes[hwnd] = brush
+	}
+	dlg.Disposing().Attach(func() {
+		kRemoveSubclass.Call(uintptr(hwnd), kaskadDialogProc, 1)
+		if brush := kaskadDialogBrushes[hwnd]; brush != 0 {
+			win.DeleteObject(win.HGDIOBJ(brush))
+		}
+		delete(kaskadDialogBrushes, hwnd)
+	})
+}
+
+
+// styleKaskadCheckBox makes a native checkbox readable on a dark surface.
+// WM_CTLCOLORBTN is sent to the checkbox's immediate parent, not to the
+// dialog, so the parent window gets the colour handler.
+func styleKaskadCheckBox(check *walk.CheckBox) {
+	if check == nil || kHighContrast() || kSubclass.Find() != nil {
+		return
+	}
+	win.SetWindowTheme(check.Handle(), windows.StringToUTF16Ptr(" "), windows.StringToUTF16Ptr(" "))
+	parent := check.Parent()
+	if parent == nil {
+		return
+	}
+	hwnd := parent.Handle()
+	if _, ok := kaskadDialogBrushes[hwnd]; ok {
+		return
+	}
+	brush, _, _ := kCreateBrush.Call(uintptr(kBackground))
+	if brush == 0 {
+		return
+	}
+	kaskadDialogBrushes[hwnd] = brush
+	if ok, _, _ := kSubclass.Call(uintptr(hwnd), kaskadDialogProc, 1, 0); ok == 0 {
+		win.DeleteObject(win.HGDIOBJ(brush))
+		delete(kaskadDialogBrushes, hwnd)
+		return
+	}
+	parent.Disposing().Attach(func() {
+		kRemoveSubclass.Call(uintptr(hwnd), kaskadDialogProc, 1)
+		if brush := kaskadDialogBrushes[hwnd]; brush != 0 {
+			win.DeleteObject(win.HGDIOBJ(brush))
+		}
+		delete(kaskadDialogBrushes, hwnd)
+	})
+}
+
+func kaskadDialogWndProc(hwnd, msg, wp, lp, _, _ uintptr) uintptr {
+	if msg == win.WM_CTLCOLORBTN || msg == win.WM_CTLCOLORSTATIC {
+		dc := win.HDC(wp)
+		win.SetTextColor(dc, win.COLORREF(kText))
+		if brush := kaskadDialogBrushes[win.HWND(hwnd)]; brush != 0 {
+			win.SetBkColor(dc, win.COLORREF(kBackground))
+			return brush
+		}
+	}
+	result, _, _ := kDefSubclass.Call(hwnd, msg, wp, lp)
+	return result
+}
+
 func (b *kaskadUI) scroll(parent walk.Container, color walk.Color) *walk.ScrollView {
 	if b.err != nil {
 		return nil
@@ -113,29 +193,6 @@ func (b *kaskadUI) scroll(parent walk.Container, color walk.Color) *walk.ScrollV
 	layout.SetSpacing(2)
 	view.SetLayout(layout)
 	b.surface(view, color)
-	if !kHighContrast() {
-		win.SetWindowTheme(view.Handle(), windows.StringToUTF16Ptr("DarkMode_Explorer"), nil)
-	}
-	return view
-}
-
-// A scrollable page: the account screen can exceed the window height on small
-// windows, and the mobile cabinet has the same single-column flow.
-func (b *kaskadUI) page(parent walk.Container) *walk.ScrollView {
-	if b.err != nil {
-		return nil
-	}
-	view, err := walk.NewScrollView(parent)
-	if err != nil {
-		b.err = err
-		return nil
-	}
-	layout := walk.NewVBoxLayout()
-	layout.SetMargins(walk.Margins{HNear: 24, VNear: 18, HFar: 24, VFar: 18})
-	layout.SetSpacing(6)
-	layout.SetAlignment(walk.AlignHNearVNear)
-	view.SetLayout(layout)
-	b.surface(view, kSurface)
 	if !kHighContrast() {
 		win.SetWindowTheme(view.Handle(), windows.StringToUTF16Ptr("DarkMode_Explorer"), nil)
 	}

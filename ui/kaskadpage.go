@@ -34,7 +34,7 @@ type kaskadPage struct {
 	requestRevision                              uint64
 	storageOK                                    bool
 	signInBox, devicesBox                        *walk.Composite
-	homeBox                                      *walk.ScrollView
+	homeBox                                      *walk.Composite
 	onDevices                                    bool
 	vpnStatus, exitStatus, handshakeStatus       *walk.TextLabel
 	deviceList                                   *deviceList
@@ -56,6 +56,7 @@ type kaskadPage struct {
 	detailsRevision                              uint64
 	heroCard                                     *walk.Composite
 	connectionArea, connectionMenu               *walk.Composite
+	homeView                                     *kaskadPageView
 	exitEditor                                   *kaskadExitEditor
 	cabinet                                      *kaskadCabinet
 }
@@ -210,6 +211,8 @@ func (p *kaskadPage) showError(err error) {
 			err = errors.New(l18n.Sprintf("The server could not create a configuration. Check your account's configuration limit."))
 		case failure.Status == 400 && strings.HasSuffix(failure.Path, "/conf"):
 			err = errors.New(l18n.Sprintf("The configuration has no assigned internet access or enabled subnets."))
+		case failure.Status == 503 && failure.Path == "/api/me/presets":
+			err = errors.New(l18n.Sprintf("The panel's route preset catalogue is not available yet."))
 		}
 	}
 	showErrorCustom(p.Form(), kaskadBrand, err.Error())

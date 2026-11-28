@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ type dashboardDetails struct {
 	subnetsKnown, appsKnown bool
 	subnetRows              []kaskad.Subnet
 	appPaths                []string
+	routeIcons              map[string]string
 }
 
 func (p *kaskadPage) buildDashboard() error {
@@ -59,7 +61,11 @@ func (p *kaskadPage) buildDashboard() error {
 		p.server.SetCueBanner("https://panel.example.org")
 	}
 
-	p.homeBox = b.page(p)
+	p.homeView = b.page(p)
+	if b.err != nil {
+		return b.err
+	}
+	p.homeBox = p.homeView.content
 	b.label(p.homeBox, ktext("This PC", "Этот ПК"), kText, 22)
 	heroCard := b.cardFrame(p.homeBox)
 	p.heroCard = heroCard
@@ -115,7 +121,7 @@ func (p *kaskadPage) showDashboard(devices bool) {
 func (p *kaskadPage) updateDashboard() {
 	signedIn := p.client != nil
 	p.signInBox.SetVisible(!signedIn)
-	p.homeBox.SetVisible(signedIn && !p.onDevices)
+	p.homeView.SetVisible(signedIn && !p.onDevices)
 	p.devicesBox.SetVisible(signedIn && p.onDevices)
 	if p.renderAccount != nil {
 		if signedIn {
@@ -187,6 +193,17 @@ func (p *kaskadPage) loadDashboardDetails() {
 		ctx, cancel := context.WithTimeout(p.ctx, 7*time.Second)
 		defer cancel()
 		var d dashboardDetails
+		selection, catalog := p.settings.RouteSelection, p.settings.RouteCatalog
+		d.routeIcons = make(map[string]string)
+		if selection.Split {
+			for _, preset := range catalog.Presets {
+				if slices.Contains(selection.Presets, preset.ID) {
+					if path, err := client.PresetIconPath(ctx, preset); err == nil && path != "" {
+						d.routeIcons[preset.ID] = path
+					}
+				}
+			}
+		}
 		if tunnel != nil && IsAdmin {
 			if local, err := tunnel.StoredConfig(); err == nil {
 				d.appsKnown, d.excludedApps = true, len(local.ExcludedApps)
@@ -302,7 +319,7 @@ func (p *kaskadPage) watchDashboard() {
 
 func (p *kaskadPage) refreshDashboardStatus() {
 	if p.ctx.Err() != nil || p.busy || p.statusBusy || p.client == nil || p.localState != manager.TunnelStarted ||
-		p.Form() == nil || !p.Form().Visible() || !p.homeBox.Visible() {
+		p.Form() == nil || !p.Form().Visible() || p.homeView == nil || !p.homeView.Visible() {
 		return
 	}
 	client, revision := p.client, p.requestRevision

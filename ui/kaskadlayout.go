@@ -18,6 +18,7 @@ const (
 	kAdvanced
 	kAdvancedTunnels
 	kDevices
+	kPageViewport
 )
 
 // Keep using Walk's layout pipeline for child controls, but place these
@@ -27,6 +28,7 @@ type kaskadLayout struct {
 	owner  walk.Container
 	region kaskadRegion
 	slide  int // 0..1000, owned by the UI thread
+	offset int // page scroll position in native pixels, owned by the UI thread
 }
 
 func newKaskadLayout(region kaskadRegion) *kaskadLayout {
@@ -42,7 +44,7 @@ func (l *kaskadLayout) SetContainer(c walk.Container) {
 }
 
 func (l *kaskadLayout) CreateLayoutItem(*walk.LayoutContext) walk.ContainerLayoutItem {
-	return &kaskadLayoutItem{region: l.region, dpi: l.owner.DPI(), slide: l.slide}
+	return &kaskadLayoutItem{region: l.region, dpi: l.owner.DPI(), slide: l.slide, offset: l.offset}
 }
 
 type kaskadLayoutItem struct {
@@ -50,6 +52,7 @@ type kaskadLayoutItem struct {
 	region kaskadRegion
 	dpi    int
 	slide  int
+	offset int
 }
 
 func (l *kaskadLayoutItem) LayoutFlags() walk.LayoutFlags {
@@ -165,6 +168,14 @@ func (l *kaskadLayoutItem) PerformLayout() []walk.LayoutResultItem {
 		add(1, walk.Rectangle{X: body.X, Y: header, Width: body.Width, Height: list})
 		add(2, walk.Rectangle{X: body.X, Y: header + list + px(8), Width: body.Width, Height: details})
 		add(3, walk.Rectangle{X: body.X, Y: size.Height - actions, Width: body.Width, Height: actions})
+	case kPageViewport: // One scrolled child; its height is its natural height.
+		if len(children) > 0 && children[0].Visible() {
+			height := size.Height
+			if sizer, ok := children[0].(walk.MinSizer); ok {
+				height = max(height, sizer.MinSize().Height)
+			}
+			add(0, walk.Rectangle{Y: -l.offset, Width: size.Width, Height: height})
+		}
 	case kAdvancedTunnels: // Selected tunnel details, then persistent actions.
 		side := px(24)
 		body := walk.Rectangle{X: side, Y: px(20), Width: max(0, size.Width-2*side), Height: max(0, size.Height-px(20)-px(16))}

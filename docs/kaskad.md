@@ -34,6 +34,24 @@ the tunnel. On a subnet-only profile, enabling a subnet on the server does
 not create a missing client route or update local DNS. Traffic for a newly
 enabled subnet must already be covered by the local profile to use it.
 
+## Routes through VPN
+
+**This PC → Routes through VPN** chooses what the local profile sends through
+the tunnel. The panel serves curated presets from `GET /api/me/presets`
+(Telegram, Claude, Cloudflare and presets added by the panel administrator);
+the panel does not route these prefixes itself. Turning the full tunnel off
+writes only the selected prefixes into the profile's `AllowedIPs`: selected
+presets plus your own groups with a local name and icon, all stored in the
+client settings rather than on the panel.
+
+The catalogue and its icons are cached, so the list still opens offline; the
+client revalidates it with `ETag` when the panel is reachable. Presets created
+in the panel may have no icon. Applying routes rewrites the local profile, so
+the tunnel must be stopped: a running VPN is reconnected after a warning, and
+current connections drop. The full-tunnel mode restores the original
+`AllowedIPs`. Split mode removes `0.0.0.0/0`, which also turns off the
+"block untunneled traffic" firewall; returning to the full tunnel restores it.
+
 The Windows client does not call the Android update endpoint or the public
 panel monitoring endpoints.
 

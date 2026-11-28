@@ -8,9 +8,12 @@ package manager
 import (
 	"bytes"
 	"encoding/gob"
+	"errors"
 	"fmt"
 	"io"
 	"log"
+	"net"
+	"net/netip"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -245,6 +248,43 @@ func (s *ManagerService) setAppExclusions(name string, apps []string) error {
 	return cfg.Save(true)
 }
 
+// setAllowedIPs rewrites the route set of a stored single-peer profile. The
+// tunnel must be stopped; the caller restarts it to apply the routes.
+func (s *ManagerService) setAllowedIPs(name string, prefixes []string) error {
+	if s.elevatedToken == 0 {
+		return windows.ERROR_ACCESS_DENIED
+	}
+	state, err := s.State(name)
+	if err != nil {
+		return err
+	}
+	if state != TunnelStopped {
+		return fmt.Errorf("disconnect the tunnel before editing routes")
+	}
+	if len(prefixes) == 0 {
+		return errors.New("no routes are selected")
+	}
+	cfg, err := conf.LoadFromName(name)
+	if err != nil {
+		return err
+	}
+	if len(cfg.Peers) != 1 {
+		return fmt.Errorf("route editing requires a profile with one peer")
+	}
+	allowed := make([]conf.IPCidr, 0, len(prefixes))
+	for _, text := range prefixes {
+		prefix, err := netip.ParsePrefix(text)
+		if err != nil || !prefix.Addr().Is4() {
+			return fmt.Errorf("invalid route %q", text)
+		}
+		prefix = prefix.Masked()
+		address := prefix.Addr().As4()
+		allowed = append(allowed, conf.IPCidr{IP: net.IP(address[:]), Cidr: uint8(prefix.Bits())})
+	}
+	cfg.Peers[0].AllowedIPs = allowed
+	return cfg.Save(true)
+}
+
 func (s *ManagerService) Tunnels() ([]Tunnel, error) {
 	names, err := conf.ListConfigNames()
 	if err != nil {
@@ -444,6 +484,16 @@ func (s *ManagerService) ServeConn(reader io.Reader, writer io.Writer) {
 				return
 			}
 			err = encoder.Encode(errToString(s.setAppExclusions(name, apps)))
+			if err != nil {
+				return
+			}
+		case SetAllowedIPsMethodType:
+			var name string
+			var prefixes []string
+			if decoder.Decode(&name) != nil || decoder.Decode(&prefixes) != nil {
+				return
+			}
+			err = encoder.Encode(errToString(s.setAllowedIPs(name, prefixes)))
 			if err != nil {
 				return
 			}

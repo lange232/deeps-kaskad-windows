@@ -20,6 +20,16 @@ type Settings struct {
 	ExpiresAt int64
 	DeviceID  string
 	OwnConfig Config
+
+	// Split tunneling is a local choice: the panel serves route presets but
+	// routes nothing itself. RouteConfigID guards the selection against
+	// another account or another server configuration.
+	RouteConfigID   int
+	RouteSelection  RouteSelection
+	RouteCatalog    PresetCatalog
+	RouteETag       string
+	RouteOriginalIP []string
+
 }
 
 func LoadSettings() (s Settings, err error) {

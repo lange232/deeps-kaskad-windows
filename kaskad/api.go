@@ -64,6 +64,30 @@ type Traffic struct {
 	} `json:"points"`
 }
 
+// RoutePreset is one curated CIDR set from the panel. The panel serves them
+// for the client's own split tunneling and does not route them itself.
+type RoutePreset struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	CIDRs       []string `json:"cidrs"`
+	Source      string   `json:"source"`
+	Fetched     int64    `json:"fetched"`
+	// Icon is a path from the panel root, for example
+	// /static/presets/telegram-1a2b3c.svg. It is empty for admin-created
+	// presets; the client then shows a generic icon.
+	Icon string `json:"icon"`
+	// IconPNG is the same icon as PNG for native clients: Windows GDI+ cannot
+	// render SVG. Empty means only the SVG variant is available.
+	IconPNG string `json:"icon_png"`
+}
+
+type PresetCatalog struct {
+	Version string        `json:"version"`
+	Stale   bool          `json:"stale"`
+	Presets []RoutePreset `json:"presets"`
+}
+
 type HTTPError struct {
 	Status int
 	Path   string
@@ -242,4 +266,51 @@ func (c *Client) setIDs(ctx context.Context, path, field string, id int, ids []i
 		form.Add(field, strconv.Itoa(value))
 	}
 	return c.request(ctx, "POST", path, nil, form, nil)
+}
+
+// Presets fetches the curated route preset catalogue. An empty etag means no
+// conditional request. On 304 the returned catalogue is empty, notModified is
+// true and the caller keeps its cached copy and etag.
+func (c *Client) Presets(ctx context.Context, etag string) (catalog PresetCatalog, newETag string, notModified bool, err error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", c.base+"/api/me/presets", nil)
+	if err != nil {
+		return
+	}
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		err = fmt.Errorf("cannot reach the Kaskad panel: %w", err)
+		return
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusNotModified:
+		return PresetCatalog{}, etag, true, nil
+	case http.StatusOK:
+	default:
+		err = &HTTPError{resp.StatusCode, "/api/me/presets"}
+		return
+	}
+	// The catalogue holds a few thousand prefixes per preset.
+	const maxPresetsBody = 4 << 20
+	data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxPresetsBody+1))
+	if readErr != nil {
+		err = readErr
+		return
+	}
+	if len(data) > maxPresetsBody {
+		err = errors.New("Kaskad response is too large")
+		return
+	}
+	if err = json.Unmarshal(data, &catalog); err != nil {
+		err = errors.New("invalid Kaskad response")
+		return
+	}
+	newETag = resp.Header.Get("ETag")
+	return
 }

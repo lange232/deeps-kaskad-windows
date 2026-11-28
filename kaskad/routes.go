@@ -1,0 +1,190 @@
+package kaskad
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"net/netip"
+	"slices"
+	"strings"
+)
+
+// MaxRoutePrefixes caps a computed split-tunnel route list. The panel caps
+// each preset at 4096 prefixes; the same limit keeps the local profile and
+// the tunnel service responsive.
+const MaxRoutePrefixes = 4096
+
+// NamedRoute is a user-defined route group. Its name and icon are local: the
+// panel does not know about them.
+type NamedRoute struct {
+	Name string   `json:"name"`
+	Icon string   `json:"icon"`
+	// Disabled keeps the group in the list but out of AllowedIPs. It is
+	// stored inverted so routes saved before the switch stayed enabled.
+	Disabled bool     `json:"disabled,omitempty"`
+	CIDRs    []string `json:"cidrs"`
+}
+
+// RouteSelection is the client's own split-tunneling choice. Split replaces
+// the profile's default route with the selected prefixes. The panel never
+// sees this selection: it keeps routing whatever the client sends.
+type RouteSelection struct {
+	Split   bool         `json:"split"`
+	Presets []string     `json:"presets"`
+	Custom  []NamedRoute `json:"custom"`
+}
+
+// AllowedIPs computes the IPv4 prefixes for the profile's AllowedIPs from the
+// selected presets and custom groups. Unknown preset ids are an error: a
+// silently shrunk route list would send traffic outside the tunnel.
+func (s RouteSelection) AllowedIPs(presets []RoutePreset) ([]string, error) {
+	chosen := make(map[string]bool, len(s.Presets))
+	values := make([]string, 0, len(s.Presets)*64)
+	for _, preset := range presets {
+		if slices.Contains(s.Presets, preset.ID) {
+			chosen[preset.ID] = true
+			values = append(values, preset.CIDRs...)
+		}
+	}
+	var unknown []string
+	for _, id := range s.Presets {
+		if !chosen[id] {
+			unknown = append(unknown, id)
+		}
+	}
+	if len(unknown) > 0 {
+		return nil, fmt.Errorf("route presets are no longer available: %s", strings.Join(unknown, ", "))
+	}
+	for _, route := range s.Custom {
+		if route.Disabled {
+			continue
+		}
+		values = append(values, route.CIDRs...)
+	}
+	routes, err := NormalizeCIDRs(values)
+	if err != nil {
+		return nil, err
+	}
+	if len(routes) == 0 {
+		return nil, errors.New("no routes are selected")
+	}
+	return routes, nil
+}
+
+// ParseCIDRList accepts a pasted WireGuard-style list: prefixes separated by
+// commas, semicolons, spaces or newlines, with an optional "AllowedIPs ="
+// prefix per line, "AllowedIPs=" without spaces and # comments. A bare IPv4
+// address becomes a /32 prefix.
+func ParseCIDRList(text string) ([]string, error) {
+	var values []string
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		if cut := strings.IndexByte(line, '#'); cut >= 0 {
+			line = line[:cut]
+		}
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if len(line) >= len("allowedips") && strings.EqualFold(line[:len("allowedips")], "allowedips") {
+			line = strings.TrimSpace(line[len("allowedips"):])
+			line = strings.TrimSpace(strings.TrimPrefix(line, "="))
+		}
+		for _, part := range strings.FieldsFunc(line, func(r rune) bool {
+			return r == ',' || r == ';' || r == ' ' || r == '\t'
+		}) {
+			if part == "" {
+				continue
+			}
+			if _, err := netip.ParsePrefix(part); err != nil {
+				if address, addrErr := netip.ParseAddr(part); addrErr == nil && address.Is4() {
+					part = address.String() + "/32"
+				}
+			}
+			values = append(values, part)
+		}
+	}
+	return NormalizeCIDRs(values)
+}
+
+// NormalizeCIDRs validates, deduplicates and collapses IPv4 prefixes into the
+// shortest equivalent list. The default route is never allowed: a split
+// tunnel must not silently become a full tunnel.
+func NormalizeCIDRs(values []string) ([]string, error) {
+	type span struct{ first, last uint64 }
+	spans := make([]span, 0, len(values))
+	for _, value := range values {
+		prefix, err := netip.ParsePrefix(strings.TrimSpace(value))
+		if err != nil {
+			return nil, fmt.Errorf("invalid CIDR %q", value)
+		}
+		if !prefix.Addr().Is4() {
+			return nil, fmt.Errorf("only IPv4 prefixes are allowed: %q", value)
+		}
+		if prefix.Bits() == 0 {
+			return nil, errors.New("the default route 0.0.0.0/0 is not allowed")
+		}
+		prefix = prefix.Masked()
+		address := prefix.Addr().As4()
+		first := binary.BigEndian.Uint32(address[:])
+		size := uint64(1) << (32 - prefix.Bits())
+		spans = append(spans, span{first: uint64(first), last: uint64(first) + size - 1})
+	}
+	slices.SortFunc(spans, func(a, b span) int {
+		if a.first != b.first {
+			if a.first < b.first {
+				return -1
+			}
+			return 1
+		}
+		switch {
+		case a.last < b.last:
+			return -1
+		case a.last > b.last:
+			return 1
+		}
+		return 0
+	})
+	merged := spans[:0]
+	for _, current := range spans {
+		if n := len(merged); n > 0 && current.first <= merged[n-1].last+1 {
+			merged[n-1].last = max(merged[n-1].last, current.last)
+			continue
+		}
+		merged = append(merged, current)
+	}
+	var routes []string
+	for _, span := range merged {
+		if span.first == 0 && span.last == 1<<32-1 {
+			return nil, errors.New("the selected routes cover the whole IPv4 space; use the full tunnel instead")
+		}
+		routes = append(routes, spanPrefixes(span.first, span.last)...)
+		if len(routes) > MaxRoutePrefixes {
+			return nil, fmt.Errorf("more than %d route prefixes", MaxRoutePrefixes)
+		}
+	}
+	return routes, nil
+}
+
+// spanPrefixes turns an address range into the shortest list of covering
+// prefixes, ascending.
+func spanPrefixes(first, last uint64) []string {
+	var routes []string
+	for first <= last {
+		size := first & -first
+		if size == 0 {
+			size = 1 << 32
+		}
+		for size > last-first+1 {
+			size >>= 1
+		}
+		prefixLen := 32
+		for v := size; v > 1; v >>= 1 {
+			prefixLen--
+		}
+		var block [4]byte
+		binary.BigEndian.PutUint32(block[:], uint32(first))
+		routes = append(routes, netip.PrefixFrom(netip.AddrFrom4(block), prefixLen).String())
+		first += size
+	}
+	return routes
+}

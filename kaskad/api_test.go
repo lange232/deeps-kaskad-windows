@@ -201,3 +201,71 @@ func TestCreateNamedDevice(t *testing.T) {
 		t.Fatalf("CreateNamed failed: %+v, %v", cfg, err)
 	}
 }
+
+func TestPresets(t *testing.T) {
+	const etag = `"catalog-1"`
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/me/presets" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer session" {
+			t.Error("missing bearer token")
+		}
+		if r.Header.Get("If-None-Match") == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", etag)
+		fmt.Fprint(w, `{"version":"2026-11-28T06:17:00+00:00","stale":true,"presets":[`+
+			`{"id":"telegram","name":"Telegram","description":"Official ranges.","cidrs":["91.105.192.0/23","91.108.4.0/22"],`+
+			`"source":"lord-alfred/ipranges","fetched":1795800000,"icon":"/static/presets/telegram-1a2b3c.svg"}]}`)
+	}))
+	defer server.Close()
+	client, ctx := testClient(t, server, "session"), context.Background()
+	catalog, tag, notModified, err := client.Presets(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if notModified || tag != etag || !catalog.Stale || len(catalog.Presets) != 1 {
+		t.Fatalf("unexpected catalogue: %+v, tag=%q, notModified=%t", catalog, tag, notModified)
+	}
+	preset := catalog.Presets[0]
+	if preset.ID != "telegram" || preset.Icon != "/static/presets/telegram-1a2b3c.svg" ||
+		!reflect.DeepEqual(preset.CIDRs, []string{"91.105.192.0/23", "91.108.4.0/22"}) {
+		t.Fatalf("unexpected preset: %+v", preset)
+	}
+	if _, tag2, notModified, err := client.Presets(ctx, tag); err != nil || !notModified || tag2 != tag {
+		t.Fatalf("conditional request: tag=%q, notModified=%t, err=%v", tag2, notModified, err)
+	}
+}
+
+func TestPresetsErrors(t *testing.T) {
+	mode := ""
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch mode {
+		case "busy":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case "broken":
+			fmt.Fprint(w, `{"presets":`)
+		default:
+			fmt.Fprint(w, `{"version":"v","stale":false,"presets":[]}`)
+		}
+	}))
+	defer server.Close()
+	ctx := context.Background()
+	if catalog, _, notModified, err := testClient(t, server, "session").Presets(ctx, ""); err != nil || notModified || len(catalog.Presets) != 0 {
+		t.Fatalf("empty catalogue: %+v, %t, %v", catalog, notModified, err)
+	}
+	mode = "busy"
+	_, _, _, err := testClient(t, server, "session").Presets(ctx, "")
+	var failure *HTTPError
+	if !errors.As(err, &failure) || failure.Status != http.StatusServiceUnavailable {
+		t.Fatalf("expected the HTTP error, got %v", err)
+	}
+	mode = "broken"
+	if _, _, _, err := testClient(t, server, "session").Presets(ctx, ""); err == nil || err.Error() != "invalid Kaskad response" {
+		t.Fatalf("expected the invalid response error, got %v", err)
+	}
+}

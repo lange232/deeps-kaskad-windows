@@ -47,7 +47,6 @@ func (e *kaskadExitEditor) installList() error {
 	}
 	win.SetWindowLong(list, win.GWL_STYLE, style&^win.WS_HSCROLL)
 	win.SetWindowPos(list, 0, 0, 0, 0, 0, win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOZORDER|win.SWP_NOACTIVATE|win.SWP_FRAMECHANGED)
-	e.list.SizeChanged().Attach(e.resizeList)
 	e.list.Disposing().Attach(func() {
 		e.cancelDrag()
 		delete(exitLists, list)
@@ -67,15 +66,6 @@ func (e *kaskadExitEditor) setRowHeight() {
 		e.dpi = dpi
 		win.SendMessage(e.list.Handle(), win.LB_SETITEMHEIGHT, 0, uintptr(e.rowHeight()))
 	}
-}
-
-func (e *kaskadExitEditor) resizeList() {
-	e.setRowHeight()
-	width := e.list.ClientBoundsPixels().Width
-	if width > 0 {
-		win.SendMessage(e.list.Handle(), win.LB_SETCOLUMNWIDTH, uintptr(width), 0)
-	}
-	e.list.Invalidate()
 }
 
 func (e *kaskadExitEditor) rowHeight() int { return e.list.IntFrom96DPI(46) }
@@ -173,6 +163,16 @@ func kaskadExitListProc(hwnd, msg, wp, lp, _, _ uintptr) uintptr {
 	if e != nil {
 		x, y := int(int16(lp)), int(int16(lp>>16))
 		switch msg {
+		case win.WM_WINDOWPOSCHANGED:
+			resized := (*win.WINDOWPOS)(unsafe.Pointer(lp)).Flags&win.SWP_NOSIZE == 0
+			result, _, _ := kDefSubclass.Call(hwnd, msg, wp, lp)
+			if resized {
+				// Walk's ListBox bypasses SizeChanged on resize. Repaint the full
+				// rows after the native control has updated their bounds.
+				e.setRowHeight()
+				win.RedrawWindow(h, nil, 0, win.RDW_INVALIDATE|win.RDW_ERASE|win.RDW_UPDATENOW)
+			}
+			return result
 		case win.WM_LBUTTONDOWN:
 			if e.loaded && !e.saving && !e.confirming {
 				row := e.mouseRow(y)

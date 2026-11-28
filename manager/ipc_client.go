@@ -57,6 +57,7 @@ const (
 	UpdateMethodType
 	CreateWithoutOverwriteMethodType
 	SetAppExclusionsMethodType
+	SetAllowedIPsMethodType
 )
 
 var (
@@ -373,6 +374,23 @@ func (t *Tunnel) SetAppExclusions(apps []string) error {
 		return err
 	}
 	if err := rpcEncoder.Encode(apps); err != nil {
+		return err
+	}
+	return rpcDecodeError()
+}
+
+// SetAllowedIPs replaces the profile's route set. The tunnel must be stopped;
+// the caller restarts it to apply the routes.
+func (t *Tunnel) SetAllowedIPs(prefixes []string) error {
+	rpcMutex.Lock()
+	defer rpcMutex.Unlock()
+	if err := rpcEncoder.Encode(SetAllowedIPsMethodType); err != nil {
+		return err
+	}
+	if err := rpcEncoder.Encode(t.Name); err != nil {
+		return err
+	}
+	if err := rpcEncoder.Encode(prefixes); err != nil {
 		return err
 	}
 	return rpcDecodeError()
