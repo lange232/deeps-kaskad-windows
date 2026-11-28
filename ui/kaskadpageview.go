@@ -101,12 +101,18 @@ func (p *kaskadPageView) updateScrollBar() {
 	if p.content == nil {
 		return
 	}
+	contentHeight := p.content.SizePixels().Height
+	clientHeight := p.ClientBoundsPixels().Height
+	if p.offset > max(0, contentHeight-clientHeight) {
+		p.offset = max(0, contentHeight-clientHeight)
+		p.layout.offset = p.offset
+	}
 	var info win.SCROLLINFO
 	info.CbSize = uint32(unsafe.Sizeof(info))
 	info.FMask = win.SIF_RANGE | win.SIF_PAGE | win.SIF_POS
 	info.NMin = 0
-	info.NMax = int32(max(0, p.content.SizePixels().Height-1))
-	info.NPage = uint32(max(1, p.ClientBoundsPixels().Height))
+	info.NMax = int32(max(0, contentHeight-1))
+	info.NPage = uint32(max(1, clientHeight))
 	info.NPos = int32(p.offset)
 	win.SetScrollInfo(p.Handle(), win.SB_VERT, &info, true)
 }

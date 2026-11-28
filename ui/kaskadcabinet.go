@@ -35,6 +35,7 @@ type cabinetSection struct {
 	note      *walk.TextLabel
 	rows      []*walk.PushButton
 	routeRows []*walk.Composite
+	routeSig  string
 	data      []cabinetRow
 	height    int
 	threshold int
@@ -253,10 +254,6 @@ func (p *kaskadPage) showRouteRows(rows []cabinetRow, empty string) {
 	}
 	s, ui := c.routes, c.ui
 	s.data = rows
-	for _, row := range s.routeRows {
-		row.Dispose()
-	}
-	s.routeRows = s.routeRows[:0]
 	height := 54
 	if len(rows) > 0 {
 		height = 40*len(rows) + 2
@@ -268,43 +265,51 @@ func (p *kaskadPage) showRouteRows(rows []cabinetRow, empty string) {
 			s.card.Parent().RequestLayout()
 		}
 	}
-	s.list.SetSuspended(true)
-	for _, item := range rows {
-		row, err := walk.NewComposite(s.list)
-		if err != nil {
-			break
+	signature := routeRowsSignature(rows)
+	if signature != s.routeSig {
+		s.routeSig = signature
+		for _, row := range s.routeRows {
+			row.Dispose()
 		}
-		row.SetMinMaxSize(walk.Size{Height: 40}, walk.Size{Height: 40})
-		layout := walk.NewHBoxLayout()
-		layout.SetMargins(walk.Margins{HNear: 16, VNear: 3, HFar: 16, VFar: 3})
-		layout.SetSpacing(10)
-		layout.SetAlignment(walk.AlignHNearVCenter)
-		row.SetLayout(layout)
-		iconView, err := walk.NewImageView(row)
-		if err == nil {
-			iconView.SetMode(walk.ImageViewModeShrink)
-			iconView.SetMinMaxSize(walk.Size{Width: 22, Height: 22}, walk.Size{Width: 22, Height: 22})
-			if image, ok := routeIconImage(item.icon, 22); ok {
-				iconView.SetImage(image)
-				iconView.Disposing().Attach(image.Dispose)
+		s.routeRows = s.routeRows[:0]
+		s.list.SetSuspended(true)
+		for _, item := range rows {
+			row, err := walk.NewComposite(s.list)
+			if err != nil {
+				break
 			}
+			row.SetMinMaxSize(walk.Size{Height: 40}, walk.Size{Height: 40})
+			layout := walk.NewHBoxLayout()
+			layout.SetMargins(walk.Margins{HNear: 16, VNear: 3, HFar: 16, VFar: 3})
+			layout.SetSpacing(10)
+			layout.SetAlignment(walk.AlignHNearVCenter)
+			row.SetLayout(layout)
+			iconView, err := walk.NewImageView(row)
+			if err == nil {
+				iconView.SetMode(walk.ImageViewModeShrink)
+				iconView.SetMinMaxSize(walk.Size{Width: 22, Height: 22}, walk.Size{Width: 22, Height: 22})
+				if image, ok := routeIconImage(item.icon, 22); ok {
+					iconView.SetImage(image)
+					iconView.Disposing().Attach(image.Dispose)
+				}
+			}
+			text, err := walk.NewComposite(row)
+			if err != nil {
+				break
+			}
+			column := walk.NewVBoxLayout()
+			column.SetMargins(walk.Margins{})
+			column.SetSpacing(0)
+			column.SetAlignment(walk.AlignHNearVNear)
+			text.SetLayout(column)
+			ui.label(text, item.name, kText, 0)
+			if item.meta != "" {
+				ui.label(text, item.meta, kMuted, 0)
+			}
+			s.routeRows = append(s.routeRows, row)
 		}
-		text, err := walk.NewComposite(row)
-		if err != nil {
-			break
-		}
-		column := walk.NewVBoxLayout()
-		column.SetMargins(walk.Margins{})
-		column.SetSpacing(0)
-		column.SetAlignment(walk.AlignHNearVNear)
-		text.SetLayout(column)
-		ui.label(text, item.name, kText, 0)
-		if item.meta != "" {
-			ui.label(text, item.meta, kMuted, 0)
-		}
-		s.routeRows = append(s.routeRows, row)
+		s.list.SetSuspended(false)
 	}
-	s.list.SetSuspended(false)
 	title := s.title
 	if len(rows) > 0 {
 		title = fmt.Sprintf("%s · %d", title, len(rows))
@@ -316,6 +321,21 @@ func (p *kaskadPage) showRouteRows(rows []cabinetRow, empty string) {
 	}
 	s.noteBox.SetVisible(len(rows) == 0)
 	s.list.SetVisible(len(rows) > 0)
+}
+
+// routeRowsSignature lets the cabinet keep its route widgets when the data
+// did not change; the dashboard refreshes every few seconds.
+func routeRowsSignature(rows []cabinetRow) string {
+	var b strings.Builder
+	for _, row := range rows {
+		b.WriteString(row.icon)
+		b.WriteByte(0)
+		b.WriteString(row.name)
+		b.WriteByte(0)
+		b.WriteString(row.meta)
+		b.WriteByte(1)
+	}
+	return b.String()
 }
 
 func (p *kaskadPage) failOwnExits() {
@@ -412,8 +432,8 @@ func (p *kaskadPage) renderOwnRoutes() {
 		}}, ktext("All traffic goes through the VPN.", "Весь трафик идёт через VPN."))
 		return
 	}
-	known := make(map[string]kaskad.RoutePreset, len(p.settings.RouteCatalog.Presets))
-	for _, preset := range p.settings.RouteCatalog.Presets {
+	known := make(map[string]kaskad.RoutePreset, len(p.routeCatalog.Presets))
+	for _, preset := range p.routeCatalog.Presets {
 		known[preset.ID] = preset
 	}
 	rows := make([]cabinetRow, 0, len(selection.Presets)+len(selection.Custom))

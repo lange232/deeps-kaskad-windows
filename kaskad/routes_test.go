@@ -113,6 +113,32 @@ func TestRouteSelectionAllowedIPs(t *testing.T) {
 	}
 }
 
+func TestRoutesAreFull(t *testing.T) {
+	if !RoutesAreFull([]string{"0.0.0.0/0", "::/0"}) {
+		t.Fatal("0.0.0.0/0 must be full")
+	}
+	if !RoutesAreFull([]string{"0.0.0.0/1", "128.0.0.0/1"}) {
+		t.Fatal("the route halves must be full")
+	}
+	if RoutesAreFull([]string{"10.0.0.0/8"}) {
+		t.Fatal("split routes are not full")
+	}
+}
+
+func TestOriginalRoutes(t *testing.T) {
+	stored := []string{"0.0.0.0/0"}
+	if got := OriginalRoutes(stored, []string{"10.0.0.0/8"}); !slices.Equal(got, stored) {
+		t.Fatalf("stored routes must win: %v", got)
+	}
+	full := []string{"0.0.0.0/0"}
+	if got := OriginalRoutes(nil, full); !slices.Equal(got, full) {
+		t.Fatalf("a full profile is a valid original: %v", got)
+	}
+	if got := OriginalRoutes(nil, []string{"10.0.0.0/8"}); got != nil {
+		t.Fatalf("a split profile is not the original: %v", got)
+	}
+}
+
 func TestRouteSelectionDisabled(t *testing.T) {
 	selection := RouteSelection{Custom: []NamedRoute{
 		{Name: "on", CIDRs: []string{"10.0.0.0/24"}},

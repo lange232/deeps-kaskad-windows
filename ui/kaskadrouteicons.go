@@ -28,14 +28,6 @@ var routeIcons = []struct {
 	{"route", "Route", "Маршрут"},
 }
 
-func routeIconLabel(id string) string {
-	for _, icon := range routeIcons {
-		if icon.ID == id {
-			return ktext(icon.EN, icon.RU)
-		}
-	}
-	return ktext(routeIcons[0].EN, routeIcons[0].RU)
-}
 
 var (
 	kShell32       = windows.NewLazySystemDLL("shell32.dll")

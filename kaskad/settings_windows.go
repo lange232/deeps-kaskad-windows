@@ -26,10 +26,7 @@ type Settings struct {
 	// another account or another server configuration.
 	RouteConfigID   int
 	RouteSelection  RouteSelection
-	RouteCatalog    PresetCatalog
-	RouteETag       string
 	RouteOriginalIP []string
-
 }
 
 func LoadSettings() (s Settings, err error) {

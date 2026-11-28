@@ -27,16 +27,6 @@ func allowedStrings(cidrs []conf.IPCidr) []string {
 	return values
 }
 
-func routesAreFull(allowed []string) bool {
-	// The client writes 0.0.0.0/0 to block untunneled traffic and the
-	// 0.0.0.0/1 + 128.0.0.0/1 pair for a plain full tunnel.
-	set := make(map[string]bool, len(allowed))
-	for _, cidr := range allowed {
-		set[strings.TrimSpace(cidr)] = true
-	}
-	return set["0.0.0.0/0"] || set["0.0.0.0/1"] && set["128.0.0.0/1"]
-}
-
 func (p *kaskadPage) openOwnRoutes() {
 	client, cfg := p.client, ownConfig(p.account, p.settings.DeviceID)
 	if client == nil || cfg.ID <= 0 {
@@ -46,7 +36,7 @@ func (p *kaskadPage) openOwnRoutes() {
 		p.showError(errors.New(ktext("The local profile is not set up.", "Локальный профиль не настроен.")))
 		return
 	}
-	cached, etag := p.settings.RouteCatalog, p.settings.RouteETag
+	cached, etag := p.routeCatalog, p.routeETag
 	selection, storedConfigID := p.settings.RouteSelection, p.settings.RouteConfigID
 	original := p.settings.RouteOriginalIP
 	p.run(func() (func(), error) {
@@ -72,22 +62,16 @@ func (p *kaskadPage) openOwnRoutes() {
 		}
 		return func() {
 			if fetchErr == nil {
-				p.settings.RouteCatalog, p.settings.RouteETag = catalog, newTag
-				_ = p.settings.Save()
+				p.routeCatalog, p.routeETag = catalog, newTag
+				_ = kaskad.SaveCachedCatalog(catalog, newTag)
 			}
 			initial := selection
 			if storedConfigID != cfg.ID {
-				initial = kaskad.RouteSelection{Split: len(currentAllowed) > 0 && !routesAreFull(currentAllowed)}
+				initial = kaskad.RouteSelection{Split: len(currentAllowed) > 0 && !kaskad.RoutesAreFull(currentAllowed)}
 			}
-			originalRoutes := original
+			originalRoutes := kaskad.OriginalRoutes(original, currentAllowed)
 			if storedConfigID != cfg.ID {
-				originalRoutes = nil
-			}
-			// Only a full-tunnel profile tells us what to restore later. A
-			// split profile without a saved original must not pretend that
-			// its current routes are the original.
-			if len(originalRoutes) == 0 && routesAreFull(currentAllowed) {
-				originalRoutes = currentAllowed
+				originalRoutes = kaskad.OriginalRoutes(nil, currentAllowed)
 			}
 			p.showRouteEditor(client, cfg.ID, catalog, icons, fetchErr, initial, originalRoutes)
 		}, nil
@@ -103,7 +87,6 @@ type routeEditor struct {
 	original []string
 
 	full    *walk.CheckBox
-	checks  map[string]*walk.CheckBox
 	chosen  map[string]bool
 	custom  []kaskad.NamedRoute
 	scroll  *walk.ScrollView
@@ -193,17 +176,16 @@ func (e *routeEditor) addPresetRow(scroll *walk.ScrollView, preset kaskad.RouteP
 	layout.SetSpacing(8)
 	layout.SetAlignment(walk.AlignHNearVCenter)
 	row.SetLayout(layout)
+	view, err := walk.NewImageView(row)
+	if err != nil {
+		return err
+	}
+	view.SetMode(walk.ImageViewModeShrink)
+	view.SetMinMaxSize(walk.Size{Width: 22, Height: 22}, walk.Size{Width: 22, Height: 22})
 	if path := e.icons[preset.ID]; path != "" {
 		if bitmap, err := walk.NewBitmapFromFile(path); err == nil {
-			view, err := walk.NewImageView(row)
-			if err == nil {
-				view.SetImage(bitmap)
-				view.SetMode(walk.ImageViewModeShrink)
-				view.SetMinMaxSize(walk.Size{Width: 22, Height: 22}, walk.Size{Width: 22, Height: 22})
-				view.Disposing().Attach(bitmap.Dispose)
-			} else {
-				bitmap.Dispose()
-			}
+			view.SetImage(bitmap)
+			view.Disposing().Attach(bitmap.Dispose)
 		}
 	}
 	text, err := walk.NewComposite(row)
@@ -231,7 +213,6 @@ func (e *routeEditor) addPresetRow(scroll *walk.ScrollView, preset kaskad.RouteP
 		e.note.SetText("")
 		e.refreshSummary()
 	})
-	e.checks[preset.ID] = check
 	if preset.Description != "" {
 		description := b.label(text, preset.Description, kMuted, 0)
 		description.SetMinMaxSize(walk.Size{}, walk.Size{Width: 380})
@@ -275,7 +256,7 @@ func (p *kaskadPage) showRouteEditor(client *kaskad.Client, configID int, catalo
 
 	e := &routeEditor{
 		page: p, client: client, configID: configID, catalog: catalog, icons: icons,
-		original: original, chosen: make(map[string]bool), checks: make(map[string]*walk.CheckBox),
+		original: original, chosen: make(map[string]bool),
 		custom: append([]kaskad.NamedRoute(nil), selection.Custom...),
 	}
 	for _, id := range selection.Presets {
@@ -424,34 +405,47 @@ func (e *routeEditor) applySelection(dlg *walk.Dialog) {
 	if split && len(original) == 0 {
 		original = []string{"0.0.0.0/0"}
 	}
+	wasStarted := false
+	if state, _ := tunnel.State(); state == manager.TunnelStarted {
+		wasStarted = true
+	}
 	e.saving = true
 	e.apply.SetEnabled(false)
 	e.showNote(ktext("Applying…", "Применяю…"))
 	go func() {
-		err := e.page.applyRoutes(tunnel, routes)
+		saved, err := e.page.applyRoutes(tunnel, routes)
 		e.page.Synchronize(func() {
+			if saved {
+				settings := e.page.settings
+				settings.RouteConfigID = e.configID
+				settings.RouteSelection = selection
+				if split && len(original) > 0 {
+					settings.RouteOriginalIP = original
+				}
+				if saveErr := settings.Save(); saveErr != nil {
+					err = saveErr
+				} else {
+					e.page.settings = settings
+				}
+			}
 			if err != nil {
 				e.saving = false
 				e.apply.SetEnabled(true)
 				e.showNote(err.Error())
+				if state, stateErr := tunnel.State(); stateErr == nil {
+					e.page.localChanged(tunnel, state)
+				}
+				e.page.updateControls()
 				return
 			}
-			settings := e.page.settings
-			settings.RouteConfigID = e.configID
-			settings.RouteSelection = selection
-			if split && len(original) > 0 {
-				settings.RouteOriginalIP = original
+			if wasStarted {
+				e.page.status.SetText(ktext("Routes saved. The VPN was reconnected to apply them.",
+					"Маршруты сохранены. VPN переподключён, чтобы их применить."))
+			} else {
+				e.page.status.SetText(ktext("Routes saved. They apply when the VPN connects.",
+					"Маршруты сохранены. Они применятся при подключении VPN."))
 			}
-			if err := settings.Save(); err != nil {
-				e.saving = false
-				e.apply.SetEnabled(true)
-				e.showNote(err.Error())
-				return
-			}
-			e.page.settings = settings
-			e.page.status.SetText(ktext("Routes saved. Reconnect the VPN to apply them.",
-				"Маршруты сохранены. Переподключите VPN, чтобы их применить."))
-			if state, err := tunnel.State(); err == nil {
+			if state, stateErr := tunnel.State(); stateErr == nil {
 				e.page.localChanged(tunnel, state)
 			}
 			e.page.updateControls()
@@ -462,27 +456,28 @@ func (e *routeEditor) applySelection(dlg *walk.Dialog) {
 
 // applyRoutes replaces the profile's AllowedIPs. The manager requires the
 // tunnel to be stopped, so a running tunnel is stopped and restarted.
-func (p *kaskadPage) applyRoutes(tunnel *manager.Tunnel, routes []string) error {
+func (p *kaskadPage) applyRoutes(tunnel *manager.Tunnel, routes []string) (saved bool, err error) {
 	state, err := tunnel.State()
 	if err != nil {
-		return err
+		return false, err
 	}
 	started := state == manager.TunnelStarted
 	if started {
 		if err = tunnel.Stop(); err != nil {
-			return err
+			return false, err
 		}
 	}
 	if err = tunnel.SetAllowedIPs(routes); err != nil {
 		if started {
 			_ = tunnel.Start()
 		}
-		return err
+		return false, err
 	}
+	saved = true
 	if started {
 		err = tunnel.Start()
 	}
-	return err
+	return saved, err
 }
 
 // editCustomRoute asks for a name, an icon and CIDR prefixes.
@@ -696,9 +691,9 @@ func customRouteWndProc(hwnd, msg, wp, lp, _, _ uintptr) uintptr {
 		}
 	}
 	if msg == win.WM_LBUTTONDOWN {
-		x := int(int16(lp))
-		if x >= 0 && int32(x) <= int32(28) {
-			if d := customRouteLists[win.HWND(hwnd)]; d != nil {
+		if d := customRouteLists[win.HWND(hwnd)]; d != nil {
+			x := int(int16(lp))
+			if x >= 0 && x <= d.IntFrom96DPI(28) {
 				result := win.SendMessage(win.HWND(hwnd), win.LB_ITEMFROMPOINT, 0, lp)
 				index := int(int32(result) & 0xffff)
 				if int32(result)>>16 == 0 && index >= 0 && index < len(d.rows) {

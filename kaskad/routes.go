@@ -14,6 +14,30 @@ import (
 // the tunnel service responsive.
 const MaxRoutePrefixes = 4096
 
+// RoutesAreFull reports whether the list is a full IPv4 tunnel: either the
+// default route or the 0.0.0.0/1 + 128.0.0.0/1 pair the client writes when
+// untunneled traffic is not blocked.
+func RoutesAreFull(allowed []string) bool {
+	set := make(map[string]bool, len(allowed))
+	for _, cidr := range allowed {
+		set[strings.TrimSpace(cidr)] = true
+	}
+	return set["0.0.0.0/0"] || set["0.0.0.0/1"] && set["128.0.0.0/1"]
+}
+
+// OriginalRoutes picks the route list to restore when the user leaves split
+// mode. A stored list wins; otherwise only a full-tunnel profile is trusted,
+// because a current split list is not the original.
+func OriginalRoutes(stored, current []string) []string {
+	if len(stored) > 0 {
+		return stored
+	}
+	if RoutesAreFull(current) {
+		return current
+	}
+	return nil
+}
+
 // NamedRoute is a user-defined route group. Its name and icon are local: the
 // panel does not know about them.
 type NamedRoute struct {

@@ -274,12 +274,20 @@ func (s *ManagerService) setAllowedIPs(name string, prefixes []string) error {
 	allowed := make([]conf.IPCidr, 0, len(prefixes))
 	for _, text := range prefixes {
 		prefix, err := netip.ParsePrefix(text)
-		if err != nil || !prefix.Addr().Is4() {
+		if err != nil {
 			return fmt.Errorf("invalid route %q", text)
 		}
 		prefix = prefix.Masked()
-		address := prefix.Addr().As4()
-		allowed = append(allowed, conf.IPCidr{IP: net.IP(address[:]), Cidr: uint8(prefix.Bits())})
+		address := prefix.Addr()
+		var ip net.IP
+		if address.Is4() {
+			raw := address.As4()
+			ip = net.IP(raw[:])
+		} else {
+			raw := address.As16()
+			ip = net.IP(raw[:])
+		}
+		allowed = append(allowed, conf.IPCidr{IP: ip, Cidr: uint8(prefix.Bits())})
 	}
 	cfg.Peers[0].AllowedIPs = allowed
 	return cfg.Save(true)

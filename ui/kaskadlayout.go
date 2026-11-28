@@ -174,7 +174,8 @@ func (l *kaskadLayoutItem) PerformLayout() []walk.LayoutResultItem {
 			if sizer, ok := children[0].(walk.MinSizer); ok {
 				height = max(height, sizer.MinSize().Height)
 			}
-			add(0, walk.Rectangle{Y: -l.offset, Width: size.Width, Height: height})
+			offset := max(0, min(l.offset, height-size.Height))
+			add(0, walk.Rectangle{Y: -offset, Width: size.Width, Height: height})
 		}
 	case kAdvancedTunnels: // Selected tunnel details, then persistent actions.
 		side := px(24)

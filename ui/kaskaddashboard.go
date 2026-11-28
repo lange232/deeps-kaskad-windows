@@ -193,7 +193,7 @@ func (p *kaskadPage) loadDashboardDetails() {
 		ctx, cancel := context.WithTimeout(p.ctx, 7*time.Second)
 		defer cancel()
 		var d dashboardDetails
-		selection, catalog := p.settings.RouteSelection, p.settings.RouteCatalog
+		selection, catalog := p.settings.RouteSelection, p.routeCatalog
 		d.routeIcons = make(map[string]string)
 		if selection.Split {
 			for _, preset := range catalog.Presets {

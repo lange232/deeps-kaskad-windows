@@ -54,6 +54,8 @@ type kaskadPage struct {
 	renderAccount                                func(string)
 	details                                      dashboardDetails
 	detailsRevision                              uint64
+	routeCatalog                                 kaskad.PresetCatalog
+	routeETag                                    string
 	heroCard                                     *walk.Composite
 	connectionArea, connectionMenu               *walk.Composite
 	homeView                                     *kaskadPageView
@@ -82,6 +84,9 @@ func newKaskadPage(parent walk.Container) (*kaskadPage, error) {
 }
 
 func (p *kaskadPage) loadSettings() {
+	if catalog, etag, err := kaskad.LoadCachedCatalog(); err == nil {
+		p.routeCatalog, p.routeETag = catalog, etag
+	}
 	settings, err := kaskad.LoadSettings()
 	p.settings = settings
 	p.storageOK = err == nil
