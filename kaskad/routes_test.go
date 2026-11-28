@@ -113,6 +113,22 @@ func TestRouteSelectionAllowedIPs(t *testing.T) {
 	}
 }
 
+func TestTunnelGateway(t *testing.T) {
+	tests := map[string]string{
+		"10.80.0.5":   "10.80.0.1",
+		"10.80.0.200": "10.80.0.1",
+		"192.168.7.9": "192.168.7.1",
+		"":            "",
+		"not-an-ip":   "",
+		"2001:db8::1": "",
+	}
+	for address, want := range tests {
+		if got := TunnelGateway(address); got != want {
+			t.Errorf("TunnelGateway(%q) = %q, want %q", address, got, want)
+		}
+	}
+}
+
 func TestRoutesAreFull(t *testing.T) {
 	if !RoutesAreFull([]string{"0.0.0.0/0", "::/0"}) {
 		t.Fatal("0.0.0.0/0 must be full")

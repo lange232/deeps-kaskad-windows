@@ -14,6 +14,20 @@ import (
 // the tunnel service responsive.
 const MaxRoutePrefixes = 4096
 
+// TunnelGateway returns the first host of the /24 that contains the client's
+// tunnel address. The panel serves clients from a /24 (10.80.0.0/24 by
+// default) with the server at the first host, and the generated profile only
+// carries the client's /32 address.
+func TunnelGateway(address string) string {
+	ip, err := netip.ParseAddr(strings.TrimSpace(address))
+	if err != nil || !ip.Is4() {
+		return ""
+	}
+	raw := ip.As4()
+	raw[3] = 1
+	return netip.AddrFrom4(raw).String()
+}
+
 // RoutesAreFull reports whether the list is a full IPv4 tunnel: either the
 // default route or the 0.0.0.0/1 + 128.0.0.0/1 pair the client writes when
 // untunneled traffic is not blocked.

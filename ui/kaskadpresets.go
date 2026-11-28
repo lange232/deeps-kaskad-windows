@@ -74,7 +74,7 @@ func (p *kaskadPage) openOwnRoutes() {
 			if storedConfigID != cfg.ID {
 				originalRoutes = kaskad.OriginalRoutes(nil, currentAllowed)
 			}
-			required := serverRoutes(current)
+			required := serverRoutes(current, cfg.Gateway)
 			p.showRouteEditor(client, cfg.ID, catalog, icons, fetchErr, initial, originalRoutes, required)
 		}, nil
 	})
@@ -247,9 +247,18 @@ func routePrefixCount(n int) string {
 }
 
 // serverRoutes are addresses that must stay in the tunnel in split mode: the
-// tunnel DNS servers, which are the server's addresses inside the tunnel.
-func serverRoutes(cfg conf.Config) []string {
+// tunnel gateway (the server inside the client network) and the DNS servers.
+func serverRoutes(cfg conf.Config, gateway string) []string {
 	var routes []string
+	if gateway != "" {
+		routes = append(routes, gateway+"/32")
+	} else {
+		for _, address := range cfg.Interface.Addresses {
+			if derived := kaskad.TunnelGateway(address.IP.String()); derived != "" {
+				routes = append(routes, derived+"/32")
+			}
+		}
+	}
 	for _, ip := range cfg.Interface.DNS {
 		if ip4 := ip.To4(); ip4 != nil {
 			routes = append(routes, net.IP(ip4).String()+"/32")

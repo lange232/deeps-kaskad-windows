@@ -25,6 +25,9 @@ type Config struct {
 	TX        uint64   `json:"tx"`
 	RemoteIP  string   `json:"remote_ip"`
 	Exits     []string `json:"exits"`
+	// Gateway is the server's address inside the client network; the panel
+	// may not send it yet.
+	Gateway string `json:"gateway"`
 }
 
 type Account struct {
