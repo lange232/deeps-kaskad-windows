@@ -42,7 +42,7 @@ func TestProvisioning(t *testing.T) {
 			if r.PostForm.Get("device_id") != "1234567890abcdef" {
 				t.Error("incorrect device field")
 			}
-			fmt.Fprint(w, `{"config":{"id":42,"name":"windows-2","enabled":true}}`)
+			fmt.Fprint(w, `{"config":{"id":42,"name":"windows-2","enabled":true,"gateway":"10.80.0.1"}}`)
 		case "GET /api/me/configs/42/conf":
 			fmt.Fprint(w, "[Interface]\n")
 		case "POST /api/logout":
@@ -60,7 +60,7 @@ func TestProvisioning(t *testing.T) {
 	}
 	c := testClient(t, server, s.Token)
 	cfg, err := c.Create(ctx, "1234567890abcdef")
-	if err != nil || cfg.ID != 42 || cfg.Name != "windows-2" {
+	if err != nil || cfg.ID != 42 || cfg.Name != "windows-2" || cfg.Gateway != "10.80.0.1" {
 		t.Fatalf("create: %+v, %v", cfg, err)
 	}
 	if text, err := c.Download(ctx, cfg.ID); err != nil || text != "[Interface]\n" {
