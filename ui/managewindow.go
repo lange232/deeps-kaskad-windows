@@ -71,6 +71,7 @@ func NewManageTunnelsWindow() (*ManageTunnelsWindow, error) {
 		return nil, err
 	}
 	mtw.advanced.onTunnelsChanged = mtw.refreshSidebar
+	mtw.advanced.ownTunnel = mtw.kaskadPage.localName
 	mtw.tabs.SetVisible(false)
 	mtw.advanced.SetVisible(false)
 	mtw.showKaskad(false)
@@ -168,6 +169,13 @@ func newKaskadShell() (*ManageTunnelsWindow, error) {
 		return nil, err
 	}
 	mtw.kaskadPage.renderAccount = mtw.renderAccount
+	mtw.kaskadPage.renderTitle = func(name string) {
+		if mtw.nav[0] != nil {
+			mtw.nav[0].SetText(name)
+		}
+		mtw.refreshSidebar()
+	}
+	mtw.kaskadPage.updateTitle()
 	if mtw.tabs, err = walk.NewTabWidget(mtw.content); err != nil {
 		return nil, err
 	}

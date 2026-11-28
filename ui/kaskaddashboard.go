@@ -66,14 +66,14 @@ func (p *kaskadPage) buildDashboard() error {
 		return b.err
 	}
 	p.homeBox = p.homeView.content
-	b.label(p.homeBox, ktext("This PC", "Этот ПК"), kText, 22)
+	p.homeTitle = b.label(p.homeBox, ktext("This PC", "Этот ПК"), kText, 22)
 	heroCard := b.cardFrame(p.homeBox)
 	p.heroCard = heroCard
 	hero := b.row(heroCard)
 	if b.err == nil {
 		b.surface(hero, kCard)
 		hero.Layout().SetMargins(walk.Margins{HNear: 16, VNear: 16, HFar: 16, VFar: 16})
-		heroCard.SetMinMaxSize(walk.Size{Height: 92}, walk.Size{Height: 92})
+		heroCard.SetMinMaxSize(walk.Size{Height: 110}, walk.Size{Height: 110})
 	}
 	info := b.column(hero, 0, kCard)
 	p.vpnStatus = b.label(info, "", kGreen, 13)
@@ -88,9 +88,13 @@ func (p *kaskadPage) buildDashboard() error {
 	}
 	p.connect = b.button(controls, ktext("Connect", "Подключить"), true, p.toggleLocal)
 	p.provision = b.button(controls, ktext("Set up this PC", "Настроить этот ПК"), true, p.setupDevice)
-	p.refresh = b.button(controls, ktext("Refresh", "Обновить"), false, p.refreshAccount)
+	buttonRow := b.row(controls)
+	p.editTunnelBtn = b.button(buttonRow, ktext("Edit", "Изменить"), false, p.editLocalTunnel)
+	p.refresh = b.button(buttonRow, ktext("Refresh", "Обновить"), false, p.refreshAccount)
 	if b.err == nil {
 		styleKaskadButtonMode(controls, p.refresh, kButtonQuietCard)
+		p.editTunnelBtn.SetMinMaxSize(walk.Size{Width: 72, Height: 30}, walk.Size{Width: 72, Height: 30})
+		p.refresh.SetMinMaxSize(walk.Size{Width: 72, Height: 30}, walk.Size{Width: 72, Height: 30})
 	}
 	p.cabinet = p.buildCabinet(p.homeBox, &b)
 	p.connectionArea = b.frame(p.homeBox, kSurface)
@@ -135,6 +139,10 @@ func (p *kaskadPage) updateDashboard() {
 	p.updateCabinet()
 	p.provision.SetVisible(IsAdmin && p.local == nil)
 	p.connect.SetVisible(p.local != nil)
+	if p.editTunnelBtn != nil {
+		p.editTunnelBtn.SetVisible(IsAdmin && p.local != nil)
+	}
+	p.updateTitle()
 	started := p.localState == manager.TunnelStarted
 	stopped := p.localState == manager.TunnelStopped
 	p.connect.SetEnabled(!p.localBusy && p.local != nil && (started || stopped && device.Enabled))

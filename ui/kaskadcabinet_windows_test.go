@@ -46,6 +46,7 @@ func TestKaskadCabinetPreview(t *testing.T) {
 	}
 
 	p := w.kaskadPage
+	IsAdmin = true
 	p.client, err = kaskad.New("https://panel.example.test", "")
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +65,7 @@ func TestKaskadCabinetPreview(t *testing.T) {
 		},
 	}
 	p.settings.ExpiresAt = time.Now().Add(30 * 24 * time.Hour).Unix()
-	p.local = &manager.Tunnel{Name: "Kaskad-preview"}
+	p.local = &manager.Tunnel{Name: "omega"}
 	p.localState = manager.TunnelStarted
 	p.exitSummary = "Амстердам"
 	if path := writePreviewIcon(); path != "" {

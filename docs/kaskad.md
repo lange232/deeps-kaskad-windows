@@ -5,15 +5,19 @@ sign in with a regular panel account. The first sign-in with Windows
 administrator privileges creates or reuses this PC's server configuration.
 If its local tunnel is missing, the client imports it without overwriting
 existing tunnels. If initial setup could not complete, use **Set up this PC**
-to retry. The **Connect / Disconnect** button on **This PC** controls the local
-VPN; signing in does not connect automatically.
+to retry. The local configuration page is titled after its tunnel, named after
+the panel's short name (`omega` for `omega.example.org`) and still found after
+a rename. **Connect / Disconnect** on that page controls the local VPN;
+signing in does not connect automatically, and **Edit** opens the profile
+editor.
 
-Use **Apps outside the VPN** on **This PC** to update local app exclusions
-while disconnected. Use **Devices** for the other server configurations and
-traffic history. Use **Advanced** for manual tunnel imports, the original
-tunnel editor, and logs.
+Use **Apps outside the VPN** on the local configuration page to update local
+app exclusions while disconnected. Use **Devices** for the other server
+configurations and traffic history. Use **Advanced** for manual tunnel
+imports, the original tunnel editor, logs, and every other tunnel; this PC's
+configuration is not repeated there.
 
-On **This PC → Internet exits**, the lower panel slides in without opening
+On the local configuration page, **Internet exits** slides in without opening
 another window. To reorder exits, drag their handles (or select a row and
 press Ctrl+Up/Down). Click a row's pin or press Space to pin it; do the same
 again to return to automatic selection. **Save** submits only the changed
@@ -36,7 +40,7 @@ enabled subnet must already be covered by the local profile to use it.
 
 ## Routes through VPN
 
-**This PC → Routes through VPN** chooses what the local profile sends through
+**Routes through VPN** on the local configuration page chooses what the local profile sends through
 the tunnel. The panel serves curated presets from `GET /api/me/presets`
 (Telegram, Claude, Cloudflare and presets added by the panel administrator);
 the panel does not route these prefixes itself. Turning the full tunnel off

@@ -37,6 +37,7 @@ type kaskadPage struct {
 	homeBox                                      *walk.Composite
 	onDevices                                    bool
 	vpnStatus, exitStatus, handshakeStatus       *walk.TextLabel
+	homeTitle                                   *walk.TextLabel
 	deviceList                                   *deviceList
 	deviceCount, deviceName, deviceThisPC        *walk.TextLabel
 	deviceState, deviceRemote                    *walk.TextLabel
@@ -47,11 +48,14 @@ type kaskadPage struct {
 	selectedDeviceID                             int
 	devicesBusy                                  bool
 	connect                                      *walk.PushButton
+	editTunnelBtn                                *walk.PushButton
 	local                                        *manager.Tunnel
 	localState                                   manager.TunnelState
 	configTarget                                 int
 	exitSummary                                  string
 	renderAccount                                func(string)
+	renderTitle                                  func(string)
+	titleText                                    string
 	details                                      dashboardDetails
 	detailsRevision                              uint64
 	routeCatalog                                 kaskad.PresetCatalog
@@ -140,6 +144,65 @@ func (p *kaskadPage) selected() kaskad.Config {
 		}
 	}
 	return kaskad.Config{}
+}
+
+// localName is the local configuration's tunnel name, shown as the page and
+// navigation title.
+func (p *kaskadPage) localName() string {
+	if p.local != nil {
+		return p.local.Name
+	}
+	return p.settings.OwnTunnelName
+}
+
+func (p *kaskadPage) updateTitle() {
+	name := p.localName()
+	if name == "" {
+		name = ktext("This PC", "Этот ПК")
+	}
+	if name == p.titleText {
+		return
+	}
+	p.titleText = name
+	if p.homeTitle != nil {
+		p.homeTitle.SetText(name)
+	}
+	if p.renderTitle != nil {
+		p.renderTitle(name)
+	}
+}
+
+// editLocalTunnel opens the profile editor for this PC's tunnel.
+func (p *kaskadPage) editLocalTunnel() {
+	tunnel := p.local
+	if tunnel == nil || !IsAdmin {
+		return
+	}
+	config := runEditDialog(p.Form(), tunnel)
+	if config == nil {
+		return
+	}
+	go func() {
+		priorState, _ := tunnel.State()
+		_ = tunnel.Delete()
+		tunnel.WaitForStop()
+		updated, err := manager.IPCClientNewTunnel(config)
+		if err != nil {
+			p.Synchronize(func() { p.showError(err) })
+			return
+		}
+		if priorState == manager.TunnelStarting || priorState == manager.TunnelStarted {
+			_ = updated.Start()
+		}
+		state, _ := updated.State()
+		p.Synchronize(func() {
+			p.local = &updated
+			p.settings.OwnTunnelName = updated.Name
+			_ = p.settings.Save()
+			p.localChanged(&updated, state)
+			p.updateControls()
+		})
+	}()
 }
 
 func (p *kaskadPage) updateControls() {

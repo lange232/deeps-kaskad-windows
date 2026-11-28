@@ -44,6 +44,13 @@ type advancedPage struct {
 	tunnelChangedCB  *manager.TunnelChangeCallback
 	tunnelsChangedCB *manager.TunnelsChangeCallback
 	onTunnelsChanged func()
+	ownTunnel        func() string
+}
+
+// isOwn reports whether the tunnel is this PC's local configuration, which is
+// shown on its own page instead of the Advanced list.
+func (p *advancedPage) isOwn(name string) bool {
+	return p.ownTunnel != nil && strings.EqualFold(name, p.ownTunnel())
 }
 
 func newAdvancedPage(parent walk.Container, tunnels *TunnelsPage, log *LogPage) (*advancedPage, error) {
@@ -250,8 +257,14 @@ func (p *advancedPage) refreshTunnels() {
 	p.tunnels.listView.Load(false)
 	tunnels := p.tunnels.listView.model.tunnels
 	selected := p.selectedName()
-	if selected == "" && len(tunnels) > 0 {
-		selected = tunnels[0].Name
+	if selected == "" || p.isOwn(selected) {
+		selected = ""
+		for i := range tunnels {
+			if !p.isOwn(tunnels[i].Name) {
+				selected = tunnels[i].Name
+				break
+			}
+		}
 	}
 	if selected != "" {
 		p.selectTunnel(selected)
@@ -291,6 +304,9 @@ type sidebarTunnelRow struct {
 func (p *advancedPage) sidebarTunnels() []sidebarTunnelRow {
 	rows := make([]sidebarTunnelRow, 0, len(p.tunnels.listView.model.tunnels))
 	for i := range p.tunnels.listView.model.tunnels {
+		if p.isOwn(p.tunnels.listView.model.tunnels[i].Name) {
+			continue
+		}
 		state, err := p.tunnels.listView.model.tunnels[i].State()
 		if err != nil {
 			state = manager.TunnelUnknown
