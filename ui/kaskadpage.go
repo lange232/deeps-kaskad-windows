@@ -56,6 +56,7 @@ type kaskadPage struct {
 	renderAccount                                func(string)
 	renderTitle                                  func(string)
 	titleText                                    string
+	retryPending                                 bool
 	details                                      dashboardDetails
 	detailsRevision                              uint64
 	routeCatalog                                 kaskad.PresetCatalog
@@ -333,6 +334,24 @@ func (p *kaskadPage) signIn() {
 	})
 }
 
+// scheduleAccountRetry retries the failed automatic refresh every 15 seconds
+// until it succeeds or the page goes away.
+func (p *kaskadPage) scheduleAccountRetry() {
+	if p.retryPending {
+		return
+	}
+	p.retryPending = true
+	time.AfterFunc(15*time.Second, func() {
+		p.Synchronize(func() {
+			p.retryPending = false
+			if p.ctx.Err() != nil || p.client == nil || p.busy {
+				return
+			}
+			p.refreshAccountQuiet()
+		})
+	})
+}
+
 func (p *kaskadPage) clearSession() error {
 	p.settings.Token, p.settings.ExpiresAt = "", 0
 	p.settings.OwnConfig = kaskad.Config{}
@@ -370,6 +389,17 @@ func (p *kaskadPage) signOut() {
 }
 
 func (p *kaskadPage) refreshAccount() {
+	p.refreshAccountWith(false)
+}
+
+// refreshAccountQuiet runs the automatic refresh after start-up, when the
+// network may not be ready yet: a transport error only updates the status and
+// schedules a retry instead of showing a modal dialog.
+func (p *kaskadPage) refreshAccountQuiet() {
+	p.refreshAccountWith(true)
+}
+
+func (p *kaskadPage) refreshAccountWith(quiet bool) {
 	client, id := p.client, p.selected().ID
 	if client == nil {
 		return
@@ -379,6 +409,20 @@ func (p *kaskadPage) refreshAccount() {
 	p.run(func() (func(), error) {
 		account, err := client.Me(p.ctx)
 		if err != nil {
+			var httpErr *kaskad.HTTPError
+			if quiet && !errors.As(err, &httpErr) {
+				cfg := ownConfigFor(fallback, settings.DeviceID, settings.OwnConfig.ID)
+				local, state, _, rows, name := p.deviceStatus(client.Server(), nil, cfg, settings.OwnTunnelName)
+				return func() {
+					p.local, p.localState, p.exitSummary = local, state, ""
+					p.setOwnExits(rows)
+					if name != "" {
+						p.settings.OwnTunnelName = name
+					}
+					p.status.SetText(ktext("The panel is unreachable. Retrying…", "Панель недоступна. Повторяю попытку…"))
+					p.scheduleAccountRetry()
+				}, nil
+			}
 			cfg := ownConfigFor(fallback, settings.DeviceID, settings.OwnConfig.ID)
 			local, state, _, rows, name := p.deviceStatus(client.Server(), nil, cfg, settings.OwnTunnelName)
 			return func() {

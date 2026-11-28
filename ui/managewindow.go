@@ -81,7 +81,7 @@ func NewManageTunnelsWindow() (*ManageTunnelsWindow, error) {
 	mtw.onTunnelChange(nil, manager.TunnelUnknown, globalState, nil)
 	disposables.Spare()
 	if mtw.kaskadPage.client != nil {
-		mtw.kaskadPage.refreshAccount()
+		mtw.kaskadPage.refreshAccountQuiet()
 	}
 	return mtw, nil
 }
