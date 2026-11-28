@@ -80,7 +80,13 @@ func (p *kaskadPage) openOwnRoutes() {
 				initial = kaskad.RouteSelection{Split: len(currentAllowed) > 0 && !routesAreFull(currentAllowed)}
 			}
 			originalRoutes := original
-			if storedConfigID != cfg.ID || len(originalRoutes) == 0 {
+			if storedConfigID != cfg.ID {
+				originalRoutes = nil
+			}
+			// Only a full-tunnel profile tells us what to restore later. A
+			// split profile without a saved original must not pretend that
+			// its current routes are the original.
+			if len(originalRoutes) == 0 && routesAreFull(currentAllowed) {
 				originalRoutes = currentAllowed
 			}
 			p.showRouteEditor(client, cfg.ID, catalog, icons, fetchErr, initial, originalRoutes)
@@ -414,12 +420,15 @@ func (e *routeEditor) applySelection(dlg *walk.Dialog) {
 		return
 	}
 	selection := e.selection()
-	capture := split && len(e.original) == 0
+	original := e.original
+	if split && len(original) == 0 {
+		original = []string{"0.0.0.0/0"}
+	}
 	e.saving = true
 	e.apply.SetEnabled(false)
 	e.showNote(ktext("Applying…", "Применяю…"))
 	go func() {
-		original, err := e.page.applyRoutes(tunnel, routes, capture)
+		err := e.page.applyRoutes(tunnel, routes)
 		e.page.Synchronize(func() {
 			if err != nil {
 				e.saving = false
@@ -430,7 +439,7 @@ func (e *routeEditor) applySelection(dlg *walk.Dialog) {
 			settings := e.page.settings
 			settings.RouteConfigID = e.configID
 			settings.RouteSelection = selection
-			if len(original) > 0 {
+			if split && len(original) > 0 {
 				settings.RouteOriginalIP = original
 			}
 			if err := settings.Save(); err != nil {
@@ -453,32 +462,27 @@ func (e *routeEditor) applySelection(dlg *walk.Dialog) {
 
 // applyRoutes replaces the profile's AllowedIPs. The manager requires the
 // tunnel to be stopped, so a running tunnel is stopped and restarted.
-func (p *kaskadPage) applyRoutes(tunnel *manager.Tunnel, routes []string, capture bool) (original []string, err error) {
-	if capture {
-		if cfg, cfgErr := tunnel.StoredConfig(); cfgErr == nil && len(cfg.Peers) == 1 {
-			original = allowedStrings(cfg.Peers[0].AllowedIPs)
-		}
-	}
+func (p *kaskadPage) applyRoutes(tunnel *manager.Tunnel, routes []string) error {
 	state, err := tunnel.State()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	started := state == manager.TunnelStarted
 	if started {
 		if err = tunnel.Stop(); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	if err = tunnel.SetAllowedIPs(routes); err != nil {
 		if started {
 			_ = tunnel.Start()
 		}
-		return nil, err
+		return err
 	}
 	if started {
 		err = tunnel.Start()
 	}
-	return original, err
+	return err
 }
 
 // editCustomRoute asks for a name, an icon and CIDR prefixes.
