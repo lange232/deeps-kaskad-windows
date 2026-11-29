@@ -33,6 +33,25 @@ func TestExitDraft(t *testing.T) {
 	}
 }
 
+func TestExitDraftRefreshPreservesEdits(t *testing.T) {
+	d := NewExitDraft([]Exit{{ID: 1}, {ID: 2, Pinned: true}, {ID: 3}})
+	d.Move(2, 0)
+	d.TogglePin(0)
+	current := true
+	d.Refresh([]Exit{{ID: 2, Pinned: true, Current: &current}, {ID: 3}, {ID: 4}})
+	if !slices.Equal(d.IDs(), []int{3, 2, 4}) || d.Pin != 3 || !d.Dirty() || d.Rows[1].Current != &current {
+		t.Fatalf("refresh lost the draft or the current exit: %+v", d)
+	}
+	d.Refresh([]Exit{{ID: 4}, {ID: 2, Pinned: true}})
+	if d.Pin != 2 || d.PinChanged() || !slices.Equal(d.IDs(), []int{2, 4}) {
+		t.Fatalf("refresh retained a revoked exit: %+v", d)
+	}
+	d.Refresh([]Exit{{ID: 2, Pinned: true}, {ID: 4}})
+	if d.Dirty() {
+		t.Fatal("a matching server state should clear the draft")
+	}
+}
+
 func TestExitDraftSavePartialRetry(t *testing.T) {
 	calls := make(chan string, 6)
 	attempts := 0
@@ -68,6 +87,7 @@ func TestExitDraftSavePartialRetry(t *testing.T) {
 	if order, err := d.Save(ctx, c, 7); !order || err == nil || !d.Dirty() {
 		t.Fatalf("expected partial save, order=%t err=%v dirty=%t", order, err, d.Dirty())
 	}
+	d.Refresh([]Exit{{ID: 2}, {ID: 1, Pinned: true}})
 	if order, err := d.Save(ctx, c, 7); order || err != nil || d.Dirty() {
 		t.Fatalf("retry must save only pin, order=%t err=%v dirty=%t", order, err, d.Dirty())
 	}

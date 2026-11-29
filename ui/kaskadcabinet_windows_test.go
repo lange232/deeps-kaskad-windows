@@ -34,7 +34,7 @@ func TestKaskadCabinetPreview(t *testing.T) {
 	w.SetPersistent(false)
 	w.SetTitle("DEEPS KASKAD — Cabinet test")
 	w.Closing().Attach(func(*bool, walk.CloseReason) { walk.App().Exit(0) })
-	width, height := 1000, 650
+	width, height := 820, 540
 	if value, err := strconv.Atoi(os.Getenv("KASKAD_PREVIEW_WIDTH")); err == nil && value > 0 {
 		width = value
 	}
@@ -55,10 +55,12 @@ func TestKaskadCabinetPreview(t *testing.T) {
 	p.settings.Email = "user@example.test"
 	p.settings.DeviceID = "preview-device"
 	p.settings.OwnConfig.ID = 1
+	p.settings.OwnTunnelKey = "preview-key"
 	p.settings.RouteConfigID = 1
 	p.settings.RouteSelection = kaskad.RouteSelection{
-		Split:   true,
-		Presets: []string{"telegram"},
+		Split:           true,
+		Presets:         []string{"telegram"},
+		DisabledPresets: []string{"example"},
 		Custom: []kaskad.NamedRoute{
 			{Name: "Home office", Icon: "shield", CIDRs: []string{"10.20.0.0/16"}},
 			{Name: "Battle.net", Icon: `exe:C:\Windows\System32\notepad.exe`, CIDRs: []string{"185.60.112.0/22"}},
@@ -72,6 +74,10 @@ func TestKaskadCabinetPreview(t *testing.T) {
 	if path := writePreviewIcon(); path != "" {
 		p.routeIcons = map[string]string{"telegram": path}
 	}
+	p.routeCatalog.Presets = []kaskad.RoutePreset{
+		{ID: "telegram", Name: "Telegram", CIDRs: []string{"192.0.2.0/24"}},
+		{ID: "example", Name: "Example", CIDRs: []string{"198.51.100.0/24"}},
+	}
 	p.setAccount(kaskad.Account{Email: p.settings.Email, Configs: []kaskad.Config{
 		{ID: 1, Name: "preview-device", DeviceID: p.settings.DeviceID, Enabled: true, Internet: true},
 	}}, 1)
@@ -80,29 +86,27 @@ func TestKaskadCabinetPreview(t *testing.T) {
 
 	yes, no := true, false
 	first, second, third := 24.0, 9.0, 40.0
-	p.setOwnSubnets([]kaskad.Subnet{
+	p.cabinet.subnets.setRows([]kaskad.Subnet{
 		{ID: 1, Name: "Офис", Routes: "10.30.1.0/24", Enabled: true},
 		{ID: 2, Name: "Склад", Routes: "10.40.0.0/16", Enabled: false},
 		{ID: 3, Name: "Лаборатория", Routes: "10.50.0.0/24, 10.51.0.0/24", Enabled: true},
-	}, true)
+	}, nil)
 	p.setOwnApps([]string{
 		`C:\Program Files\Telegram Desktop\Telegram.exe`,
 		`C:\Games\Steam\steam.exe`,
 	}, true)
-	if os.Getenv("KASKAD_CABINET_EDITOR") == "1" {
-		p.exitEditor.enter(p.client, 1, false)
-		yesValue, noValue := true, false
-		rttValue := 24.0
-		p.exitEditor.setRows([]kaskad.Exit{
-			{ID: 1, Name: "Амстердам", Country: "Нидерланды", Alive: &yesValue, Current: &yesValue, StatusFresh: true, RTTMS: &rttValue},
-			{ID: 2, Name: "Хельсинки", Country: "Финляндия", Alive: &yesValue, Current: &noValue, StatusFresh: true, RTTMS: &rttValue},
-		})
-	}
-	p.setOwnExits([]kaskad.Exit{
+	p.cabinet.exits.setRows([]kaskad.Exit{
 		{ID: 1, Name: "Амстердам", Country: "Нидерланды", Alive: &yes, Current: &yes, StatusFresh: true, RTTMS: &first},
 		{ID: 2, Name: "Хельсинки", Country: "Финляндия", Alive: &yes, Current: &no, StatusFresh: true, RTTMS: &second},
 		{ID: 3, Name: "Франкфурт", Country: "Германия", Alive: &yes, Degraded: &yes, Current: &no, StatusFresh: true, RTTMS: &third, Pinned: true},
-	})
+	}, nil)
+	if os.Getenv("KASKAD_CABINET_DRAFT") == "1" {
+		p.cabinet.exits.draft.TogglePin(1)
+		p.cabinet.exits.reloadList()
+		p.cabinet.exits.changed()
+		p.cabinet.subnets.toggle(1)
+	}
+	p.updateDashboard()
 
 	timer := time.AfterFunc(10*time.Minute, func() {
 		w.Synchronize(func() { walk.App().Exit(0) })

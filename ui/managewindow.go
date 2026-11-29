@@ -7,6 +7,7 @@ package ui
 
 import (
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/lxn/walk"
@@ -34,7 +35,7 @@ type ManageTunnelsWindow struct {
 	nav                            [3]*walk.PushButton
 	sidebar, accountPanel, content *walk.Composite
 	navPanel                       *walk.ScrollView
-	accountLabel                   *walk.TextLabel
+	accountLabel, accountExpiry    *walk.TextLabel
 
 	tunnelChangedCB *manager.TunnelChangeCallback
 }
@@ -147,9 +148,9 @@ func newKaskadShell() (*ManageTunnelsWindow, error) {
 	b.surface(mtw, kSurface)
 	mtw.sidebar = b.frame(mtw, kBackground)
 	mtw.navPanel = b.scroll(mtw.sidebar, kBackground)
-	mtw.nav[0] = b.button(mtw.navPanel, ktext("This PC", "Этот ПК"), false, func() { mtw.fromConnectionSettings(func() { mtw.showKaskad(false) }) })
-	mtw.nav[1] = b.button(mtw.navPanel, ktext("Devices", "Устройства"), false, func() { mtw.fromConnectionSettings(func() { mtw.showKaskad(true) }) })
-	mtw.nav[2] = b.button(mtw.navPanel, ktext("Advanced   ▾", "Дополнительно   ▾"), false, func() { mtw.fromConnectionSettings(mtw.toggleAdvanced) })
+	mtw.nav[0] = b.button(mtw.navPanel, ktext("This PC", "Этот ПК"), false, func() { mtw.showKaskad(false) })
+	mtw.nav[1] = b.button(mtw.navPanel, ktext("Devices", "Устройства"), false, func() { mtw.showKaskad(true) })
+	mtw.nav[2] = b.button(mtw.navPanel, ktext("Advanced   ▾", "Дополнительно   ▾"), false, mtw.toggleAdvanced)
 	mtw.advancedMenu = b.column(mtw.navPanel, 0, kBackground)
 	if b.err == nil {
 		mtw.advancedMenu.Layout().SetMargins(walk.Margins{})
@@ -157,8 +158,13 @@ func newKaskadShell() (*ManageTunnelsWindow, error) {
 	}
 	mtw.sidebarTunnels = make(map[string]*walk.PushButton)
 	mtw.accountPanel = b.column(mtw.sidebar, 12, kBackground)
+	if b.err == nil {
+		mtw.accountPanel.Layout().SetMargins(walk.Margins{HNear: 12, VNear: 8, HFar: 12, VFar: 8})
+		mtw.accountPanel.Layout().SetSpacing(2)
+	}
 	b.label(mtw.accountPanel, ktext("ACCOUNT", "АККАУНТ"), kAccent, 9)
-	mtw.accountLabel = b.label(mtw.accountPanel, "", kMuted, 0)
+	mtw.accountLabel = b.textLabel(mtw.accountPanel, "", kMuted, 0, win.SS_ENDELLIPSIS|win.SS_NOPREFIX)
+	mtw.accountExpiry = b.label(mtw.accountPanel, "", kMuted, 0)
 	mtw.content = b.frame(mtw, kSurface)
 	if b.err != nil {
 		return nil, b.err
@@ -213,20 +219,28 @@ func newKaskadShell() (*ManageTunnelsWindow, error) {
 	return mtw, nil
 }
 
-func (mtw *ManageTunnelsWindow) renderAccount(email string) {
-	mtw.nav[1].SetEnabled(email != "")
-	if email == "" {
+func (mtw *ManageTunnelsWindow) renderAccount(email, server string, expiresAt int64) {
+	signedIn := email != ""
+	mtw.nav[1].SetEnabled(signedIn)
+	text := ktext("Session expiry unknown", "Срок сеанса неизвестен")
+	if expiresAt > 0 {
+		text = ktext("Session until ", "Сеанс до ") + time.Unix(expiresAt, 0).Format("02.01 15:04")
+	}
+	tip := email
+	if signedIn {
+		if server != "" {
+			tip += "\n" + server
+		}
+		tip += "\n" + sessionExpiryText(expiresAt)
+	} else {
 		email = ktext("Not signed in", "Вход не выполнен")
 	}
 	mtw.accountLabel.SetText(email)
-}
-
-func (mtw *ManageTunnelsWindow) fromConnectionSettings(next func()) {
-	if editor := mtw.kaskadPage.exitEditor; editor != nil && editor.open && mtw.kaskadPage.Visible() && !mtw.kaskadPage.onDevices {
-		editor.requestLeave(next)
-		return
-	}
-	next()
+	mtw.accountLabel.SetToolTipText(tip)
+	mtw.accountExpiry.SetText(text)
+	mtw.accountExpiry.SetVisible(signedIn)
+	kLabelColor(mtw.accountExpiry, sessionExpiryColor(expiresAt))
+	mtw.accountExpiry.SetToolTipText(tip)
 }
 
 func (mtw *ManageTunnelsWindow) showKaskad(devices bool) {

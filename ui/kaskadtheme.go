@@ -103,8 +103,8 @@ func (b *kaskadUI) row(parent walk.Container) (c *walk.Composite) {
 }
 
 var (
-	kaskadDialogProc     uintptr
-	kaskadDialogBrushes  = make(map[win.HWND]uintptr)
+	kaskadDialogProc    uintptr
+	kaskadDialogBrushes = make(map[win.HWND]uintptr)
 )
 
 func init() {
@@ -132,7 +132,6 @@ func styleKaskadDialog(dlg *walk.Dialog) {
 		delete(kaskadDialogBrushes, hwnd)
 	})
 }
-
 
 // styleKaskadCheckBox makes a native checkbox readable on a dark surface.
 // WM_CTLCOLORBTN is sent to the checkbox's immediate parent, not to the
@@ -209,10 +208,14 @@ func (b *kaskadUI) spacer(parent walk.Container) {
 }
 
 func (b *kaskadUI) label(parent walk.Container, text string, color walk.Color, points int) (l *walk.TextLabel) {
+	return b.textLabel(parent, text, color, points, 0)
+}
+
+func (b *kaskadUI) textLabel(parent walk.Container, text string, color walk.Color, points int, style uint32) (l *walk.TextLabel) {
 	if b.err != nil {
 		return
 	}
-	if l, b.err = walk.NewTextLabel(parent); b.err == nil {
+	if l, b.err = walk.NewTextLabelWithStyle(parent, style); b.err == nil {
 		l.SetText(text)
 		kLabelColor(l, color)
 		if points > 0 {
@@ -302,21 +305,22 @@ const (
 	kButtonSidebarOff
 	kButtonSidebarOn
 	kButtonLink
-	kButtonExitRow
+	kButtonCabinetRow
+	kButtonSubnetOff
+	kButtonSubnetOn
+	kButtonToggleOff
+	kButtonToggleOn
 )
 
 var sidebarTunnelStates = make(map[win.HWND]manager.TunnelState)
 
-// Summary rows on the account page: the button text holds "name\tmeta",
-// while the dot and the state label are supplied by the renderer.
-type kaskadExitRowView struct {
-	dot, stateColor walk.Color
-	state           string
-	dotSet          bool
-	last            bool
+type cabinetRowView struct {
+	name, meta, state string
+	stateColor        walk.Color
+	last              bool
 }
 
-var kaskadExitRowViews = make(map[win.HWND]*kaskadExitRowView)
+var kaskadCabinetRowViews = make(map[win.HWND]cabinetRowView)
 
 func styleSidebarTunnel(button *walk.PushButton, state manager.TunnelState) {
 	hwnd := button.Handle()
@@ -473,6 +477,8 @@ func drawKaskadButton(hwnd, msg, wp, lp, id, primary uintptr) uintptr {
 				kRoundedButton(draw.HDC, rect, kSurface, bg, curve)
 			case kButtonLink:
 				kFill(draw.HDC, rect, kSurface)
+			case kButtonToggleOff, kButtonToggleOn:
+				kFill(draw.HDC, rect, kCard)
 			case kButtonSidebarOff, kButtonSidebarOn:
 				kRoundedButton(draw.HDC, rect, kBackground, bg, curve)
 			case 3:
@@ -538,31 +544,13 @@ func drawKaskadButton(hwnd, msg, wp, lp, id, primary uintptr) uintptr {
 				win.DrawTextEx(draw.HDC, windows.StringToUTF16Ptr(strings.TrimSpace(detail+"   ›")), -1, &detailRect, flags|win.DT_RIGHT, nil)
 			case kButtonLink:
 				win.DrawTextEx(draw.HDC, &text[0], -1, &textRect, flags|win.DT_RIGHT, nil)
-			case kButtonExitRow:
-				view := kaskadExitRowViews[draw.HwndItem]
-				name, meta, _ := strings.Cut(windows.UTF16ToString(text[:]), "\t")
-				height := rect.Bottom - rect.Top
-				px := func(n int32) int32 { return max(1, n*height/40) }
-				cy := (rect.Top + rect.Bottom) / 2
-				nameLeft := px(16)
-				if view != nil && view.dotSet {
-					kDot(draw.HDC, rect.Left+px(22), cy-px(1), px(4), view.dot)
-					nameLeft = px(38)
-				}
-				nameRect := win.RECT{Left: rect.Left + nameLeft, Right: rect.Right - px(132), Top: rect.Top + px(4), Bottom: cy + px(2)}
-				win.SetTextColor(draw.HDC, win.COLORREF(fg))
-				win.DrawTextEx(draw.HDC, windows.StringToUTF16Ptr(name), -1, &nameRect, flags|win.DT_LEFT, nil)
-				metaRect := win.RECT{Left: nameRect.Left, Right: nameRect.Right, Top: cy + px(1), Bottom: rect.Bottom - px(3)}
-				win.SetTextColor(draw.HDC, win.COLORREF(kMuted))
-				win.DrawTextEx(draw.HDC, windows.StringToUTF16Ptr(meta), -1, &metaRect, flags|win.DT_LEFT, nil)
-				if view != nil && view.state != "" {
-					stateRect := win.RECT{Left: rect.Right - px(130), Right: rect.Right - px(18), Top: rect.Top, Bottom: rect.Bottom}
-					win.SetTextColor(draw.HDC, win.COLORREF(view.stateColor))
-					win.DrawTextEx(draw.HDC, windows.StringToUTF16Ptr(view.state), -1, &stateRect, flags|win.DT_RIGHT, nil)
-				}
-				if view == nil || !view.last {
-					kFill(draw.HDC, win.RECT{Left: rect.Left + nameLeft, Right: rect.Right, Top: rect.Bottom - 1, Bottom: rect.Bottom}, kCardStroke)
-				}
+			case kButtonCabinetRow, kButtonSubnetOff, kButtonSubnetOn:
+				drawCabinetRow(draw, primary, fg, flags|win.DT_NOPREFIX)
+			case kButtonToggleOff, kButtonToggleOn:
+				dp := func(n int32) int32 { return max(1, n*(rect.Bottom-rect.Top)/24) }
+				x, y := (rect.Left+rect.Right)/2, (rect.Top+rect.Bottom)/2
+				track := win.RECT{Left: x - dp(21), Right: x + dp(21), Top: y - dp(9), Bottom: y + dp(9)}
+				drawKaskadToggle(draw.HDC, track, primary == kButtonToggleOn, fg == 0x969696, dp)
 			default:
 				win.DrawTextEx(draw.HDC, &text[0], -1, &rect, flags|win.DT_CENTER, nil)
 			}
@@ -578,6 +566,50 @@ func drawKaskadButton(hwnd, msg, wp, lp, id, primary uintptr) uintptr {
 	}
 	result, _, _ := kDefSubclass.Call(hwnd, msg, wp, lp)
 	return result
+}
+
+func drawCabinetRow(draw *win.DRAWITEMSTRUCT, mode uintptr, fg walk.Color, flags uint32) {
+	view := kaskadCabinetRowViews[draw.HwndItem]
+	dc, rect := draw.HDC, draw.RcItem
+	isSubnet := mode == kButtonSubnetOff || mode == kButtonSubnetOn
+	height := rect.Bottom - rect.Top
+	px := func(n int32) int32 { return max(1, n*height/cabinetRowHeight) }
+	cy := (rect.Top + rect.Bottom) / 2
+	left, right := rect.Left+px(16), rect.Right-px(16)
+	if isSubnet {
+		right -= px(174)
+		state := win.RECT{Left: right + px(8), Right: rect.Right - px(68), Top: rect.Top, Bottom: rect.Bottom}
+		win.SetTextColor(dc, win.COLORREF(view.stateColor))
+		win.DrawTextEx(dc, windows.StringToUTF16Ptr(view.state), -1, &state, flags|win.DT_RIGHT, nil)
+
+		track := win.RECT{Left: rect.Right - px(57), Right: rect.Right - px(15), Top: cy - px(9), Bottom: cy + px(9)}
+		drawKaskadToggle(dc, track, mode == kButtonSubnetOn, fg == 0x969696, px)
+	}
+	detail := left + min(px(180), (right-left)*2/5)
+	name := win.RECT{Left: left, Right: detail - px(8), Top: rect.Top, Bottom: rect.Bottom}
+	win.SetTextColor(dc, win.COLORREF(fg))
+	win.DrawTextEx(dc, windows.StringToUTF16Ptr(view.name), -1, &name, flags|win.DT_LEFT, nil)
+	meta := win.RECT{Left: detail, Right: right, Top: rect.Top, Bottom: rect.Bottom}
+	win.SetTextColor(dc, win.COLORREF(kMuted))
+	win.DrawTextEx(dc, windows.StringToUTF16Ptr(view.meta), -1, &meta, flags|win.DT_LEFT, nil)
+	if !view.last {
+		kFill(dc, win.RECT{Left: rect.Left, Right: rect.Right, Top: rect.Bottom - 1, Bottom: rect.Bottom}, kCardStroke)
+	}
+}
+
+func drawKaskadToggle(dc win.HDC, track win.RECT, on, disabled bool, dp func(int32) int32) {
+	bg, outline, thumb := walk.Color(0x383838), walk.Color(0x696969), kMuted
+	x, y := track.Left+dp(4), (track.Top+track.Bottom)/2
+	if on {
+		bg, outline, thumb = 0x375434, kGreen, kGreen
+		x = track.Right - dp(19)
+	}
+	if disabled {
+		bg, outline, thumb = 0x323232, 0x505050, 0x777777
+	}
+	kFill(dc, track, bg)
+	kRoundedOutline(dc, track, 0, outline)
+	kFill(dc, win.RECT{Left: x, Right: x + dp(15), Top: y - dp(6), Bottom: y + dp(6)}, thumb)
 }
 
 func kFill(dc win.HDC, r win.RECT, color walk.Color) {

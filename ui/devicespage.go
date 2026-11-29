@@ -147,26 +147,12 @@ func (p *kaskadPage) onDeviceSelected(index int) {
 		return
 	}
 	p.selectedDeviceID = p.deviceList.rows[index].Config.ID
-	p.configTarget = 0
 	p.updateDeviceDetails()
 	p.updateControls()
 }
 
-func (p *kaskadPage) selectedDevice() kaskad.Config {
-	id := p.selectedDeviceID
-	if id == 0 {
-		id = p.configTarget
-	}
-	for _, cfg := range p.account.Configs {
-		if cfg.ID == id {
-			return cfg
-		}
-	}
-	return kaskad.Config{}
-}
-
 func (p *kaskadPage) updateDeviceDetails() {
-	cfg := p.selectedDevice()
+	cfg := p.selected()
 	if p.deviceName == nil {
 		return
 	}
@@ -277,7 +263,7 @@ func (p *kaskadPage) createDevice(name string) {
 }
 
 func (p *kaskadPage) saveSelectedConfig() {
-	cfg := p.selectedDevice()
+	cfg := p.selected()
 	client := p.client
 	if client == nil || cfg.ID == 0 {
 		return

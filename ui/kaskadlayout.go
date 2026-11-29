@@ -9,16 +9,16 @@ const (
 	kSidebar
 	kContent
 	kDashboard
-	kConnectionSlide
-	kConnectionMenu
-	kExitEditor
-	kExitFooter
 	kCardInset
 	kInputText
 	kAdvanced
 	kAdvancedTunnels
 	kDevices
 	kPageViewport
+	kCabinetRouteRow
+	kCabinetRouteText
+	kHomeSummary
+	kHomeSummaryText
 )
 
 // Keep using Walk's layout pipeline for child controls, but place these
@@ -27,7 +27,6 @@ type kaskadLayout struct {
 	walk.Layout
 	owner  walk.Container
 	region kaskadRegion
-	slide  int // 0..1000, owned by the UI thread
 	offset int // page scroll position in native pixels, owned by the UI thread
 }
 
@@ -44,22 +43,17 @@ func (l *kaskadLayout) SetContainer(c walk.Container) {
 }
 
 func (l *kaskadLayout) CreateLayoutItem(*walk.LayoutContext) walk.ContainerLayoutItem {
-	return &kaskadLayoutItem{region: l.region, dpi: l.owner.DPI(), slide: l.slide, offset: l.offset}
+	return &kaskadLayoutItem{region: l.region, dpi: l.owner.DPI(), offset: l.offset}
 }
 
 type kaskadLayoutItem struct {
 	walk.ContainerLayoutItemBase
 	region kaskadRegion
 	dpi    int
-	slide  int
 	offset int
 }
 
 func (l *kaskadLayoutItem) LayoutFlags() walk.LayoutFlags {
-	if l.region == kConnectionSlide {
-		// Fill the page below its title without contributing to its scroll height.
-		return walk.GrowableHorz | walk.GrowableVert | walk.ShrinkableHorz | walk.ShrinkableVert | walk.GreedyVert
-	}
 	return walk.GrowableHorz | walk.GrowableVert | walk.ShrinkableHorz | walk.ShrinkableVert
 }
 
@@ -116,36 +110,31 @@ func (l *kaskadLayoutItem) PerformLayout() []walk.LayoutResultItem {
 		add(0, walk.Rectangle{X: (body.Width - w) / 2, Y: (body.Height - h) / 2, Width: w, Height: h})
 		add(1, body)
 		add(2, body)
-	case kConnectionSlide:
-		offset := size.Width * l.slide / 1000
-		left, right := body, body
-		left.X, right.X = -offset, size.Width-offset
-		add(0, left)
-		add(1, right)
-	case kConnectionMenu:
-		header := min(px(23), size.Height)
-		add(0, walk.Rectangle{Width: size.Width, Height: header})
-		add(1, walk.Rectangle{Y: header, Width: size.Width, Height: min(px(127), size.Height-header)})
-	case kExitEditor: // Header, scrollable list, then save/feedback.
-		header := min(px(82), size.Height)
-		footer := min(px(47), max(0, size.Height-header))
-		add(0, walk.Rectangle{Width: size.Width, Height: header})
-		add(1, walk.Rectangle{Y: header, Width: size.Width, Height: size.Height - header - footer})
-		add(2, walk.Rectangle{Y: size.Height - footer, Width: size.Width, Height: footer})
-	case kExitFooter:
-		height, gap, button := min(px(34), size.Height), px(8), px(112)
-		y, right := (size.Height-height)/2, size.Width
-		for i := 3; i > 0; i-- {
-			if i < len(children) && children[i].Visible() {
-				width := min(button, right)
-				add(i, walk.Rectangle{X: right - width, Y: y, Width: width, Height: height})
-				right = max(0, right-width-gap)
-			}
-		}
-		add(0, walk.Rectangle{Y: (size.Height-height)/2 + px(5), Width: right, Height: height})
 	case kCardInset:
 		inset := max(px(1), 1)
 		add(0, walk.Rectangle{X: inset, Y: inset, Width: max(0, size.Width-2*inset), Height: max(0, size.Height-2*inset)})
+	case kHomeSummary:
+		pad, width, height := px(12), px(151), px(58)
+		right := size.Width - pad - width
+		add(0, walk.Rectangle{X: pad, Width: max(0, right-pad-px(8)), Height: size.Height})
+		add(1, walk.Rectangle{X: right, Y: (size.Height - height) / 2, Width: width, Height: height})
+	case kHomeSummaryText:
+		heights := [...]int{px(24), px(17), px(16), px(16)}
+		y := (size.Height - heights[0] - heights[1] - heights[2] - heights[3]) / 2
+		for i, height := range heights {
+			add(i, walk.Rectangle{Y: y, Width: size.Width, Height: height})
+			y += height
+		}
+	case kCabinetRouteRow:
+		icon, toggle, right := px(20), px(50), size.Width-px(12)
+		left := px(44)
+		add(0, walk.Rectangle{X: px(16), Y: (size.Height - icon) / 2, Width: icon, Height: icon})
+		add(1, walk.Rectangle{X: left, Width: max(0, right-toggle-px(10)-left), Height: size.Height})
+		add(2, walk.Rectangle{X: right - toggle, Y: (size.Height - px(24)) / 2, Width: toggle, Height: px(24)})
+	case kCabinetRouteText:
+		detail := min(px(192), size.Width*2/5)
+		add(0, walk.Rectangle{Width: max(0, detail-px(8)), Height: size.Height})
+		add(1, walk.Rectangle{X: detail, Width: size.Width - detail, Height: size.Height})
 	case kInputText:
 		height := min(px(18), size.Height)
 		add(0, walk.Rectangle{X: px(9), Y: (size.Height - height) / 2, Width: max(0, size.Width-px(18)), Height: height})

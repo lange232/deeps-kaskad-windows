@@ -1,353 +1,165 @@
 package ui
 
 import (
-	"context"
 	"errors"
-	"time"
-	"unsafe"
 
 	"deepskaskad/windows/kaskad"
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
 )
 
-type kaskadExitEditor struct {
+const maxVisibleExits = 5
+
+type kaskadExitList struct {
+	cabinetSettings
 	page                       *kaskadPage
-	frame                      *walk.Composite
-	listCard                   *walk.Composite
 	list                       *walk.ListBox
-	back, save, discard, stay  *walk.PushButton
-	hint, note                 *walk.TextLabel
-	client                     *kaskad.Client
-	id                         int
 	draft                      kaskad.ExitDraft
-	loaded, open, saving       bool
-	operation                  context.Context
-	cancel                     context.CancelFunc
-	pending                    func()
-	confirming                 bool
-	animation                  uint64
+	loaded, saving             bool
 	drag, drop, edge, pointerY int
 	dpi                        int
 	listBrush                  uintptr
 }
 
-func newKaskadExitEditor(page *kaskadPage) (*kaskadExitEditor, error) {
-	e := &kaskadExitEditor{page: page, drag: -1, drop: -1}
-	b := kaskadUI{}
-	e.frame = b.frame(page.connectionArea, kSurface)
+func newKaskadExitList(page *kaskadPage, parent walk.Container, b *kaskadUI) *kaskadExitList {
+	e := &kaskadExitList{page: page, drag: -1, drop: -1}
+	e.cabinetSettings = newCabinetSettings(parent, b, ktext("INTERNET EXITS", "ИНТЕРНЕТ-ВЫХОДЫ"),
+		ktext("Drag to reorder. Use the pin to lock an exit or return to automatic selection.",
+			"Перетащите выходы, чтобы изменить порядок. Булавка закрепляет выход или возвращает автоматический выбор."),
+		e.applyDraft, nil)
 	if b.err == nil {
-		e.frame.SetLayout(newKaskadLayout(kExitEditor))
+		e.list, b.err = walk.NewListBoxWithStyle(e.body, win.LBS_OWNERDRAWFIXED|win.LBS_HASSTRINGS)
 	}
-	header := b.column(e.frame, 0, kSurface)
-	headerRow := b.row(header)
-	e.back = b.button(headerRow, ktext("‹  Back", "‹  Назад"), false, func() { e.requestLeave(nil) })
 	if b.err == nil {
-		e.back.SetMinMaxSize(walk.Size{Width: 80, Height: 24}, walk.Size{Width: 80, Height: 24})
-		_, b.err = walk.NewHSpacer(headerRow)
+		b.err = e.installList()
 	}
-	b.label(header, ktext("Internet exits", "Интернет-выходы"), kText, 15)
-	e.hint = b.label(header, ktext("Drag to reorder. Click the pin to lock an exit.", "Перетащи выходы. Пин закрепляет один выход."), kMuted, 0)
-	e.listCard = b.cardFrame(e.frame)
 	if b.err == nil {
-		e.list, b.err = walk.NewListBoxWithStyle(e.listCard, win.LBS_OWNERDRAWFIXED|win.LBS_HASSTRINGS)
+		e.reset(false)
 	}
-	footer := b.frame(e.frame, kSurface)
-	if b.err == nil {
-		footer.SetLayout(newKaskadLayout(kExitFooter))
-	}
-	e.note = b.label(footer, "", kMuted, 0)
-	e.stay = b.button(footer, ktext("Stay", "Остаться"), false, func() { e.cancelLeave() })
-	e.discard = b.button(footer, ktext("Discard", "Отбросить"), false, func() { e.leave(e.pending) })
-	e.save = b.button(footer, ktext("Save", "Сохранить"), true, func() { e.saveDraft() })
-	if b.err != nil {
-		return nil, b.err
-	}
-	e.save.SetMinMaxSize(walk.Size{Width: 112, Height: 34}, walk.Size{Width: 112})
-	styleKaskadButtonMode(footer, e.save, kButtonSave)
-	e.frame.SetVisible(false)
-	if err := e.installList(); err != nil {
-		return nil, err
-	}
-	e.update(false)
-	return e, nil
+	return e
 }
 
-func (p *kaskadPage) openOwnExits() {
-	device := p.ownConfig()
-	if p.client != nil && device.ID > 0 && !p.exitEditor.open {
-		p.exitEditor.enter(p.client, device.ID, true)
-	}
-}
-
-func (e *kaskadExitEditor) enter(client *kaskad.Client, id int, fetch bool) {
-	e.client, e.id, e.open = client, id, true
-	e.operation, e.cancel = context.WithCancel(e.page.ctx)
-	e.loaded, e.saving = false, false
+func (e *kaskadExitList) reset(loading bool) {
+	e.cancelDrag()
 	e.draft = kaskad.ExitDraft{}
-	e.note.SetText("")
-	e.update(true)
-	e.slide(true)
-	e.back.SetFocus()
-	if !fetch {
+	e.loaded, e.saving = false, false
+	e.feedback("", kMuted)
+	text := ktext("No internet exits are granted.", "Интернет-выходы не выданы.")
+	if loading {
+		text = ktext("Loading…", "Загрузка…")
+	}
+	e.showRows(0, 0, text, e.list)
+	e.reloadList()
+	e.updateControls()
+}
+
+func (e *kaskadExitList) setRows(rows []kaskad.Exit, err error) {
+	if e.saving || e.drag >= 0 {
 		return
 	}
-	ctx := e.operation
-	go func() {
-		rows, err := client.Exits(ctx, id)
-		if ctx.Err() == nil {
-			e.page.Synchronize(func() {
-				if ctx.Err() != nil || e.operation != ctx {
-					return
-				}
-				if err != nil {
-					e.feedback(err, false)
-					e.update(false)
-					return
-				}
-				e.setRows(rows)
-			})
+	if err != nil {
+		e.clearCurrent()
+		if !e.loaded {
+			e.showRows(0, 0, ktext("Could not load exits.", "Не удалось загрузить выходы."), e.list)
 		}
-	}()
-}
-
-func (e *kaskadExitEditor) setRows(rows []kaskad.Exit) {
-	e.loaded = true
-	e.draft = kaskad.NewExitDraft(rows)
-	if own := e.page.ownConfig(); e.id == own.ID {
-		e.page.setOwnExits(rows)
-	}
-	e.hint.SetText(ktext("Drag to reorder. Click the pin to lock an exit.", "Перетащи выходы. Пин закрепляет один выход."))
-	e.note.SetText("")
-	e.update(true)
-	e.page.exitSummary = kaskadCurrentExitLabel(rows)
-	e.page.updateDashboard()
-}
-
-func (e *kaskadExitEditor) refreshLive(rows []kaskad.Exit, id int) {
-	if !e.open || !e.loaded || e.id != id || e.saving || e.drag >= 0 {
 		return
 	}
-	live := make(map[int]kaskad.Exit, len(rows))
-	for _, row := range rows {
-		live[row.ID] = row
+	selection := e.selectedID()
+	wasDirty := e.draft.Dirty()
+	e.draft.Refresh(rows)
+	e.loaded = true
+	count := len(rows)
+	e.showRows(count, min(count, maxVisibleExits)*cabinetRowHeight+4,
+		ktext("No internet exits are granted.", "Интернет-выходы не выданы."), e.list)
+	e.reloadList()
+	if selection > 0 {
+		selected := -1
+		for i, row := range e.draft.Rows {
+			if row.ID == selection {
+				selected = i
+				break
+			}
+		}
+		e.list.SetCurrentIndex(selected)
 	}
+	if wasDirty && !e.draft.Dirty() {
+		e.feedback("", kMuted)
+	}
+	e.page.exitSummary = kaskadCurrentExitLabel(rows)
+	e.updateControls()
+}
+
+func (e *kaskadExitList) selectedID() int {
+	if index := e.list.CurrentIndex(); index >= 0 && index < len(e.draft.Rows) {
+		return e.draft.Rows[index].ID
+	}
+	return 0
+}
+
+func (e *kaskadExitList) clearCurrent() {
 	for i := range e.draft.Rows {
-		d := &e.draft.Rows[i]
-		row := live[d.ID]
-		d.Current, d.Alive, d.Degraded, d.StatusFresh, d.RTTMS = row.Current, row.Alive, row.Degraded, row.StatusFresh, row.RTTMS
+		e.draft.Rows[i].Current = nil
 	}
-	if own := e.page.ownConfig(); e.id == own.ID {
-		e.page.setOwnExits(rows)
-	}
+	e.page.exitSummary = ""
 	e.reloadList()
 }
 
-func (e *kaskadExitEditor) feedback(err error, orderSaved bool) {
-	text := ktext("Cannot save. Check your connection and retry.", "Не удалось сохранить. Проверь соединение и повтори.")
-	if !e.loaded {
-		text = ktext("Cannot load exits. Go back and try again.", "Не удалось загрузить выходы. Вернись назад и попробуй снова.")
-		e.hint.SetText("")
-	} else if orderSaved {
-		text = ktext("Order saved. Pin was not saved.", "Порядок сохранён. Закрепление не сохранено.")
-	}
-	var httpErr *kaskad.HTTPError
-	if errors.As(err, &httpErr) && httpErr.Status == 401 {
-		text = ktext("Session expired. Sign in again.", "Сеанс истёк. Войди в аккаунт заново.")
-	}
-	kLabelColor(e.note, kAccent)
-	e.note.SetText(text)
-}
-
-func (e *kaskadExitEditor) saveDraft() {
-	if !e.loaded || !e.draft.Dirty() || e.saving || e.confirming {
+func (e *kaskadExitList) applyDraft() {
+	p := e.page
+	client, id := p.client, p.ownConfig().ID
+	if client == nil || id <= 0 || p.busy || !e.loaded || !e.draft.Dirty() || e.saving {
 		return
 	}
 	e.cancelDrag()
 	e.saving = true
-	e.page.requestRevision++ // drop any current-exit read started before this save
-	e.note.SetText(ktext("Saving…", "Сохраняю…"))
-	e.update(false)
-	ctx, client, id, draft := e.operation, e.client, e.id, e.draft
-	go func() {
-		orderSaved, err := draft.Save(ctx, client, id)
+	e.progress(ktext("Saving…", "Сохраняем…"))
+	draft := e.draft
+	p.run(func() (func(), error) {
+		orderSaved, err := draft.Save(p.ctx, client, id)
 		var rows []kaskad.Exit
 		var refreshErr error
 		if err == nil {
-			rows, refreshErr = client.Exits(ctx, id)
+			rows, refreshErr = client.Exits(p.ctx, id)
 		}
-		if ctx.Err() != nil {
-			return
-		}
-		e.page.Synchronize(func() {
-			if e.operation != ctx || ctx.Err() != nil {
+		return func() {
+			if p.client != client || p.ownConfig().ID != id {
 				return
 			}
 			e.saving, e.draft = false, draft
-			if err != nil {
+			switch {
+			case err != nil:
+				text := cabinetSaveError(err)
 				if orderSaved {
 					e.clearCurrent()
+					text = ktext("Order saved. Could not save the pin. Apply again to retry.",
+						"Порядок сохранён. Закрепление не сохранено. Нажмите «Применить» ещё раз.")
 				}
-				e.feedback(err, orderSaved)
-				e.update(false)
-				return
-			}
-			if refreshErr == nil {
-				e.setRows(rows)
-				e.note.SetText(ktext("Saved", "Сохранено"))
-			} else {
-				// The two writes succeeded. Don't resend them because the
-				// subsequent status read failed.
+				e.feedback(text, kAccent)
+			case refreshErr != nil:
 				e.clearCurrent()
-				e.note.SetText(ktext("Saved. Live status unavailable.", "Сохранено. Текущий статус недоступен."))
+				e.feedback(ktext("Current exit is unavailable.", "Не удалось узнать текущий выход."), kAccent)
+			default:
+				e.setRows(rows, nil)
+				e.feedback("", kMuted)
 			}
-			kLabelColor(e.note, kGreen)
-			e.update(false)
-			e.page.loadDashboardDetails()
-		})
-	}()
+		}, nil
+	})
 }
 
-func (e *kaskadExitEditor) clearCurrent() {
-	for i := range e.draft.Rows {
-		e.draft.Rows[i].Current = nil
+func cabinetSaveError(err error) string {
+	var failure *kaskad.HTTPError
+	if errors.As(err, &failure) && failure.Status == 401 {
+		return ktext("Session expired. Sign in again.", "Сеанс истёк. Войдите в аккаунт заново.")
 	}
-	e.reloadList()
-	e.page.exitSummary = ""
-	e.page.updateDashboard()
+	return ktext("Could not save. Check your connection and retry.", "Не удалось сохранить. Проверьте соединение и повторите попытку.")
 }
 
-func (e *kaskadExitEditor) requestLeave(next func()) {
-	if e.saving {
-		return
-	}
-	if e.loaded && e.draft.Dirty() {
-		e.pending, e.confirming = next, true
-		e.cancelDrag()
-		kLabelColor(e.note, kAccent)
-		e.note.SetText(ktext("Discard unsaved changes?", "Отбросить несохранённые изменения?"))
-		e.update(false)
-		e.stay.SetFocus()
-		return
-	}
-	e.leave(next)
+func (e *kaskadExitList) changed() {
+	e.feedback("", kMuted)
+	e.updateControls()
 }
 
-func (e *kaskadExitEditor) cancelLeave() {
-	e.confirming, e.pending = false, nil
-	e.changed()
-	e.back.SetFocus()
-}
-
-func (e *kaskadExitEditor) leave(next func()) {
-	if e.open {
-		e.cancel()
-		e.cancelDrag()
-		e.open, e.confirming, e.pending = false, false, nil
-		e.slide(false)
-	}
-	if next != nil {
-		next()
-	}
-}
-
-func (e *kaskadExitEditor) changed() {
-	if e.draft.Dirty() {
-		kLabelColor(e.note, kAccent)
-		e.note.SetText(ktext("Unsaved changes", "Есть несохранённые изменения"))
-	} else {
-		e.note.SetText("")
-	}
-	e.update(false)
-}
-
-func (e *kaskadExitEditor) update(replace bool) {
-	e.back.SetEnabled(!e.saving)
-	e.list.SetEnabled(e.loaded && !e.saving && !e.confirming)
-	e.save.SetVisible(!e.confirming)
-	e.save.SetEnabled(e.loaded && e.draft.Dirty() && !e.saving)
-	e.discard.SetVisible(e.confirming)
-	e.stay.SetVisible(e.confirming)
-	if replace {
-		e.reloadList()
-	}
-	if !e.loaded && e.note.Text() == "" {
-		e.hint.SetText(ktext("Loading exits…", "Загружаю выходы…"))
-	} else if e.loaded && len(e.draft.Rows) == 0 {
-		e.hint.SetText(ktext("No exits assigned to this PC.", "Для этого ПК нет доступных выходов."))
-	}
-	e.list.Invalidate()
-}
-
-func kAnimationsEnabled() bool {
-	var enabled uint32 = 1
-	const spiGetClientAreaAnimation = 0x1042
-	win.SystemParametersInfo(spiGetClientAreaAnimation, 0, unsafe.Pointer(&enabled), 0)
-	return enabled != 0 && !kHighContrast()
-}
-
-func (e *kaskadExitEditor) slide(open bool) {
-	viewport := e.page.connectionArea
-	layout := viewport.Layout().(*kaskadLayout)
-	e.animation++
-	revision := e.animation
-	start, end := layout.slide, 0
-	if open {
-		end = 1000
-	}
-	e.page.hideCabinet(open)
-	if e.page.heroCard != nil {
-		e.page.heroCard.SetVisible(!open)
-	}
-	e.frame.SetVisible(true)
-	e.page.connectionMenu.SetVisible(true)
-	finish := func() {
-		layout.slide = end
-		e.frame.SetVisible(open)
-		e.page.connectionMenu.SetVisible(!open)
-		viewport.RequestLayout()
-		if !open {
-			e.page.hideCabinet(false)
-			if e.page.heroCard != nil {
-				e.page.heroCard.SetVisible(true)
-			}
-			if e.page.cabinet != nil && e.page.cabinet.exits.changeBtn != nil {
-				e.page.cabinet.exits.changeBtn.SetFocus()
-			}
-		}
-	}
-	if start == end || !kAnimationsEnabled() {
-		finish()
-		return
-	}
-	const duration = 190 * time.Millisecond
-	epoch := time.Now()
-	viewport.RequestLayout()
-	go func() {
-		ticker := time.NewTicker(16 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-e.page.ctx.Done():
-				return
-			case tick := <-ticker.C:
-				t := min(float64(tick.Sub(epoch))/float64(duration), 1)
-				e.page.Synchronize(func() {
-					if e.animation != revision || e.page.ctx.Err() != nil {
-						return
-					}
-					if t == 1 {
-						finish()
-						return
-					}
-					s := 1 - (1-t)*(1-t)*(1-t)
-					layout.slide = start + int(s*float64(end-start))
-					viewport.RequestLayout()
-				})
-				if t == 1 {
-					return
-				}
-			}
-		}
-	}()
+func (e *kaskadExitList) updateControls() {
+	e.apply.SetEnabled(e.loaded && e.draft.Dirty() && !e.saving && !e.page.busy)
+	e.list.SetEnabled(e.loaded && !e.saving)
 }

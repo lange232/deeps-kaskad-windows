@@ -24,9 +24,11 @@ type Settings struct {
 	// Split tunneling is a local choice: the panel serves route presets but
 	// routes nothing itself. RouteConfigID guards the selection against
 	// another account or another server configuration.
-	RouteConfigID   int
-	RouteSelection  RouteSelection
-	RouteOriginalIP []string
+	RouteConfigID       int
+	RouteSelection      RouteSelection
+	RouteOriginalIP     []string
+	SubnetRouteConfigID int
+	SubnetManagedRoutes []string
 	// OwnTunnelName is the last local profile name matched to this PC's
 	// panel configuration, so a renamed tunnel is still found.
 	OwnTunnelName string

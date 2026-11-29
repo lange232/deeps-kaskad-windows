@@ -31,10 +31,22 @@ func allowedStrings(cidrs []conf.IPCidr) []string {
 	return values
 }
 
+func localAllowedRoutes(cfg conf.Config) []string {
+	if len(cfg.Peers) != 1 {
+		return nil
+	}
+	return allowedStrings(cfg.Peers[0].AllowedIPs)
+}
+
+func localRoutesAreSplit(cfg conf.Config) bool {
+	allowed := localAllowedRoutes(cfg)
+	return len(allowed) > 0 && !kaskad.RoutesAreFull(allowed)
+}
+
 func loadOwnRouteCatalog(settings kaskad.Settings) (kaskad.PresetCatalog, string) {
 	var legacySelected []string
 	if settings.RouteConfigID > 0 && settings.RouteConfigID == settings.OwnConfig.ID {
-		legacySelected = settings.RouteSelection.Presets
+		legacySelected = settings.RouteSelection.ConfiguredPresets()
 	}
 	catalog, etag, _ := kaskad.LoadCachedCatalog(settings.Server, settings.Email, legacySelected)
 	return catalog, etag
@@ -78,8 +90,8 @@ func fetchPresetIcons(ctx context.Context, client *kaskad.Client, presets []kask
 func (p *kaskadPage) refreshOwnRouteIcons(refreshCatalog bool) {
 	client := p.client
 	configID := p.ownConfig().ID
-	selection := p.settings.RouteSelection
-	if client == nil || configID <= 0 || p.settings.RouteConfigID != configID || !selection.Split || len(selection.Presets) == 0 {
+	selectedIDs := p.settings.RouteSelection.ConfiguredPresets()
+	if client == nil || configID <= 0 || p.settings.RouteConfigID != configID || len(selectedIDs) == 0 {
 		return
 	}
 	p.routeRevision++
@@ -95,7 +107,7 @@ func (p *kaskadPage) refreshOwnRouteIcons(refreshCatalog bool) {
 		} else {
 			cancel() // Read cached icons without retrying requests to the offline panel.
 		}
-		icons := fetchPresetIcons(ctx, client, catalog.Presets, selection.Presets)
+		icons := fetchPresetIcons(ctx, client, catalog.Presets, selectedIDs)
 		if p.ctx.Err() != nil {
 			return
 		}
@@ -117,7 +129,10 @@ func (p *kaskadPage) openOwnRoutes() {
 	}
 	cached, etag := p.routeCatalog, p.routeETag
 	selection, storedConfigID := p.settings.RouteSelection, p.settings.RouteConfigID
-	original := p.settings.RouteOriginalIP
+	pending := p.cabinet.routes.dirty()
+	if pending {
+		selection = p.cabinet.routes.draft
+	}
 	p.routeRevision++
 	revision := p.routeRevision
 	p.run(func() (func(), error) {
@@ -129,24 +144,16 @@ func (p *kaskadPage) openOwnRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		var currentAllowed []string
-		if len(current.Peers) == 1 {
-			currentAllowed = allowedStrings(current.Peers[0].AllowedIPs)
-		}
 		return func() {
 			if !p.acceptRouteCatalog(client, cfg.ID, revision, catalog, newTag, icons, fresh) {
 				return
 			}
 			initial := selection
-			if storedConfigID != cfg.ID {
-				initial = kaskad.RouteSelection{Split: len(currentAllowed) > 0 && !kaskad.RoutesAreFull(currentAllowed)}
-			}
-			originalRoutes := kaskad.OriginalRoutes(original, currentAllowed)
-			if storedConfigID != cfg.ID {
-				originalRoutes = kaskad.OriginalRoutes(nil, currentAllowed)
+			if !pending && storedConfigID != cfg.ID {
+				initial.Split = localRoutesAreSplit(current)
 			}
 			required := serverRoutes(current, cfg.Gateway)
-			p.showRouteEditor(client, cfg.ID, catalog, icons, fetchErr, initial, originalRoutes, required)
+			p.showRouteEditor(client, cfg.ID, catalog, icons, fetchErr, initial, required)
 		}, nil
 	})
 }
@@ -157,8 +164,8 @@ type routeEditor struct {
 	configID int
 	catalog  kaskad.PresetCatalog
 	icons    map[string]string
-	original []string
 	required []string
+	disabled []string
 
 	full    *walk.CheckBox
 	chosen  map[string]bool
@@ -182,6 +189,11 @@ func (e *routeEditor) selection() kaskad.RouteSelection {
 	for id, checked := range e.chosen {
 		if checked {
 			selection.Presets = append(selection.Presets, id)
+		}
+	}
+	for _, id := range e.disabled {
+		if !e.chosen[id] {
+			selection.DisabledPresets = append(selection.DisabledPresets, id)
 		}
 	}
 	slices.Sort(selection.Presets)
@@ -342,7 +354,7 @@ func serverRoutes(cfg conf.Config, gateway string) []string {
 	return routes
 }
 
-func (p *kaskadPage) showRouteEditor(client *kaskad.Client, configID int, catalog kaskad.PresetCatalog, icons map[string]string, fetchErr error, selection kaskad.RouteSelection, original, required []string) {
+func (p *kaskadPage) showRouteEditor(client *kaskad.Client, configID int, catalog kaskad.PresetCatalog, icons map[string]string, fetchErr error, selection kaskad.RouteSelection, required []string) {
 	dlg, err := walk.NewDialog(p.Form())
 	if err != nil {
 		p.showError(err)
@@ -355,7 +367,7 @@ func (p *kaskadPage) showRouteEditor(client *kaskad.Client, configID int, catalo
 
 	e := &routeEditor{
 		page: p, client: client, configID: configID, catalog: catalog, icons: icons,
-		original: original, required: required, chosen: make(map[string]bool),
+		required: required, disabled: selection.DisabledPresets, chosen: make(map[string]bool),
 		custom: append([]kaskad.NamedRoute(nil), selection.Custom...),
 	}
 	for _, id := range selection.Presets {
@@ -492,95 +504,138 @@ func (e *routeEditor) applySelection(dlg *walk.Dialog) {
 	if e.saving {
 		return
 	}
-	tunnel := e.page.local
-	key := e.page.settings.OwnTunnelKey
-	if tunnel == nil || key == "" || e.page.ownConfig().ID != e.configID || e.page.client != e.client {
+	if e.page.ownConfig().ID != e.configID || e.page.client != e.client {
 		e.showNote(ktext("This PC is not set up yet.", "Этот ПК ещё не настроен."))
 		return
 	}
-	selection := e.selection()
-	split := selection.Split
-	var routes []string
-	if split {
-		if missing := selection.MissingPresets(e.catalog.Presets); len(missing) > 0 {
-			e.showNote(fmt.Sprintf(ktext("Clear the unavailable presets before applying: %s", "Снимите отметки с недоступных пресетов: %s"), strings.Join(missing, ", ")))
+	started, err := e.page.applyRouteSelection(dlg, e.selection(), e.catalog.Presets, func(restarted bool, err error) {
+		e.saving = false
+		if err != nil {
+			e.apply.SetEnabled(true)
+			e.showNote(kaskadErrorText(err))
 			return
+		}
+		dlg.Accept()
+	})
+	if err != nil {
+		e.showNote(kaskadErrorText(err))
+	} else if started {
+		e.saving = true
+		e.apply.SetEnabled(false)
+		e.showNote(ktext("Applying…", "Применяем…"))
+	}
+}
+
+// The editor and dashboard both use the manager to write AllowedIPs once.
+// Read the current profile just before applying to keep its gateway and DNS.
+func (p *kaskadPage) applyRouteSelection(owner walk.Form, selection kaskad.RouteSelection, presets []kaskad.RoutePreset, complete func(bool, error)) (bool, error) {
+	tunnel, key := p.local, p.settings.OwnTunnelKey
+	client, cfg := p.client, p.ownConfig()
+	if tunnel == nil || key == "" || client == nil || cfg.ID <= 0 {
+		return false, manager.ErrProfileIdentity
+	}
+	if p.busy || p.localBusy {
+		return false, manager.ErrTunnelChanging
+	}
+	var selected []string
+	if selection.Split {
+		if missing := selection.MissingPresets(presets); len(missing) > 0 {
+			return false, fmt.Errorf(ktext("Clear the unavailable presets before applying: %s", "Отключите недоступные пресеты перед применением: %s"), strings.Join(missing, ", "))
 		}
 		var err error
-		routes, err = selection.AllowedIPsWith(e.catalog.Presets, e.required)
-		if err != nil {
-			e.showNote(err.Error())
-			return
-		}
-	} else {
-		routes = e.original
-		if len(routes) == 0 {
-			routes = []string{"0.0.0.0/0"}
+		selected, err = selection.AllowedIPs(presets)
+		if err != nil && !errors.Is(err, kaskad.ErrNoRoutes) {
+			return false, err
 		}
 	}
 	state, err := tunnel.State()
 	if err != nil {
-		e.showNote(err.Error())
-		return
+		return false, err
 	}
 	allowRestart := state == manager.TunnelStarted
-	if allowRestart && walk.MsgBox(dlg, kaskadBrand,
+	if allowRestart && walk.MsgBox(owner, kaskadBrand,
 		ktext("The VPN will reconnect and current connections will drop. Continue?", "VPN будет переподключён, текущие соединения оборвутся. Продолжить?"),
 		walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
-		return
+		return false, nil
 	}
-	original := e.original
-	if split && len(original) == 0 {
-		original = []string{"0.0.0.0/0"}
+	if p.busy || p.localBusy || p.local != tunnel || p.settings.OwnTunnelKey != key || p.client != client || p.ownConfig().ID != cfg.ID {
+		return false, manager.ErrTunnelChanging
 	}
-	e.saving = true
-	e.apply.SetEnabled(false)
-	e.showNote(ktext("Applying…", "Применяю…"))
-	go func() {
+	var storedOriginal []string
+	if p.settings.RouteConfigID == cfg.ID {
+		storedOriginal = p.settings.RouteOriginalIP
+	}
+	p.run(func() (func(), error) {
+		// Full tunnel restores the original routes and needs no panel data,
+		// so it must stay applicable while the panel is unreachable.
+		var subnetRoutes []string
+		if selection.Split {
+			subnets, err := client.Subnets(p.ctx, cfg.ID)
+			if err != nil {
+				return func() { complete(false, err) }, nil
+			}
+			subnetRoutes, err = kaskad.SubnetPrefixes(subnets)
+			if err != nil {
+				return func() { complete(false, err) }, nil
+			}
+		}
+		current, err := tunnel.StoredConfig()
+		if err != nil {
+			return func() { complete(false, err) }, nil
+		}
+		original := kaskad.OriginalRoutes(storedOriginal, localAllowedRoutes(current))
+		if len(original) == 0 {
+			original = []string{"0.0.0.0/0"}
+		}
+		routes := original
+		var subnetOwned []string
+		if selection.Split {
+			required := serverRoutes(current, cfg.Gateway)
+			if len(selected) == 0 && len(subnetRoutes) == 0 {
+				err = kaskad.ErrNoRoutes
+			} else {
+				routes, err = kaskad.NormalizeCIDRs(append(selected, required...))
+			}
+			if err != nil {
+				return func() { complete(false, err) }, nil
+			}
+			routes, subnetOwned, err = kaskad.ReconcileSubnetRoutes(routes, nil, nil, subnetRoutes)
+			if err != nil {
+				return func() { complete(false, err) }, nil
+			}
+		}
 		saved, restarted, err := tunnel.ApplyRoutes(key, routes, allowRestart)
 		if restarted {
-			err = waitForTunnelStart(e.page.ctx, tunnel)
+			err = errors.Join(err, waitForTunnelStart(p.ctx, tunnel))
 		}
 		state, stateErr := tunnel.State()
-		if e.page.ctx.Err() != nil {
-			return
-		}
-		e.page.Synchronize(func() {
-			e.saving = false
+		return func() {
+			if p.client != client || p.ownConfig().ID != cfg.ID || p.settings.OwnTunnelKey != key {
+				complete(false, manager.ErrProfileIdentity)
+				return
+			}
 			if saved {
-				settings := e.page.settings
-				settings.RouteConfigID = e.configID
+				settings := p.settings
+				settings.RouteConfigID = cfg.ID
 				settings.RouteSelection = selection
-				if split && len(original) > 0 {
+				settings.SubnetRouteConfigID, settings.SubnetManagedRoutes = cfg.ID, subnetOwned
+				if selection.Split {
 					settings.RouteOriginalIP = original
 				}
 				if saveErr := settings.Save(); saveErr != nil {
 					err = errors.Join(err, saveErr)
 				} else {
-					e.page.settings = settings
+					p.settings = settings
 				}
-				e.page.loadDashboardDetails()
+				p.loadDashboardDetails()
 			}
 			if stateErr == nil {
-				e.page.localChanged(tunnel, state)
+				p.localChanged(tunnel, state)
 			}
-			e.page.updateControls()
-			if err != nil {
-				e.apply.SetEnabled(true)
-				e.showNote(kaskadErrorText(err))
-				return
-			}
-			if restarted {
-				e.page.status.SetText(ktext("Routes saved. The VPN was reconnected to apply them.",
-					"Маршруты сохранены. VPN переподключён, чтобы их применить."))
-			} else {
-				e.page.status.SetText(ktext("Routes saved. They apply when the VPN connects.",
-					"Маршруты сохранены. Они применятся при подключении VPN."))
-			}
-			e.page.updateControls()
-			dlg.Accept()
-		})
-	}()
+			complete(restarted, err)
+		}, nil
+	})
+	return true, nil
 }
 
 func waitForTunnelStart(ctx context.Context, tunnel *manager.Tunnel) error {

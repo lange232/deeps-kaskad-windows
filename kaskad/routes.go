@@ -67,10 +67,35 @@ type NamedRoute struct {
 // the profile's default route with the selected prefixes. The panel never
 // sees this selection: it keeps routing whatever the client sends.
 type RouteSelection struct {
-	Split   bool         `json:"split"`
-	Presets []string     `json:"presets"`
-	Custom  []NamedRoute `json:"custom"`
+	Split           bool         `json:"split"`
+	Presets         []string     `json:"presets"`
+	DisabledPresets []string     `json:"disabled_presets,omitempty"`
+	Custom          []NamedRoute `json:"custom"`
 }
+
+// ConfiguredPresets includes disabled groups so they can be turned back on
+// without reopening the catalogue.
+func (s RouteSelection) ConfiguredPresets() []string {
+	ids := append(slices.Clone(s.Presets), s.DisabledPresets...)
+	slices.Sort(ids)
+	return slices.Compact(ids)
+}
+
+func (s *RouteSelection) TogglePreset(id string) {
+	if i := slices.Index(s.Presets, id); i >= 0 {
+		s.Presets = slices.Delete(s.Presets, i, i+1)
+		s.DisabledPresets = append(s.DisabledPresets, id)
+		return
+	}
+	if i := slices.Index(s.DisabledPresets, id); i >= 0 {
+		s.DisabledPresets = slices.Delete(s.DisabledPresets, i, i+1)
+		s.Presets = append(s.Presets, id)
+	}
+}
+
+// ErrNoRoutes reports an empty split selection: nothing would go through the
+// VPN. Callers may allow it when enabled subnets still supply routes.
+var ErrNoRoutes = errors.New("no routes are selected")
 
 // AllowedIPs computes the IPv4 prefixes for the profile's AllowedIPs from the
 // selected presets and custom groups. Unknown preset ids are an error: a
@@ -95,7 +120,7 @@ func (s RouteSelection) AllowedIPs(presets []RoutePreset) ([]string, error) {
 		return nil, err
 	}
 	if len(routes) == 0 {
-		return nil, errors.New("no routes are selected")
+		return nil, ErrNoRoutes
 	}
 	return routes, nil
 }

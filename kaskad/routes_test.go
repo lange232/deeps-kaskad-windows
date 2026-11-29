@@ -1,6 +1,8 @@
 package kaskad
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -168,8 +170,33 @@ func TestRouteSelectionDisabled(t *testing.T) {
 		t.Fatalf("got %v", routes)
 	}
 	allOff := RouteSelection{Custom: []NamedRoute{{Name: "off", Disabled: true, CIDRs: []string{"10.1.0.0/24"}}}}
-	if _, err := allOff.AllowedIPs(nil); err == nil || !strings.Contains(err.Error(), "no routes") {
+	if _, err := allOff.AllowedIPs(nil); !errors.Is(err, ErrNoRoutes) {
 		t.Fatalf("expected the empty selection error, got %v", err)
+	}
+}
+
+func TestRoutePresetSwitchSurvivesSaving(t *testing.T) {
+	presets := []RoutePreset{{ID: "chat", CIDRs: []string{"192.0.2.0/24"}}}
+	selection := RouteSelection{Split: true, Presets: []string{"chat"},
+		Custom: []NamedRoute{{Name: "office", CIDRs: []string{"198.51.100.0/24"}}}}
+	selection.TogglePreset("chat")
+	data, err := json.Marshal(selection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored RouteSelection
+	if err := json.Unmarshal(data, &restored); err != nil {
+		t.Fatal(err)
+	}
+	routes, err := restored.AllowedIPsWith(nil, []string{"203.0.113.1/32"})
+	if err != nil || !slices.Equal(routes, []string{"198.51.100.0/24", "203.0.113.1/32"}) ||
+		!slices.Equal(restored.ConfiguredPresets(), []string{"chat"}) {
+		t.Fatalf("a disabled preset should remain visible but should not add routes: %v, %v, %+v", routes, err, restored)
+	}
+	restored.TogglePreset("chat")
+	routes, err = restored.AllowedIPs(presets)
+	if err != nil || !slices.Equal(routes, []string{"192.0.2.0/24", "198.51.100.0/24"}) || len(restored.DisabledPresets) != 0 {
+		t.Fatalf("the restored preset should be switchable on again: %v, %v, %+v", routes, err, restored)
 	}
 }
 
@@ -195,8 +222,7 @@ func TestRouteSelectionErrors(t *testing.T) {
 		!strings.Contains(err.Error(), "no longer available") {
 		t.Fatalf("expected the unknown preset error, got %v", err)
 	}
-	if _, err := (RouteSelection{Split: true}).AllowedIPs(presets); err == nil ||
-		!strings.Contains(err.Error(), "no routes") {
+	if _, err := (RouteSelection{Split: true}).AllowedIPs(presets); !errors.Is(err, ErrNoRoutes) {
 		t.Fatalf("expected the empty selection error, got %v", err)
 	}
 	selection := RouteSelection{Custom: []NamedRoute{{Name: "bad", CIDRs: []string{"0.0.0.0/0"}}}}

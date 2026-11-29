@@ -34,7 +34,41 @@ func (d ExitDraft) IDs() []int {
 	return ids
 }
 
-func (d ExitDraft) Dirty() bool { return !slices.Equal(d.saved, d.IDs()) || d.savedPin != d.Pin }
+func (d ExitDraft) PinChanged() bool { return d.savedPin != d.Pin }
+
+func (d ExitDraft) SavedPin() int { return d.savedPin }
+
+func (d ExitDraft) Dirty() bool { return !slices.Equal(d.saved, d.IDs()) || d.PinChanged() }
+
+// Refresh adopts the latest server state while keeping edits to order and pin
+// independently. Removed exits cannot be part of a pending write.
+func (d *ExitDraft) Refresh(rows []Exit) {
+	fresh := NewExitDraft(rows)
+	byID := make(map[int]Exit, len(rows))
+	for _, row := range rows {
+		byID[row.ID] = row
+	}
+	if d.PinChanged() {
+		if _, exists := byID[d.Pin]; d.Pin == 0 || exists {
+			fresh.Pin = d.Pin
+		}
+	}
+	if !slices.Equal(d.saved, d.IDs()) {
+		fresh.Rows = fresh.Rows[:0]
+		for _, old := range d.Rows {
+			if row, exists := byID[old.ID]; exists {
+				fresh.Rows = append(fresh.Rows, row)
+				delete(byID, old.ID)
+			}
+		}
+		for _, row := range rows {
+			if _, added := byID[row.ID]; added {
+				fresh.Rows = append(fresh.Rows, row)
+			}
+		}
+	}
+	*d = fresh
+}
 
 // Move removes the source and inserts it at a gap in the original list.
 // Gap zero is before the first row; gap len(Rows) is after the last.

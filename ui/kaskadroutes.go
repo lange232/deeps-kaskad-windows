@@ -59,16 +59,22 @@ func kaskadRouteDialog(owner walk.Form, title, note string, labels func() []stri
 }
 
 func (p *kaskadPage) routeResult(id int, change func() error) {
+	client, ownID := p.client, p.ownConfig().ID
 	p.run(func() (func(), error) {
 		if err := change(); err != nil {
 			return nil, err
 		}
-		// This is a server-side change, never a request to re-download the
-		// tunnel, edit its local routes or restart the tunnel service. The
-		// dialog stays closed; the cabinet refreshes in place.
+		var exits []kaskad.Exit
+		var exitErr error
+		if id == ownID {
+			exits, exitErr = p.readOwnExits(client, ownID)
+		}
 		return func() {
 			p.status.SetText(ktext("Server settings saved. The local tunnel was not changed.", "Настройки на сервере сохранены. Локальный туннель не изменён."))
-			p.loadDashboardDetails()
+			if id == ownID && p.client == client && p.ownConfig().ID == ownID {
+				p.cabinet.exits.setRows(exits, exitErr)
+				p.loadDashboardDetails()
+			}
 		}, nil
 	})
 }

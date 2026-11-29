@@ -52,23 +52,18 @@ type kaskadPage struct {
 	editTunnelBtn                                *walk.PushButton
 	local                                        *manager.Tunnel
 	localState                                   manager.TunnelState
-	configTarget                                 int
 	exitSummary                                  string
-	renderAccount                                func(string)
+	renderAccount                                func(email, server string, expiresAt int64)
 	renderTitle                                  func(string)
 	renderTunnelState                            func(manager.TunnelState, bool)
 	titleText                                    string
 	retryPending                                 bool
-	details                                      dashboardDetails
 	detailsRevision                              uint64
 	routeCatalog                                 kaskad.PresetCatalog
 	routeETag                                    string
 	routeIcons                                   map[string]string
 	routeRevision                                uint64
-	heroCard                                     *walk.Composite
-	connectionArea, connectionMenu               *walk.Composite
 	homeView                                     *kaskadPageView
-	exitEditor                                   *kaskadExitEditor
 	cabinet                                      *kaskadCabinet
 }
 
@@ -137,16 +132,7 @@ func kaskadButton(parent walk.Container, text string, clicked func()) (*walk.Pus
 }
 
 func (p *kaskadPage) selected() kaskad.Config {
-	id := p.configTarget
-	if id == 0 {
-		id = p.selectedDeviceID
-	}
-	for _, cfg := range p.account.Configs {
-		if cfg.ID == id {
-			return cfg
-		}
-	}
-	return kaskad.Config{}
+	return configByID(p.account, p.selectedDeviceID)
 }
 
 func (p *kaskadPage) ownConfig() kaskad.Config {
@@ -173,6 +159,7 @@ func (p *kaskadPage) updateTitle() {
 	p.titleText = name
 	if p.homeTitle != nil {
 		p.homeTitle.SetText(name)
+		p.homeTitle.SetToolTipText(name)
 	}
 	if p.renderTitle != nil {
 		p.renderTitle(name)
@@ -300,6 +287,11 @@ func kaskadErrorText(err error) string {
 		return text
 	}
 	return strings.NewReplacer(
+		"no routes are selected", "Выберите хотя бы один маршрут или включите полный туннель.",
+		"invalid routes for subnet ", "Недопустимые маршруты в подсети ",
+		"invalid subnet prefix ", "Недопустимый префикс подсети ",
+		fmt.Sprintf("more than %d route prefixes", kaskad.MaxRoutePrefixes),
+		fmt.Sprintf("Слишком много маршрутов: не больше %d.", kaskad.MaxRoutePrefixes),
 		manager.ErrProfileIdentity.Error(), "Локальный профиль изменился. Сначала обновите данные аккаунта.",
 		manager.ErrPanelKeyChanged.Error(), "Нельзя заменить ключ профиля, привязанного к панели.",
 		manager.ErrRestartApproval.Error(), "VPN подключился во время редактирования. Примените изменения ещё раз и подтвердите переподключение.",
@@ -310,11 +302,10 @@ func kaskadErrorText(err error) string {
 
 func (p *kaskadPage) setAccount(account kaskad.Account, preferred int) {
 	p.account = account
-	p.configTarget = 0
 	if p.local != nil && p.ownConfig().ID != p.settings.OwnConfig.ID {
 		p.local, p.localState, p.exitSummary = nil, manager.TunnelUnknown, ""
-		p.resetOwnExits()
 	}
+	p.syncCabinetProfile()
 	if p.deviceList != nil {
 		p.updateDevices(preferred)
 	}
@@ -349,6 +340,7 @@ func (p *kaskadPage) signIn() {
 			settings.OwnConfig = kaskad.Config{}
 			settings.OwnTunnelName, settings.OwnTunnelKey = "", ""
 			settings.RouteConfigID, settings.RouteOriginalIP = 0, nil
+			settings.SubnetRouteConfigID, settings.SubnetManagedRoutes = 0, nil
 			settings.RouteSelection = kaskad.RouteSelection{}
 		}
 		settings.Server, settings.Email = client.Server(), session.Email
@@ -396,11 +388,6 @@ func (p *kaskadPage) clearSession() error {
 	p.client = nil
 	p.routeCatalog, p.routeETag, p.routeIcons = kaskad.PresetCatalog{}, "", nil
 	p.local, p.localState, p.exitSummary = nil, manager.TunnelUnknown, ""
-	p.resetOwnExits()
-	p.details = dashboardDetails{}
-	if p.exitEditor != nil {
-		p.exitEditor.leave(nil)
-	}
 	p.setAccount(kaskad.Account{}, 0)
 	p.status.SetText(ktext("Sign in with your panel account.", "Войдите с аккаунтом панели."))
 	p.updateControls()
@@ -447,6 +434,7 @@ func (p *kaskadPage) refreshAccountWith(quiet bool) {
 	p.run(func() (func(), error) {
 		account, err := client.Me(p.ctx)
 		if err != nil {
+			refreshErr := err
 			cfg := ownConfigFor(fallback, settings.DeviceID, settings.OwnConfig.ID)
 			local, _, _ := p.resolveDevice(nil, cfg, settings)
 			state := localTunnelState(local)
@@ -457,7 +445,8 @@ func (p *kaskadPage) refreshAccountWith(quiet bool) {
 			}
 			return func() {
 				p.local, p.localState, p.exitSummary = local, state, ""
-				p.failOwnExits()
+				p.cabinet.exits.setRows(nil, refreshErr)
+				p.cabinet.subnets.setRows(nil, refreshErr)
 				p.refreshOwnRouteIcons(false)
 				if retry {
 					p.status.SetText(ktext("The panel is unreachable. Retrying…", "Панель недоступна. Повторяю попытку…"))
@@ -469,7 +458,7 @@ func (p *kaskadPage) refreshAccountWith(quiet bool) {
 		local, key, lookupErr := p.resolveDevice(client, cfg, settings)
 		rememberDevice(&settings, cfg, local, key)
 		state := localTunnelState(local)
-		summary, rows := p.currentExit(client, cfg.ID)
+		rows, exitErr := p.readOwnExits(client, cfg.ID)
 		saveErr := settings.Save()
 		var httpErr *kaskad.HTTPError
 		retry := quiet && lookupErr != nil && !errors.As(lookupErr, &httpErr)
@@ -478,9 +467,9 @@ func (p *kaskadPage) refreshAccountWith(quiet bool) {
 		}
 		return func() {
 			p.settings = settings
-			p.local, p.localState, p.exitSummary = local, state, summary
-			p.setOwnExits(rows)
+			p.local, p.localState = local, state
 			p.setAccount(account, id)
+			p.cabinet.exits.setRows(rows, exitErr)
 			p.loadDashboardDetails()
 			p.refreshOwnRouteIcons(true)
 			if retry {
@@ -529,13 +518,13 @@ func (p *kaskadPage) prepareDevice(account kaskad.Account, provision bool) {
 		local, key, err := profiles.resolve(p.ctx, client, cfg, settings, profile, provision)
 		rememberDevice(&settings, cfg, local, key)
 		state := localTunnelState(local)
-		summary, rows := p.currentExit(client, cfg.ID)
+		rows, exitErr := p.readOwnExits(client, cfg.ID)
 		saveErr := settings.Save()
 		return func() {
 			p.settings = settings
-			p.local, p.localState, p.exitSummary = local, state, summary
-			p.setOwnExits(rows)
+			p.local, p.localState = local, state
 			p.setAccount(account, cfg.ID)
+			p.cabinet.exits.setRows(rows, exitErr)
 			p.loadDashboardDetails()
 			p.refreshOwnRouteIcons(true)
 		}, errors.Join(err, saveErr)
@@ -735,6 +724,9 @@ func rememberDevice(settings *kaskad.Settings, cfg kaskad.Config, tunnel *manage
 		settings.RouteConfigID, settings.RouteOriginalIP = 0, nil
 		settings.RouteSelection = kaskad.RouteSelection{}
 	}
+	if cfg.ID != settings.SubnetRouteConfigID || keyChanged {
+		settings.SubnetRouteConfigID, settings.SubnetManagedRoutes = 0, nil
+	}
 	settings.OwnConfig = cfg
 	if key != "" {
 		settings.OwnTunnelKey = key
@@ -744,18 +736,11 @@ func rememberDevice(settings *kaskad.Settings, cfg kaskad.Config, tunnel *manage
 	}
 }
 
-func (p *kaskadPage) currentExit(client *kaskad.Client, id int) (string, []kaskad.Exit) {
-	return currentKaskadExit(p.ctx, client, id)
-}
-
-func currentKaskadExit(ctx context.Context, client *kaskad.Client, id int) (string, []kaskad.Exit) {
+func (p *kaskadPage) readOwnExits(client *kaskad.Client, id int) ([]kaskad.Exit, error) {
 	if id > 0 && client != nil {
-		exits, err := client.Exits(ctx, id)
-		if err == nil {
-			return kaskadCurrentExitLabel(exits), exits
-		}
+		return client.Exits(p.ctx, id)
 	}
-	return "", nil
+	return nil, nil
 }
 
 func kaskadCurrentExitLabel(exits []kaskad.Exit) string {

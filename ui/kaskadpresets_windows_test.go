@@ -84,7 +84,7 @@ func TestRouteEditorPreview(t *testing.T) {
 	}}
 	time.AfterFunc(400*time.Millisecond, func() {
 		w.Synchronize(func() {
-			p.showRouteEditor(p.client, 1, catalog, nil, nil, selection, []string{"0.0.0.0/0"}, []string{"10.80.0.1/32"})
+			p.showRouteEditor(p.client, 1, catalog, nil, nil, selection, []string{"10.80.0.1/32"})
 		})
 	})
 	timer := time.AfterFunc(30*time.Second, func() { walk.App().Exit(0) })

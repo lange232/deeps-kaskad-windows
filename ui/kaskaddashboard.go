@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,14 +16,6 @@ import (
 )
 
 const kaskadBrand = "DEEPS KASKAD"
-
-type dashboardDetails struct {
-	exitPolicy              string
-	subnets, excludedApps   int
-	subnetsKnown, appsKnown bool
-	subnetRows              []kaskad.Subnet
-	appPaths                []string
-}
 
 func (p *kaskadPage) buildDashboard() error {
 	b := kaskadUI{}
@@ -65,25 +58,27 @@ func (p *kaskadPage) buildDashboard() error {
 		return b.err
 	}
 	p.homeBox = p.homeView.content
-	p.homeTitle = b.label(p.homeBox, ktext("This PC", "Этот ПК"), kText, 22)
+	p.homeBox.Layout().SetMargins(walk.Margins{HNear: 16, VNear: 10, HFar: 16, VFar: 10})
+	p.homeBox.Layout().SetSpacing(4)
 	heroCard := b.cardFrame(p.homeBox)
-	p.heroCard = heroCard
-	hero := b.row(heroCard)
+	hero := b.frame(heroCard, kCard)
 	if b.err == nil {
-		b.surface(hero, kCard)
-		hero.Layout().SetMargins(walk.Margins{HNear: 16, VNear: 16, HFar: 16, VFar: 16})
-		heroCard.SetMinMaxSize(walk.Size{Height: 110}, walk.Size{Height: 110})
+		hero.SetLayout(newKaskadLayout(kHomeSummary))
+		size := walk.Size{Height: 84}
+		heroCard.SetMinMaxSize(size, size)
 	}
-	info := b.column(hero, 0, kCard)
-	p.vpnStatus = b.label(info, "", kGreen, 13)
-	p.exitStatus = b.label(info, "", kText, 0)
-	p.handshakeStatus = b.label(info, "", kMuted, 0)
+	info := b.frame(hero, kCard)
 	if b.err == nil {
-		_, b.err = walk.NewHSpacer(hero)
+		info.SetLayout(newKaskadLayout(kHomeSummaryText))
 	}
+	const line = win.SS_ENDELLIPSIS | win.SS_NOPREFIX
+	p.homeTitle = b.textLabel(info, ktext("This PC", "Этот ПК"), kText, 15, line)
+	p.vpnStatus = b.textLabel(info, "", kGreen, 10, line)
+	p.exitStatus = b.textLabel(info, "", kText, 0, line)
+	p.handshakeStatus = b.textLabel(info, "", kMuted, 0, line)
 	controls := b.column(hero, 0, kCard)
 	if b.err == nil {
-		controls.SetMinMaxSize(walk.Size{Width: 151}, walk.Size{Width: 151})
+		controls.Layout().SetSpacing(3)
 	}
 	p.connect = b.button(controls, ktext("Connect", "Подключить"), true, p.toggleLocal)
 	p.provision = b.button(controls, ktext("Set up this PC", "Настроить этот ПК"), true, p.setupDevice)
@@ -91,23 +86,15 @@ func (p *kaskadPage) buildDashboard() error {
 	p.editTunnelBtn = b.button(buttonRow, ktext("Edit", "Изменить"), false, p.editLocalTunnel)
 	p.refresh = b.button(buttonRow, ktext("Refresh", "Обновить"), false, p.refreshAccount)
 	if b.err == nil {
-		styleKaskadButtonMode(controls, p.refresh, kButtonQuietCard)
-		p.editTunnelBtn.SetMinMaxSize(walk.Size{Width: 72, Height: 30}, walk.Size{Width: 72, Height: 30})
-		p.refresh.SetMinMaxSize(walk.Size{Width: 72, Height: 30}, walk.Size{Width: 72, Height: 30})
+		primary := walk.Size{Height: 28}
+		secondary := walk.Size{Width: 72, Height: 25}
+		p.connect.SetMinMaxSize(primary, primary)
+		p.provision.SetMinMaxSize(primary, primary)
+		styleKaskadButtonMode(buttonRow, p.refresh, kButtonQuietCard)
+		p.editTunnelBtn.SetMinMaxSize(secondary, secondary)
+		p.refresh.SetMinMaxSize(secondary, secondary)
 	}
 	p.cabinet = p.buildCabinet(p.homeBox, &b)
-	p.connectionArea = b.frame(p.homeBox, kSurface)
-	if b.err == nil {
-		p.connectionArea.SetLayout(newKaskadLayout(kConnectionSlide))
-	}
-	p.connectionMenu = b.frame(p.connectionArea, kSurface)
-	if b.err == nil {
-		p.connectionMenu.SetLayout(newKaskadLayout(kConnectionMenu))
-	}
-	if b.err == nil {
-		p.exitEditor, b.err = newKaskadExitEditor(p)
-	}
-
 	if p.devicesBox, b.err = p.buildDevices(p, b); b.err != nil {
 		return b.err
 	}
@@ -117,7 +104,6 @@ func (p *kaskadPage) buildDashboard() error {
 
 func (p *kaskadPage) showDashboard(devices bool) {
 	p.onDevices = devices
-	p.configTarget = 0
 	p.updateControls()
 }
 
@@ -128,14 +114,14 @@ func (p *kaskadPage) updateDashboard() {
 	p.devicesBox.SetVisible(signedIn && p.onDevices)
 	if p.renderAccount != nil {
 		if signedIn {
-			p.renderAccount(p.settings.Email)
+			p.renderAccount(p.settings.Email, p.settings.Server, p.settings.ExpiresAt)
 		} else {
-			p.renderAccount("")
+			p.renderAccount("", "", 0)
 		}
 	}
 
 	device := p.ownConfig()
-	p.updateCabinet()
+	p.renderCabinet()
 	p.provision.SetVisible(IsAdmin && p.local == nil)
 	p.connect.SetVisible(p.local != nil)
 	if p.editTunnelBtn != nil {
@@ -183,6 +169,7 @@ func (p *kaskadPage) updateDashboard() {
 	default:
 		p.exitStatus.SetText(ktext("No active exit", "Нет активного выхода"))
 	}
+	p.exitStatus.SetToolTipText(p.exitStatus.Text())
 	if elapsed := time.Since(time.Unix(device.Handshake, 0)); started && device.Handshake > 0 && elapsed >= 0 && elapsed < time.Minute {
 		p.handshakeStatus.SetText(fmt.Sprintf(ktext("Last handshake: %d s ago", "Последний обмен: %d с назад"), int(elapsed/time.Second)))
 	} else {
@@ -193,49 +180,52 @@ func (p *kaskadPage) updateDashboard() {
 
 func (p *kaskadPage) loadDashboardDetails() {
 	client, tunnel := p.client, p.local
+	key := p.settings.OwnTunnelKey
 	cfg := p.ownConfig()
 	p.detailsRevision++
 	revision := p.detailsRevision
 	if client == nil || cfg.ID <= 0 {
-		p.details = dashboardDetails{}
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(p.ctx, 7*time.Second)
 		defer cancel()
-		var d dashboardDetails
+		var apps []string
+		var appsKnown, routeModeKnown, split bool
+		var localRoutes []string
 		if tunnel != nil && IsAdmin {
 			if local, err := tunnel.StoredConfig(); err == nil {
-				d.appsKnown, d.excludedApps = true, len(local.ExcludedApps)
-				d.appPaths = local.ExcludedApps
+				apps, appsKnown = local.ExcludedApps, true
+				routeModeKnown = len(local.Peers) == 1
+				split = localRoutesAreSplit(local)
+				localRoutes = localAllowedRoutes(local)
 			}
 		}
-		if exits, err := client.Exits(ctx, cfg.ID); err == nil && len(exits) > 0 {
-			d.exitPolicy = ktext("Automatic", "Автоматически")
-			for _, exit := range exits {
-				if exit.Pinned {
-					d.exitPolicy = exit.Name
-					break
-				}
-			}
-		}
-		if subnets, err := client.Subnets(ctx, cfg.ID); err == nil {
-			d.subnetsKnown = true
-			d.subnetRows = subnets
-			for _, subnet := range subnets {
-				if subnet.Enabled {
-					d.subnets++
-				}
-			}
-		}
+		subnets, err := client.Subnets(ctx, cfg.ID)
 		if p.ctx.Err() != nil {
 			return
 		}
 		p.Synchronize(func() {
 			if p.ctx.Err() == nil && p.client == client && p.detailsRevision == revision && p.ownConfig().ID == cfg.ID {
-				p.details = d
-				p.setOwnSubnets(d.subnetRows, d.subnetsKnown)
-				p.setOwnApps(d.appPaths, d.appsKnown)
+				p.cabinet.subnets.setRows(subnets, err)
+				if err == nil && routeModeKnown && !p.cabinet.subnets.draft.Dirty() {
+					desired, parseErr := kaskad.SubnetPrefixes(subnets)
+					if parseErr == nil {
+						expected, _, routeErr := kaskad.ReconcileSubnetRoutes(localRoutes, nil, nil, desired)
+						if routeErr == nil {
+							p.cabinet.subnets.localPending = p.cabinet.subnets.localPending || !slices.Equal(localRoutes, expected)
+							p.cabinet.subnets.updateControls()
+						}
+					}
+				}
+				if p.local == tunnel && p.settings.OwnTunnelKey == key {
+					p.setOwnApps(apps, appsKnown)
+					routes := p.cabinet.routes
+					if routes.key != key {
+						routes.reset()
+					}
+					routes.profileRead, routes.profileKnown, routes.profileSplit = true, routeModeKnown, split
+				}
 				p.updateDashboard()
 			}
 		})
@@ -250,21 +240,11 @@ func handshakeText(epoch int64) string {
 	return prefix + time.Unix(epoch, 0).Local().Format("02.01.2006 15:04:05")
 }
 
-func (p *kaskadPage) openOwnSubnets() {
-	p.configTarget = p.ownConfig().ID
-	if p.configTarget == 0 {
-		return
-	}
-	p.manageSubnets()
-}
-
 func (p *kaskadPage) localChanged(tunnel *manager.Tunnel, state manager.TunnelState) {
 	if tunnel != nil && p.local != nil && strings.EqualFold(tunnel.Name, p.local.Name) {
 		p.localState = state
 		p.updateControls()
-		if p.exitEditor.open {
-			p.exitEditor.reloadList()
-		}
+		p.cabinet.exits.reloadList()
 	}
 }
 
@@ -327,8 +307,9 @@ func (p *kaskadPage) refreshDashboardStatus() {
 		account, err := client.Me(ctx)
 		own := ownConfigFor(account, deviceID, previousID)
 		var rows []kaskad.Exit
-		if own.ID > 0 {
-			rows, _ = client.Exits(ctx, own.ID)
+		exitErr := err
+		if err == nil && own.ID > 0 {
+			rows, exitErr = client.Exits(ctx, own.ID)
 		}
 		if p.ctx.Err() == nil {
 			p.Synchronize(func() {
@@ -339,16 +320,14 @@ func (p *kaskadPage) refreshDashboardStatus() {
 				if p.client != client || p.requestRevision != revision || p.localState != manager.TunnelStarted {
 					return
 				}
-				p.exitSummary = kaskadCurrentExitLabel(rows)
-				if err == nil && own.ID > 0 {
-					p.setOwnExits(rows)
-				} else if err != nil {
-					p.failOwnExits()
-				}
-				p.exitEditor.refreshLive(rows, own.ID)
+				previous := p.ownConfig().ID
 				if err == nil {
 					p.setAccount(account, p.selected().ID)
+					if previous != own.ID {
+						p.loadDashboardDetails()
+					}
 				}
+				p.cabinet.exits.setRows(rows, exitErr)
 				p.updateControls()
 			})
 		}
