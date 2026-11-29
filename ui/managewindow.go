@@ -175,6 +175,17 @@ func newKaskadShell() (*ManageTunnelsWindow, error) {
 		}
 		mtw.refreshSidebar()
 	}
+	mainTunnelButton := mtw.nav[0]
+	mainTunnelHandle := mainTunnelButton.Handle()
+	mainTunnelButton.Disposing().Attach(func() { delete(sidebarTunnelStates, mainTunnelHandle) })
+	mtw.kaskadPage.renderTunnelState = func(state manager.TunnelState, available bool) {
+		if available {
+			updateSidebarTunnelState(mainTunnelButton, state)
+		} else if _, shown := sidebarTunnelStates[mainTunnelHandle]; shown {
+			delete(sidebarTunnelStates, mainTunnelHandle)
+			mainTunnelButton.Invalidate()
+		}
+	}
 	mtw.kaskadPage.updateTitle()
 	if mtw.tabs, err = walk.NewTabWidget(mtw.content); err != nil {
 		return nil, err

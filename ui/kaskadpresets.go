@@ -31,9 +31,83 @@ func allowedStrings(cidrs []conf.IPCidr) []string {
 	return values
 }
 
+func loadOwnRouteCatalog(settings kaskad.Settings) (kaskad.PresetCatalog, string) {
+	var legacySelected []string
+	if settings.RouteConfigID > 0 && settings.RouteConfigID == settings.OwnConfig.ID {
+		legacySelected = settings.RouteSelection.Presets
+	}
+	catalog, etag, _ := kaskad.LoadCachedCatalog(settings.Server, settings.Email, legacySelected)
+	return catalog, etag
+}
+
+func fetchRouteCatalog(ctx context.Context, client *kaskad.Client, cached kaskad.PresetCatalog, etag string) (kaskad.PresetCatalog, string, bool, error) {
+	catalog, newTag, notModified, err := client.Presets(ctx, etag)
+	if err != nil || notModified {
+		return cached, etag, false, err
+	}
+	return catalog, newTag, true, nil
+}
+
+func (p *kaskadPage) acceptRouteCatalog(client *kaskad.Client, configID int, revision uint64, catalog kaskad.PresetCatalog, etag string, icons map[string]string, fresh bool) bool {
+	if p.ctx.Err() != nil || p.client != client || p.routeRevision != revision || p.ownConfig().ID != configID {
+		return false
+	}
+	p.routeCatalog, p.routeETag, p.routeIcons = catalog, etag, icons
+	if fresh {
+		// Commit the cache on the UI thread in the same order as the updates
+		// above, after rejecting superseded requests.
+		_ = kaskad.SaveCachedCatalog(client.Server(), p.settings.Email, catalog, etag)
+	}
+	p.renderOwnRoutes()
+	return true
+}
+
+func fetchPresetIcons(ctx context.Context, client *kaskad.Client, presets []kaskad.RoutePreset, selectedIDs []string) map[string]string {
+	icons := make(map[string]string, len(presets))
+	for _, preset := range presets {
+		if selectedIDs != nil && !slices.Contains(selectedIDs, preset.ID) {
+			continue
+		}
+		if path, err := client.PresetIconPath(ctx, preset); err == nil && path != "" {
+			icons[preset.ID] = path
+		}
+	}
+	return icons
+}
+
+func (p *kaskadPage) refreshOwnRouteIcons(refreshCatalog bool) {
+	client := p.client
+	configID := p.ownConfig().ID
+	selection := p.settings.RouteSelection
+	if client == nil || configID <= 0 || p.settings.RouteConfigID != configID || !selection.Split || len(selection.Presets) == 0 {
+		return
+	}
+	p.routeRevision++
+	revision := p.routeRevision
+	cached, etag := p.routeCatalog, p.routeETag
+	go func() {
+		ctx, cancel := context.WithTimeout(p.ctx, 7*time.Second)
+		defer cancel()
+		catalog, tag := cached, etag
+		var fresh bool
+		if refreshCatalog {
+			catalog, tag, fresh, _ = fetchRouteCatalog(ctx, client, cached, etag)
+		} else {
+			cancel() // Read cached icons without retrying requests to the offline panel.
+		}
+		icons := fetchPresetIcons(ctx, client, catalog.Presets, selection.Presets)
+		if p.ctx.Err() != nil {
+			return
+		}
+		p.Synchronize(func() {
+			p.acceptRouteCatalog(client, configID, revision, catalog, tag, icons, fresh)
+		})
+	}()
+}
+
 func (p *kaskadPage) openOwnRoutes() {
 	client, cfg := p.client, p.ownConfig()
-	if client == nil || cfg.ID <= 0 || !IsAdmin || p.localBusy {
+	if client == nil || cfg.ID <= 0 || !IsAdmin || p.localBusy || p.busy {
 		return
 	}
 	tunnel := p.local
@@ -44,17 +118,13 @@ func (p *kaskadPage) openOwnRoutes() {
 	cached, etag := p.routeCatalog, p.routeETag
 	selection, storedConfigID := p.settings.RouteSelection, p.settings.RouteConfigID
 	original := p.settings.RouteOriginalIP
+	p.routeRevision++
+	revision := p.routeRevision
 	p.run(func() (func(), error) {
-		catalog, newTag, notModified, fetchErr := client.Presets(p.ctx, etag)
-		if fetchErr != nil || notModified {
-			catalog, newTag = cached, etag
-		}
-		icons := make(map[string]string, len(catalog.Presets))
-		for _, preset := range catalog.Presets {
-			if path, err := client.PresetIconPath(p.ctx, preset); err == nil && path != "" {
-				icons[preset.ID] = path
-			}
-		}
+		catalog, newTag, fresh, fetchErr := fetchRouteCatalog(p.ctx, client, cached, etag)
+		iconCtx, cancel := context.WithTimeout(p.ctx, 7*time.Second)
+		defer cancel()
+		icons := fetchPresetIcons(iconCtx, client, catalog.Presets, nil)
 		current, err := tunnel.StoredConfig()
 		if err != nil {
 			return nil, err
@@ -63,12 +133,9 @@ func (p *kaskadPage) openOwnRoutes() {
 		if len(current.Peers) == 1 {
 			currentAllowed = allowedStrings(current.Peers[0].AllowedIPs)
 		}
-		if fetchErr == nil && !notModified {
-			_ = kaskad.SaveCachedCatalog(client.Server(), catalog, newTag)
-		}
 		return func() {
-			if fetchErr == nil {
-				p.routeCatalog, p.routeETag = catalog, newTag
+			if !p.acceptRouteCatalog(client, cfg.ID, revision, catalog, newTag, icons, fresh) {
+				return
 			}
 			initial := selection
 			if storedConfigID != cfg.ID {
@@ -195,11 +262,9 @@ func (e *routeEditor) addPresetRow(scroll *walk.ScrollView, preset kaskad.RouteP
 	}
 	view.SetMode(walk.ImageViewModeShrink)
 	view.SetMinMaxSize(walk.Size{Width: 22, Height: 22}, walk.Size{Width: 22, Height: 22})
-	if path := e.icons[preset.ID]; path != "" {
-		if bitmap, err := walk.NewBitmapFromFile(path); err == nil {
-			view.SetImage(bitmap)
-			view.Disposing().Attach(bitmap.Dispose)
-		}
+	if icon, ok := routeIconImage(presetRouteIcon(preset.ID, e.icons[preset.ID]), 22); ok {
+		view.SetImage(icon)
+		view.Disposing().Attach(icon.Dispose)
 	}
 	text, err := walk.NewComposite(row)
 	if err != nil {

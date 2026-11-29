@@ -443,7 +443,7 @@ func (p *kaskadPage) renderOwnRoutes() {
 			name = rowText(preset.Name)
 			meta = routePrefixCount(len(preset.CIDRs))
 		}
-		rows = append(rows, cabinetRow{name: name, meta: meta, icon: p.details.routeIcons[id]})
+		rows = append(rows, cabinetRow{name: name, meta: meta, icon: presetRouteIcon(id, p.routeIcons[id])})
 	}
 	for _, route := range selection.Custom {
 		meta := strings.Join(route.CIDRs, ", ")

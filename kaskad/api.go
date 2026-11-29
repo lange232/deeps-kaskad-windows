@@ -76,12 +76,9 @@ type RoutePreset struct {
 	CIDRs       []string `json:"cidrs"`
 	Source      string   `json:"source"`
 	Fetched     int64    `json:"fetched"`
-	// Icon is a path from the panel root, for example
-	// /static/presets/telegram-1a2b3c.svg. It is empty for admin-created
-	// presets; the client then shows a generic icon.
+	// Icon is the panel path for the original artwork (SVG or PNG).
 	Icon string `json:"icon"`
-	// IconPNG is the same icon as PNG for native clients: Windows GDI+ cannot
-	// render SVG. Empty means only the SVG variant is available.
+	// IconPNG is an optional PNG rendition of the same artwork.
 	IconPNG string `json:"icon_png"`
 }
 

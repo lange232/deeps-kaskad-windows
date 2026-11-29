@@ -21,6 +21,7 @@ import (
 	"github.com/amnezia-vpn/amneziawg-windows/v3/tunnel"
 
 	"deepskaskad/windows/elevate"
+	"deepskaskad/windows/kaskad"
 	"deepskaskad/windows/l18n"
 	"deepskaskad/windows/manager"
 	"deepskaskad/windows/ringlogger"
@@ -152,6 +153,14 @@ func pipeFromHandleArgument(handleStr string) (*os.File, error) {
 func main() {
 	if windows.SetDllDirectory("") != nil || windows.SetDefaultDllDirectories(windows.LOAD_LIBRARY_SEARCH_SYSTEM32) != nil {
 		panic("failed to restrict dll search path")
+	}
+
+	if len(os.Args) == 2 && os.Args[1] == kaskad.PresetIconRendererArg {
+		if err := kaskad.RenderPresetIcon(os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	setLogFile()

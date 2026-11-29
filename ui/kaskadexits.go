@@ -299,12 +299,6 @@ func (e *kaskadExitEditor) slide(open bool) {
 	if e.page.heroCard != nil {
 		e.page.heroCard.SetVisible(!open)
 	}
-	if open {
-		height := max(e.page.homeBox.IntFrom96DPI(340), e.page.homeBox.ClientBoundsPixels().Height-e.page.homeBox.IntFrom96DPI(64))
-		e.page.connectionArea.SetMinMaxSize(walk.Size{Height: height}, walk.Size{Height: height})
-	} else {
-		e.page.connectionArea.SetMinMaxSize(walk.Size{}, walk.Size{})
-	}
 	e.frame.SetVisible(true)
 	e.page.connectionMenu.SetVisible(true)
 	finish := func() {

@@ -25,6 +25,9 @@ const (
 	kBlue       walk.Color = 0xf7b87d // #7db8f7, active and pinned exits
 	kWarn       walk.Color = 0x78a4ff // #ffa478, degraded exit
 	kDown       walk.Color = 0x7966cf // #cf6679, unavailable exit
+
+	kSidebarConnected    walk.Color = 0x78ef48 // #48ef78
+	kSidebarDisconnected walk.Color = 0x9c9c9c
 )
 
 var (
@@ -323,7 +326,11 @@ func styleSidebarTunnel(button *walk.PushButton, state manager.TunnelState) {
 }
 
 func updateSidebarTunnelState(button *walk.PushButton, state manager.TunnelState) {
-	sidebarTunnelStates[button.Handle()] = state
+	hwnd := button.Handle()
+	if previous, shown := sidebarTunnelStates[hwnd]; shown && previous == state {
+		return
+	}
+	sidebarTunnelStates[hwnd] = state
 	button.Invalidate()
 }
 
@@ -493,23 +500,29 @@ func drawKaskadButton(hwnd, msg, wp, lp, id, primary uintptr) uintptr {
 			flags := uint32(win.DT_VCENTER | win.DT_SINGLELINE | win.DT_END_ELLIPSIS)
 			textRect := rect
 			switch primary {
-			case 2, 3:
+			case 2, 3, kButtonSidebarOff, kButtonSidebarOn:
 				textRect.Left += gap
-				win.DrawTextEx(draw.HDC, &text[0], -1, &textRect, flags|win.DT_LEFT, nil)
-			case kButtonSidebarOff, kButtonSidebarOn:
-				name := windows.UTF16ToString(text[:])
-				dot := kMuted
-				if state, ok := sidebarTunnelStates[draw.HwndItem]; ok {
+				if state, shown := sidebarTunnelStates[draw.HwndItem]; shown {
+					dot, filled := kSidebarDisconnected, false
 					switch state {
 					case manager.TunnelStarted:
-						dot = kGreen
-					case manager.TunnelStarting:
-						dot = kAccent
+						dot, filled = kSidebarConnected, true
+					case manager.TunnelStarting, manager.TunnelStopping:
+						dot, filled = kAccent, true
 					}
+					height := rect.Bottom - rect.Top
+					radius := max(int32(4), (height*4+15)/30)
+					x, y := textRect.Left+radius/2, (rect.Top+rect.Bottom)/2
+					// Keep the full fill area and let the hollow marker convey off without color.
+					oldPen := win.SelectObject(draw.HDC, win.GetStockObject(win.NULL_PEN))
+					kDot(draw.HDC, x, y, radius, dot)
+					if !filled {
+						kDot(draw.HDC, x, y, radius-max(1, radius/3), bg)
+					}
+					win.SelectObject(draw.HDC, oldPen)
+					textRect.Left = x + 2*radius + 1
 				}
-				kDot(draw.HDC, rect.Left+gap+2, (rect.Top+rect.Bottom)/2, max(int32(2), (rect.Bottom-rect.Top)/10), dot)
-				textRect.Left += gap + 2 + max(int32(2), (rect.Bottom-rect.Top)/10)*3
-				win.DrawTextEx(draw.HDC, windows.StringToUTF16Ptr(name), -1, &textRect, flags|win.DT_LEFT, nil)
+				win.DrawTextEx(draw.HDC, &text[0], -1, &textRect, flags|win.DT_LEFT, nil)
 			case kButtonExits, kButtonSubnets, kButtonApps:
 				label, detail, _ := strings.Cut(windows.UTF16ToString(text[:]), "\t")
 				radius := max(int32(7), (rect.Bottom-rect.Top)/5)

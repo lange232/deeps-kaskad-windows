@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -15,24 +16,46 @@ type cachedCatalog struct {
 	Catalog PresetCatalog `json:"catalog"`
 }
 
-func catalogCachePath(server string) (string, error) {
+func catalogCachePath(scope string) (string, error) {
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
 	}
-	origin := sha256.Sum256([]byte(strings.ToLower(server)))
+	origin := sha256.Sum256([]byte(scope))
 	return filepath.Join(dir, "DEEPS KASKAD", "presets", fmt.Sprintf("catalog-%x.json", origin[:])), nil
 }
 
-// LoadCachedCatalog returns the last fetched catalogue and its ETag. The
-// catalogue can be large, so it lives in a cache file rather than the
-// registry settings.
-func LoadCachedCatalog(server string) (PresetCatalog, string, error) {
-	path, err := catalogCachePath(server)
+// LoadCachedCatalog returns the last catalogue and ETag for a panel account.
+// Legacy caches were shared by accounts on one panel, so only the IDs from
+// the current account's saved selection may be restored from one.
+func LoadCachedCatalog(server, account string, legacySelected []string) (PresetCatalog, string, error) {
+	origin := strings.ToLower(server)
+	path, err := catalogCachePath(origin + "\x00" + account)
 	if err != nil {
 		return PresetCatalog{}, "", err
 	}
-	return loadCatalogCache(path)
+	catalog, etag, err := loadCatalogCache(path)
+	if !errors.Is(err, os.ErrNotExist) || len(legacySelected) == 0 {
+		return catalog, etag, err
+	}
+
+	path, err = catalogCachePath(origin)
+	if err != nil {
+		return PresetCatalog{}, "", err
+	}
+	legacy, _, err := loadCatalogCache(path)
+	if err != nil {
+		return PresetCatalog{}, "", err
+	}
+	catalog = PresetCatalog{Version: legacy.Version, Stale: true}
+	for _, preset := range legacy.Presets {
+		if slices.Contains(legacySelected, preset.ID) {
+			catalog.Presets = append(catalog.Presets, preset)
+		}
+	}
+	// The filtered catalogue is incomplete. An online request must get
+	// the full account-specific response instead of revalidating the old ETag.
+	return catalog, "", nil
 }
 
 func loadCatalogCache(path string) (PresetCatalog, string, error) {
@@ -44,15 +67,15 @@ func loadCatalogCache(path string) (PresetCatalog, string, error) {
 	if err := json.Unmarshal(data, &cached); err != nil {
 		return PresetCatalog{}, "", err
 	}
-	if len(cached.Catalog.Presets) == 0 && cached.Catalog.Version == "" {
+	if cached.Catalog.Presets == nil && cached.Catalog.Version == "" {
 		return PresetCatalog{}, "", errors.New("empty catalogue cache")
 	}
 	return cached.Catalog, cached.ETag, nil
 }
 
 // SaveCachedCatalog stores the catalogue and its ETag atomically.
-func SaveCachedCatalog(server string, catalog PresetCatalog, etag string) error {
-	path, err := catalogCachePath(server)
+func SaveCachedCatalog(server, account string, catalog PresetCatalog, etag string) error {
+	path, err := catalogCachePath(strings.ToLower(server) + "\x00" + account)
 	if err != nil {
 		return err
 	}

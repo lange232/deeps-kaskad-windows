@@ -48,10 +48,11 @@ writes only the selected prefixes into the profile's `AllowedIPs`: selected
 presets plus your own groups with a local name and icon, all stored in the
 client settings rather than on the panel.
 
-The catalogue and its icons are cached per panel, so the list still opens offline;
+The catalogue and its icons are cached, so the list still opens offline;
 the client revalidates it with `ETag` when the panel is reachable. A selected
-preset that is no longer available stays visible until you clear it. Presets created
-in the panel may have no icon. Applying routes rewrites the local profile, so
+preset that is no longer available stays visible until you clear it. The client
+shows PNG and SVG icons supplied by the panel, with a built-in symbol when artwork
+is unavailable. Applying routes rewrites the local profile, so
 the tunnel must be stopped: a running VPN is reconnected after a warning, and
 current connections drop. The full-tunnel mode restores the original
 `AllowedIPs`. Split mode removes `0.0.0.0/0`, which also turns off the

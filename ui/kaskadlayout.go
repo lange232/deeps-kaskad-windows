@@ -57,6 +57,7 @@ type kaskadLayoutItem struct {
 
 func (l *kaskadLayoutItem) LayoutFlags() walk.LayoutFlags {
 	if l.region == kConnectionSlide {
+		// Fill the page below its title without contributing to its scroll height.
 		return walk.GrowableHorz | walk.GrowableVert | walk.ShrinkableHorz | walk.ShrinkableVert | walk.GreedyVert
 	}
 	return walk.GrowableHorz | walk.GrowableVert | walk.ShrinkableHorz | walk.ShrinkableVert

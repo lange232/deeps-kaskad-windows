@@ -70,7 +70,7 @@ func TestKaskadCabinetPreview(t *testing.T) {
 	p.localState = manager.TunnelStarted
 	p.exitSummary = "Амстердам"
 	if path := writePreviewIcon(); path != "" {
-		p.details.routeIcons = map[string]string{"telegram": path}
+		p.routeIcons = map[string]string{"telegram": path}
 	}
 	p.setAccount(kaskad.Account{Email: p.settings.Email, Configs: []kaskad.Config{
 		{ID: 1, Name: "preview-device", DeviceID: p.settings.DeviceID, Enabled: true, Internet: true},

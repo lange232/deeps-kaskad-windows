@@ -1,25 +1,41 @@
 package kaskad
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/xml"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
+	"math"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/srwiley/oksvg"
+	"github.com/srwiley/rasterx"
 )
 
-const maxPresetIconSize = 256 << 10
+const (
+	maxPresetIconSize       = 256 << 10
+	maxPresetIconDimension  = 1024
+	presetIconRenderTimeout = 2 * time.Second
+)
 
-// PresetIconPath returns a local cached PNG icon for the preset, downloading
-// it from the panel on first use. Icons are served publicly, so the session
-// token is never sent. An empty path means the preset has no usable icon and
-// the caller shows a generic one.
+// PresetIconRendererArg is the private command used by the icon worker.
+const PresetIconRendererArg = "/renderpreseticon"
+
+// PresetIconPath returns a cached PNG, rasterizing SVG artwork when needed.
+// The panel serves icons publicly; requests do not include the session token.
 func (c *Client) PresetIconPath(ctx context.Context, preset RoutePreset) (string, error) {
 	dir, err := os.UserCacheDir()
 	if err != nil {
@@ -29,19 +45,44 @@ func (c *Client) PresetIconPath(ctx context.Context, preset RoutePreset) (string
 }
 
 func (c *Client) presetIconPath(ctx context.Context, preset RoutePreset, dir string) (string, error) {
-	icon := strings.TrimSpace(preset.IconPNG)
-	if icon == "" {
-		return "", nil
+	type source struct{ address, path string }
+	var sources []source
+	var iconErr error
+	for _, ref := range []string{strings.TrimSpace(preset.IconPNG), strings.TrimSpace(preset.Icon)} {
+		if ref == "" {
+			continue
+		}
+		address, err := c.resolveIconURL(ref)
+		if err != nil {
+			iconErr = errors.Join(iconErr, err)
+			continue
+		}
+		if len(sources) > 0 && address == sources[0].address {
+			continue
+		}
+		sum := sha256.Sum256([]byte(address))
+		path := filepath.Join(dir, hex.EncodeToString(sum[:8])+".png")
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Size() <= maxPresetIconSize {
+			if data, err := os.ReadFile(path); err == nil && validatePresetPNG(data) == nil {
+				return path, nil
+			}
+		}
+		sources = append(sources, source{address, path})
 	}
-	address, err := c.resolveIconURL(icon)
-	if err != nil {
-		return "", err
+	for _, src := range sources {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		path, err := c.downloadPresetIcon(ctx, src.address, src.path)
+		if path != "" {
+			return path, nil
+		}
+		iconErr = errors.Join(iconErr, err)
 	}
-	sum := sha256.Sum256([]byte(address))
-	path := filepath.Join(dir, hex.EncodeToString(sum[:8])+".png")
-	if _, err := os.Stat(path); err == nil {
-		return path, nil
-	}
+	return "", iconErr
+}
+
+func (c *Client) downloadPresetIcon(ctx context.Context, address, path string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", address, nil)
 	if err != nil {
 		return "", err
@@ -54,7 +95,8 @@ func (c *Client) presetIconPath(ctx context.Context, preset RoutePreset, dir str
 	if resp.StatusCode != http.StatusOK {
 		return "", nil
 	}
-	if kind := resp.Header.Get("Content-Type"); !strings.HasPrefix(kind, "image/png") {
+	kind, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if kind != "image/png" && kind != "image/svg+xml" {
 		return "", nil
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxPresetIconSize+1))
@@ -64,6 +106,15 @@ func (c *Client) presetIconPath(ctx context.Context, preset RoutePreset, dir str
 	if len(data) > maxPresetIconSize {
 		return "", errors.New("the preset icon is too large")
 	}
+	if kind == "image/svg+xml" {
+		data, err = renderPresetSVG(ctx, data)
+	} else {
+		err = validatePresetPNG(data)
+	}
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
@@ -84,6 +135,134 @@ func (c *Client) presetIconPath(ctx context.Context, preset RoutePreset, dir str
 		return "", err
 	}
 	return path, nil
+}
+
+func validatePresetPNG(data []byte) error {
+	config, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	if max(config.Width, config.Height) > maxPresetIconDimension {
+		return errors.New("the preset icon's dimensions are too large")
+	}
+	_, err = png.Decode(bytes.NewReader(data))
+	return err
+}
+
+func renderPresetSVG(ctx context.Context, data []byte) ([]byte, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	// Run the SVG renderer in a separate process so a deadline can stop the
+	// rendering itself, including pathological paths in otherwise small files.
+	ctx, cancel := context.WithTimeout(ctx, presetIconRenderTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, PresetIconRendererArg)
+	cmd.Stdin = bytes.NewReader(data)
+	cmd.WaitDelay = 250 * time.Millisecond
+	pngData, err := cmd.Output()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return pngData, err
+}
+
+// RenderPresetIcon reads a single bounded SVG and writes the PNG in the
+// dedicated renderer process. It does not access the panel or the cache.
+func RenderPresetIcon(input io.Reader, output io.Writer) error {
+	data, err := io.ReadAll(io.LimitReader(input, maxPresetIconSize+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > maxPresetIconSize {
+		return errors.New("the preset icon is too large")
+	}
+	pngData, err := rasterPresetSVG(data)
+	if err != nil {
+		return err
+	}
+	_, err = output.Write(pngData)
+	return err
+}
+
+func rasterPresetSVG(data []byte) (_ []byte, err error) {
+	if err := validatePresetSVG(data); err != nil {
+		return nil, err
+	}
+	// A malformed upload must not bring down the client if the renderer panics.
+	defer func() {
+		if recover() != nil {
+			err = errors.New("invalid SVG preset icon")
+		}
+	}()
+	icon, err := oksvg.ReadReplacingCurrentColor(bytes.NewReader(data), "#fab283")
+	if err != nil {
+		return nil, err
+	}
+	view := icon.ViewBox
+	if !(view.W > 0 && view.H > 0) || math.IsInf(view.W, 0) || math.IsInf(view.H, 0) || len(icon.SVGPaths) == 0 {
+		return nil, errors.New("the SVG preset icon has no drawable area")
+	}
+	const size = 96
+	scale := size / max(view.W, view.H)
+	if math.IsInf(scale, 0) {
+		return nil, errors.New("invalid SVG preset icon dimensions")
+	}
+	left, top := (size-view.W*scale)/2, (size-view.H*scale)/2
+	icon.Transform = rasterx.Identity.Translate(left, top).Scale(scale, scale).Translate(-view.X, -view.Y)
+	img := image.NewRGBA(image.Rect(0, 0, size, size))
+	scanner := rasterx.NewScannerGV(size, size, img, img.Bounds())
+	icon.Draw(rasterx.NewDasher(size, size, scanner), 1)
+	for offset := 3; offset < len(img.Pix); offset += 4 {
+		if img.Pix[offset] != 0 {
+			var buf bytes.Buffer
+			if err := png.Encode(&buf, img); err != nil {
+				return nil, err
+			}
+			return buf.Bytes(), nil
+		}
+	}
+	return nil, errors.New("the SVG preset icon has no visible artwork")
+}
+
+func validatePresetSVG(data []byte) error {
+	decoder := xml.NewDecoder(bytes.NewReader(data))
+	var elements, references, definitions int
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF {
+			if elements == 0 {
+				return errors.New("empty SVG preset icon")
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		switch element := token.(type) {
+		case xml.StartElement:
+			elements++
+			if (elements == 1 && element.Name.Local != "svg") || elements > 4096 {
+				return errors.New("invalid SVG preset icon")
+			}
+			switch element.Name.Local {
+			case "defs":
+				definitions++
+			case "use":
+				// Nested references inside definitions can recurse or expand
+				// without bound in the SVG renderer.
+				references++
+				if definitions > 0 || references > 16 {
+					return errors.New("the SVG preset icon has unsupported references")
+				}
+			}
+		case xml.EndElement:
+			if element.Name.Local == "defs" {
+				definitions--
+			}
+		}
+	}
 }
 
 // resolveIconURL accepts only an absolute path from the panel root or an

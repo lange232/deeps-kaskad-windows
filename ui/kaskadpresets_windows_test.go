@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"os"
 	"runtime"
 	"testing"
@@ -10,6 +11,32 @@ import (
 	"deepskaskad/windows/manager"
 	"github.com/lxn/walk"
 )
+
+func TestSupersededRouteCatalogDoesNotOverwriteCache(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	client, err := kaskad.New("https://panel.example.test", "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := kaskad.Config{ID: 42, DeviceID: "preview-device"}
+	p := kaskadPage{
+		ctx:           context.Background(),
+		client:        client,
+		account:       kaskad.Account{Configs: []kaskad.Config{cfg}},
+		settings:      kaskad.Settings{Email: "user@example.test", DeviceID: cfg.DeviceID},
+		routeRevision: 2,
+	}
+	if !p.acceptRouteCatalog(client, cfg.ID, 2, kaskad.PresetCatalog{Version: "current"}, `"new"`, nil, true) {
+		t.Fatal("the current response was not accepted")
+	}
+	if p.acceptRouteCatalog(client, cfg.ID, 1, kaskad.PresetCatalog{Version: "superseded"}, `"old"`, nil, true) {
+		t.Fatal("the superseded response was accepted")
+	}
+	catalog, etag, err := kaskad.LoadCachedCatalog(client.Server(), p.settings.Email, nil)
+	if err != nil || catalog.Version != "current" || etag != `"new"` {
+		t.Fatalf("superseded response changed the cache: %+v, %q, %v", catalog, etag, err)
+	}
+}
 
 // TestRouteEditorPreview opens the routes dialog with static data for a visual
 // check, without a panel account or a manager service. Place the app's

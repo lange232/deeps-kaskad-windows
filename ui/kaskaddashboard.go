@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -23,7 +22,6 @@ type dashboardDetails struct {
 	subnetsKnown, appsKnown bool
 	subnetRows              []kaskad.Subnet
 	appPaths                []string
-	routeIcons              map[string]string
 }
 
 func (p *kaskadPage) buildDashboard() error {
@@ -145,6 +143,9 @@ func (p *kaskadPage) updateDashboard() {
 		p.editTunnelBtn.SetEnabled(!p.busy && !p.localBusy)
 	}
 	p.updateTitle()
+	if p.renderTunnelState != nil {
+		p.renderTunnelState(p.localState, p.local != nil)
+	}
 	started := p.localState == manager.TunnelStarted
 	stopped := p.localState == manager.TunnelStopped
 	p.connect.SetEnabled(!p.busy && !p.localBusy && p.local != nil && (started || stopped && device.Enabled))
@@ -193,7 +194,6 @@ func (p *kaskadPage) updateDashboard() {
 func (p *kaskadPage) loadDashboardDetails() {
 	client, tunnel := p.client, p.local
 	cfg := p.ownConfig()
-	selection, catalog := p.settings.RouteSelection, p.routeCatalog
 	p.detailsRevision++
 	revision := p.detailsRevision
 	if client == nil || cfg.ID <= 0 {
@@ -204,16 +204,6 @@ func (p *kaskadPage) loadDashboardDetails() {
 		ctx, cancel := context.WithTimeout(p.ctx, 7*time.Second)
 		defer cancel()
 		var d dashboardDetails
-		d.routeIcons = make(map[string]string)
-		if selection.Split {
-			for _, preset := range catalog.Presets {
-				if slices.Contains(selection.Presets, preset.ID) {
-					if path, err := client.PresetIconPath(ctx, preset); err == nil && path != "" {
-						d.routeIcons[preset.ID] = path
-					}
-				}
-			}
-		}
 		if tunnel != nil && IsAdmin {
 			if local, err := tunnel.StoredConfig(); err == nil {
 				d.appsKnown, d.excludedApps = true, len(local.ExcludedApps)

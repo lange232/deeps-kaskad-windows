@@ -56,12 +56,15 @@ type kaskadPage struct {
 	exitSummary                                  string
 	renderAccount                                func(string)
 	renderTitle                                  func(string)
+	renderTunnelState                            func(manager.TunnelState, bool)
 	titleText                                    string
 	retryPending                                 bool
 	details                                      dashboardDetails
 	detailsRevision                              uint64
 	routeCatalog                                 kaskad.PresetCatalog
 	routeETag                                    string
+	routeIcons                                   map[string]string
+	routeRevision                                uint64
 	heroCard                                     *walk.Composite
 	connectionArea, connectionMenu               *walk.Composite
 	homeView                                     *kaskadPageView
@@ -104,7 +107,7 @@ func (p *kaskadPage) loadSettings() {
 		if p.client == nil {
 			p.status.SetText(ktext("Sign in with your panel account.", "Войдите с аккаунтом панели."))
 		} else {
-			p.routeCatalog, p.routeETag, _ = kaskad.LoadCachedCatalog(p.client.Server())
+			p.routeCatalog, p.routeETag = loadOwnRouteCatalog(p.settings)
 			p.status.SetText(ktext("Loading saved session…", "Загрузка сохранённого сеанса…"))
 			if cfg := p.settings.OwnConfig; cfg.ID > 0 {
 				p.setAccount(kaskad.Account{Email: p.settings.Email, Configs: []kaskad.Config{cfg}}, cfg.ID)
@@ -342,7 +345,7 @@ func (p *kaskadPage) signIn() {
 		if err != nil {
 			return nil, err
 		}
-		if !strings.EqualFold(settings.Server, client.Server()) || !strings.EqualFold(settings.Email, session.Email) {
+		if !strings.EqualFold(settings.Server, client.Server()) || settings.Email != session.Email {
 			settings.OwnConfig = kaskad.Config{}
 			settings.OwnTunnelName, settings.OwnTunnelKey = "", ""
 			settings.RouteConfigID, settings.RouteOriginalIP = 0, nil
@@ -351,7 +354,7 @@ func (p *kaskadPage) signIn() {
 		settings.Server, settings.Email = client.Server(), session.Email
 		settings.Token, settings.ExpiresAt = session.Token, session.ExpiresAt
 		saveErr := settings.Save()
-		catalog, etag, _ := kaskad.LoadCachedCatalog(authenticated.Server())
+		catalog, etag := loadOwnRouteCatalog(settings)
 		return func() {
 			p.client, p.settings = authenticated, settings
 			p.routeCatalog, p.routeETag = catalog, etag
@@ -391,6 +394,7 @@ func (p *kaskadPage) scheduleAccountRetry() {
 func (p *kaskadPage) clearSession() error {
 	p.settings.Token, p.settings.ExpiresAt = "", 0
 	p.client = nil
+	p.routeCatalog, p.routeETag, p.routeIcons = kaskad.PresetCatalog{}, "", nil
 	p.local, p.localState, p.exitSummary = nil, manager.TunnelUnknown, ""
 	p.resetOwnExits()
 	p.details = dashboardDetails{}
@@ -454,6 +458,7 @@ func (p *kaskadPage) refreshAccountWith(quiet bool) {
 			return func() {
 				p.local, p.localState, p.exitSummary = local, state, ""
 				p.failOwnExits()
+				p.refreshOwnRouteIcons(false)
 				if retry {
 					p.status.SetText(ktext("The panel is unreachable. Retrying…", "Панель недоступна. Повторяю попытку…"))
 					p.scheduleAccountRetry()
@@ -477,6 +482,7 @@ func (p *kaskadPage) refreshAccountWith(quiet bool) {
 			p.setOwnExits(rows)
 			p.setAccount(account, id)
 			p.loadDashboardDetails()
+			p.refreshOwnRouteIcons(true)
 			if retry {
 				p.status.SetText(ktext("Couldn't verify the local profile. Retrying…", "Не удалось проверить локальный профиль. Повторяю попытку…"))
 				p.scheduleAccountRetry()
@@ -531,6 +537,7 @@ func (p *kaskadPage) prepareDevice(account kaskad.Account, provision bool) {
 			p.setOwnExits(rows)
 			p.setAccount(account, cfg.ID)
 			p.loadDashboardDetails()
+			p.refreshOwnRouteIcons(true)
 		}, errors.Join(err, saveErr)
 	})
 }

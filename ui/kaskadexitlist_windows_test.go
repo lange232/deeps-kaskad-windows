@@ -41,16 +41,29 @@ func TestExitListResizePreview(t *testing.T) {
 	}
 	p.localState = manager.TunnelStarted
 	p.setAccount(kaskad.Account{Configs: []kaskad.Config{{ID: 1}}}, 1)
-	w.showKaskad(false)
-	w.Show()
-
-	p.exitEditor.enter(p.client, 1, false)
 	yes, no, rtt := true, false, 24.0
-	p.exitEditor.setRows([]kaskad.Exit{
+	rows := []kaskad.Exit{
 		{ID: 1, Name: "Amsterdam", Alive: &yes, Current: &yes, RTTMS: &rtt, StatusFresh: true},
 		{ID: 2, Name: "Helsinki", Alive: &yes, Current: &no, RTTMS: &rtt, StatusFresh: true, Pinned: true},
 		{ID: 3, Name: "Frankfurt", Alive: &yes, Current: &no, RTTMS: &rtt, StatusFresh: true},
+	}
+	for _, name := range []string{"Paris", "London", "Madrid", "Rome", "Vienna", "Oslo", "Prague", "Warsaw", "Stockholm", "Dublin"} {
+		rows = append(rows, kaskad.Exit{ID: len(rows) + 1, Name: name, Alive: &yes, StatusFresh: true})
+	}
+	// Open from a cabinet that has already laid out a scrollable exit list.
+	p.setOwnExits(rows)
+	if os.Getenv("KASKAD_EXIT_RESIZE_MANY") != "1" {
+		rows = rows[:3]
+	}
+	w.showKaskad(false)
+	w.Show()
+	openTimer := time.AfterFunc(150*time.Millisecond, func() {
+		w.Synchronize(func() {
+			p.exitEditor.enter(p.client, 1, false)
+			p.exitEditor.setRows(rows)
+		})
 	})
+	defer openTimer.Stop()
 
 	timer := time.AfterFunc(10*time.Minute, func() {
 		w.Synchronize(func() { walk.App().Exit(0) })

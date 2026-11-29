@@ -28,7 +28,6 @@ var routeIcons = []struct {
 	{"route", "Route", "Маршрут"},
 }
 
-
 var (
 	kShell32       = windows.NewLazySystemDLL("shell32.dll")
 	kExtractIconEx = kShell32.NewProc("ExtractIconExW")
@@ -39,6 +38,20 @@ var (
 // routeExeIcons caches icons extracted from executables; the number of
 // distinct paths a user picks is small.
 var routeExeIcons = make(map[string]win.HICON)
+
+func presetRouteIcon(id, path string) string {
+	if path != "" {
+		return path
+	}
+	switch id {
+	case "telegram":
+		return "chat"
+	case "cloudflare":
+		return "cloud"
+	default:
+		return "route"
+	}
+}
 
 func routeExeIcon(path string, size int) win.HICON {
 	if path == "" {
