@@ -22,6 +22,10 @@ type kaskadPageView struct {
 var kaskadPageViews = make(map[win.HWND]*kaskadPageView)
 var kaskadPageViewProc uintptr
 
+// kaskadPageRelayout is posted when the scrollbar changes the client width, so
+// the content is laid out again outside the current layout pass.
+const kaskadPageRelayout = win.WM_APP + 44
+
 func init() {
 	kaskadPageViewProc = windows.NewCallback(kaskadPageViewWndProc)
 }
@@ -114,7 +118,11 @@ func (p *kaskadPageView) updateScrollBar() {
 	info.NMax = int32(max(0, contentHeight-1))
 	info.NPage = uint32(max(1, clientHeight))
 	info.NPos = int32(p.offset)
+	before := p.ClientBoundsPixels().Width
 	win.SetScrollInfo(p.Handle(), win.SB_VERT, &info, true)
+	if p.ClientBoundsPixels().Width != before {
+		win.PostMessage(p.Handle(), kaskadPageRelayout, 0, 0)
+	}
 }
 
 func (p *kaskadPageView) onVScroll(code uintptr) {
@@ -141,6 +149,12 @@ func (p *kaskadPageView) onVScroll(code uintptr) {
 }
 
 func kaskadPageViewWndProc(hwnd, msg, wp, lp, _, _ uintptr) uintptr {
+	if msg == kaskadPageRelayout {
+		if page := kaskadPageViews[win.HWND(hwnd)]; page != nil {
+			page.RequestLayout()
+		}
+		return 0
+	}
 	if page := kaskadPageViews[win.HWND(hwnd)]; page != nil {
 		switch msg {
 		case win.WM_VSCROLL:

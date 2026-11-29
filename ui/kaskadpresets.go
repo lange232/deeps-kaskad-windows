@@ -490,6 +490,8 @@ func (p *kaskadPage) applyRoutes(tunnel *manager.Tunnel, routes []string) (saved
 		if err = tunnel.Stop(); err != nil {
 			return false, err
 		}
+		// The manager rejects route edits until the service is fully stopped.
+		tunnel.WaitForStop()
 	}
 	if err = tunnel.SetAllowedIPs(routes); err != nil {
 		if started {

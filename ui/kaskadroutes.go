@@ -58,19 +58,17 @@ func kaskadRouteDialog(owner walk.Form, title, note string, labels func() []stri
 	return nil
 }
 
-func (p *kaskadPage) routeResult(id int, change func() error, refresh func()) {
+func (p *kaskadPage) routeResult(id int, change func() error) {
 	p.run(func() (func(), error) {
 		if err := change(); err != nil {
 			return nil, err
 		}
 		// This is a server-side change, never a request to re-download the
-		// tunnel, edit its local routes or restart the tunnel service.
+		// tunnel, edit its local routes or restart the tunnel service. The
+		// dialog stays closed; the cabinet refreshes in place.
 		return func() {
 			p.status.SetText(ktext("Server settings saved. The local tunnel was not changed.", "Настройки на сервере сохранены. Локальный туннель не изменён."))
 			p.loadDashboardDetails()
-			if p.selected().ID == id {
-				refresh()
-			}
 		}, nil
 	})
 }
@@ -168,7 +166,7 @@ func (p *kaskadPage) showExits(client *kaskad.Client, id int, exits []kaskad.Exi
 				return client.Pin(p.ctx, id, *pending.pin)
 			}
 			return client.Order(p.ctx, id, pending.order)
-		}, p.manageExits)
+		})
 	}
 }
 
@@ -220,6 +218,6 @@ func (p *kaskadPage) showSubnets(client *kaskad.Client, cfg kaskad.Config, subne
 				ids = append(ids, subnet.ID)
 			}
 		}
-		p.routeResult(cfg.ID, func() error { return client.SetSubnets(p.ctx, cfg.ID, ids) }, p.manageSubnets)
+		p.routeResult(cfg.ID, func() error { return client.SetSubnets(p.ctx, cfg.ID, ids) })
 	}
 }
