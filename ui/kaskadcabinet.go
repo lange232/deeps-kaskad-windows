@@ -423,7 +423,7 @@ func (p *kaskadPage) renderOwnRoutes() {
 		return
 	}
 	selection := p.settings.RouteSelection
-	own := ownConfig(p.account, p.settings.DeviceID)
+	own := p.ownConfig()
 	if p.settings.RouteConfigID != own.ID || !selection.Split {
 		p.showRouteRows([]cabinetRow{{
 			name: ktext("Full tunnel", "Полный туннель"),

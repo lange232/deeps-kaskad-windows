@@ -58,6 +58,8 @@ const (
 	CreateWithoutOverwriteMethodType
 	SetAppExclusionsMethodType
 	SetAllowedIPsMethodType
+	ReplaceConfigMethodType
+	PublicKeyMethodType
 )
 
 var (
@@ -243,36 +245,35 @@ func (t *Tunnel) RuntimeConfig() (c conf.Config, err error) {
 	return
 }
 
-func (t *Tunnel) Start() (err error) {
-	rpcMutex.Lock()
-	defer rpcMutex.Unlock()
-
-	err = rpcEncoder.Encode(StartMethodType)
-	if err != nil {
-		return
-	}
-	err = rpcEncoder.Encode(t.Name)
-	if err != nil {
-		return
-	}
-	err = rpcDecodeError()
-	return
+func (t *Tunnel) Start() error {
+	return t.setRunning(StartMethodType, "")
 }
 
-func (t *Tunnel) Stop() (err error) {
+func (t *Tunnel) Stop() error {
+	return t.setRunning(StopMethodType, "")
+}
+
+// SetRunningForKey controls a panel profile only if its identity still matches.
+func (t *Tunnel) SetRunningForKey(key string, running bool) error {
+	if running {
+		return t.setRunning(StartMethodType, key)
+	}
+	return t.setRunning(StopMethodType, key)
+}
+
+func (t *Tunnel) setRunning(method MethodType, key string) error {
 	rpcMutex.Lock()
 	defer rpcMutex.Unlock()
-
-	err = rpcEncoder.Encode(StopMethodType)
-	if err != nil {
-		return
+	if err := rpcEncoder.Encode(method); err != nil {
+		return err
 	}
-	err = rpcEncoder.Encode(t.Name)
-	if err != nil {
-		return
+	if err := rpcEncoder.Encode(t.Name); err != nil {
+		return err
 	}
-	err = rpcDecodeError()
-	return
+	if err := rpcEncoder.Encode(key); err != nil {
+		return err
+	}
+	return rpcDecodeError()
 }
 
 func (t *Tunnel) Toggle() (oldState TunnelState, err error) {
@@ -364,7 +365,7 @@ func IPCClientImportNewTunnel(conf *conf.Config) (tunnel Tunnel, err error) {
 	return ipcClientCreateTunnel(conf, CreateWithoutOverwriteMethodType)
 }
 
-func (t *Tunnel) SetAppExclusions(apps []string) error {
+func (t *Tunnel) SetAppExclusions(key string, apps []string) error {
 	rpcMutex.Lock()
 	defer rpcMutex.Unlock()
 	if err := rpcEncoder.Encode(SetAppExclusionsMethodType); err != nil {
@@ -373,27 +374,55 @@ func (t *Tunnel) SetAppExclusions(apps []string) error {
 	if err := rpcEncoder.Encode(t.Name); err != nil {
 		return err
 	}
+	if err := rpcEncoder.Encode(key); err != nil {
+		return err
+	}
 	if err := rpcEncoder.Encode(apps); err != nil {
 		return err
 	}
 	return rpcDecodeError()
 }
 
-// SetAllowedIPs replaces the profile's route set. The tunnel must be stopped;
-// the caller restarts it to apply the routes.
-func (t *Tunnel) SetAllowedIPs(prefixes []string) error {
+func (t *Tunnel) PublicKey() (key string, err error) {
 	rpcMutex.Lock()
 	defer rpcMutex.Unlock()
-	if err := rpcEncoder.Encode(SetAllowedIPsMethodType); err != nil {
-		return err
+	if err = rpcEncoder.Encode(PublicKeyMethodType); err != nil {
+		return
 	}
-	if err := rpcEncoder.Encode(t.Name); err != nil {
-		return err
+	if err = rpcEncoder.Encode(t.Name); err != nil {
+		return
 	}
-	if err := rpcEncoder.Encode(prefixes); err != nil {
-		return err
+	if err = rpcDecoder.Decode(&key); err != nil {
+		return
 	}
-	return rpcDecodeError()
+	err = rpcDecodeError()
+	return
+}
+
+func (t *Tunnel) ApplyRoutes(key string, prefixes []string, allowRestart bool) (saved, restarted bool, err error) {
+	return t.updateConfig(SetAllowedIPsMethodType, key, prefixes, allowRestart)
+}
+
+func (t *Tunnel) ReplaceConfig(key string, config *conf.Config) (saved, restarted bool, err error) {
+	return t.updateConfig(ReplaceConfigMethodType, key, config)
+}
+
+func (t *Tunnel) updateConfig(method MethodType, key string, args ...any) (saved, restarted bool, err error) {
+	rpcMutex.Lock()
+	defer rpcMutex.Unlock()
+	for _, arg := range append([]any{method, t.Name, key}, args...) {
+		if err = rpcEncoder.Encode(arg); err != nil {
+			return
+		}
+	}
+	if err = rpcDecoder.Decode(&saved); err != nil {
+		return
+	}
+	if err = rpcDecoder.Decode(&restarted); err != nil {
+		return
+	}
+	err = rpcDecodeError()
+	return
 }
 
 func ipcClientCreateTunnel(conf *conf.Config, method MethodType) (tunnel Tunnel, err error) {

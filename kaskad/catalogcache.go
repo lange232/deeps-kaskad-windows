@@ -1,10 +1,13 @@
 package kaskad
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 type cachedCatalog struct {
@@ -12,19 +15,20 @@ type cachedCatalog struct {
 	Catalog PresetCatalog `json:"catalog"`
 }
 
-func catalogCachePath() (string, error) {
+func catalogCachePath(server string) (string, error) {
 	dir, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "DEEPS KASKAD", "presets", "catalog.json"), nil
+	origin := sha256.Sum256([]byte(strings.ToLower(server)))
+	return filepath.Join(dir, "DEEPS KASKAD", "presets", fmt.Sprintf("catalog-%x.json", origin[:])), nil
 }
 
 // LoadCachedCatalog returns the last fetched catalogue and its ETag. The
 // catalogue can be large, so it lives in a cache file rather than the
 // registry settings.
-func LoadCachedCatalog() (PresetCatalog, string, error) {
-	path, err := catalogCachePath()
+func LoadCachedCatalog(server string) (PresetCatalog, string, error) {
+	path, err := catalogCachePath(server)
 	if err != nil {
 		return PresetCatalog{}, "", err
 	}
@@ -47,8 +51,8 @@ func loadCatalogCache(path string) (PresetCatalog, string, error) {
 }
 
 // SaveCachedCatalog stores the catalogue and its ETag atomically.
-func SaveCachedCatalog(catalog PresetCatalog, etag string) error {
-	path, err := catalogCachePath()
+func SaveCachedCatalog(server string, catalog PresetCatalog, etag string) error {
+	path, err := catalogCachePath(server)
 	if err != nil {
 		return err
 	}

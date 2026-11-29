@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -32,6 +33,7 @@ var (
 	managerServicesLock sync.RWMutex
 	haveQuit            uint32
 	quitManagersChan    = make(chan struct{}, 1)
+	tunnelOperations    sync.Mutex
 )
 
 type ManagerService struct {
@@ -39,6 +41,13 @@ type ManagerService struct {
 	eventLock     sync.Mutex
 	elevatedToken windows.Token
 }
+
+var (
+	ErrProfileIdentity = errors.New("the local profile no longer matches the panel configuration")
+	ErrPanelKeyChanged = errors.New("the panel profile's key cannot be changed")
+	ErrRestartApproval = errors.New("the tunnel started while editing; retry to confirm reconnecting it")
+	ErrTunnelChanging  = errors.New("wait for the tunnel to finish connecting or disconnecting")
+)
 
 func (s *ManagerService) StoredConfig(tunnelName string) (*conf.Config, error) {
 	conf, err := conf.LoadFromName(tunnelName)
@@ -89,7 +98,7 @@ func (s *ManagerService) RuntimeConfig(tunnelName string) (*conf.Config, error) 
 	return conf, nil
 }
 
-func (s *ManagerService) Start(tunnelName string) error {
+func (s *ManagerService) start(tunnelName string) error {
 	c, err := conf.LoadFromName(tunnelName)
 	if err != nil {
 		return err
@@ -100,6 +109,9 @@ func (s *ManagerService) Start(tunnelName string) error {
 	tt := make([]string, 0, len(trackedTunnels))
 	var inTransition string
 	for t, state := range trackedTunnels {
+		if strings.EqualFold(t, tunnelName) || state == TunnelStopped {
+			continue
+		}
 		c2, err := conf.LoadFromName(t)
 		if err != nil || !c.IntersectsWith(c2) {
 			// If we can't get the config, assume it doesn't intersect.
@@ -119,13 +131,13 @@ func (s *ManagerService) Start(tunnelName string) error {
 	// Stop those intersecting tunnels asynchronously.
 	go func() {
 		for _, t := range tt {
-			s.Stop(t)
+			s.setRunning(t, "", false)
 		}
 		for _, t := range tt {
 			state, err := s.State(t)
 			if err == nil && (state == TunnelStarted || state == TunnelStarting) {
 				log.Printf("[%s] Trying again to stop zombie tunnel", t)
-				s.Stop(t)
+				s.setRunning(t, "", false)
 				time.Sleep(time.Millisecond * 100)
 			}
 		}
@@ -138,7 +150,28 @@ func (s *ManagerService) Start(tunnelName string) error {
 	return InstallTunnel(path)
 }
 
-func (s *ManagerService) Stop(tunnelName string) error {
+func (s *ManagerService) setRunning(tunnelName, expectedKey string, running bool) error {
+	if !conf.TunnelNameIsValid(tunnelName) {
+		return errors.New("invalid tunnel name")
+	}
+	tunnelOperations.Lock()
+	defer tunnelOperations.Unlock()
+	if expectedKey != "" {
+		config, err := conf.LoadFromName(tunnelName)
+		if err != nil {
+			return err
+		}
+		if config.Interface.PrivateKey.Public().String() != expectedKey {
+			return ErrProfileIdentity
+		}
+	}
+	if running {
+		return s.start(tunnelName)
+	}
+	return s.stop(tunnelName)
+}
+
+func (s *ManagerService) stop(tunnelName string) error {
 	err := UninstallTunnel(tunnelName)
 	if err == windows.ERROR_SERVICE_DOES_NOT_EXIST {
 		_, notExistsError := conf.LoadFromName(tunnelName)
@@ -158,22 +191,16 @@ func (s *ManagerService) WaitForStop(tunnelName string) error {
 	if err != nil {
 		return err
 	}
-	for {
-		service, err := m.OpenService(serviceName)
-		if err == nil || err == windows.ERROR_SERVICE_MARKED_FOR_DELETE {
-			service.Close()
-			time.Sleep(time.Second / 3)
-		} else {
-			return nil
-		}
-	}
+	return waitForServiceRemoval(m, serviceName)
 }
 
 func (s *ManagerService) Delete(tunnelName string) error {
 	if s.elevatedToken == 0 {
 		return windows.ERROR_ACCESS_DENIED
 	}
-	err := s.Stop(tunnelName)
+	tunnelOperations.Lock()
+	defer tunnelOperations.Unlock()
+	err := s.stop(tunnelName)
 	if err != nil {
 		return err
 	}
@@ -190,13 +217,19 @@ func (s *ManagerService) State(tunnelName string) (TunnelState, error) {
 		return 0, err
 	}
 	service, err := m.OpenService(serviceName)
-	if err != nil {
+	switch err {
+	case nil:
+	case windows.ERROR_SERVICE_DOES_NOT_EXIST:
 		return TunnelStopped, nil
+	case windows.ERROR_SERVICE_MARKED_FOR_DELETE:
+		return TunnelStopping, nil
+	default:
+		return TunnelUnknown, err
 	}
 	defer service.Close()
 	status, err := service.Query()
 	if err != nil {
-		return TunnelUnknown, nil
+		return TunnelUnknown, err
 	}
 	switch status.State {
 	case svc.Stopped:
@@ -220,6 +253,8 @@ func (s *ManagerService) Create(tunnelConfig *conf.Config, overwrite bool) (*Tun
 	if s.elevatedToken == 0 {
 		return nil, windows.ERROR_ACCESS_DENIED
 	}
+	tunnelOperations.Lock()
+	defer tunnelOperations.Unlock()
 	err := tunnelConfig.Save(overwrite)
 	if err != nil {
 		return nil, err
@@ -229,10 +264,12 @@ func (s *ManagerService) Create(tunnelConfig *conf.Config, overwrite bool) (*Tun
 	// TODO: handle already running and existing situation
 }
 
-func (s *ManagerService) setAppExclusions(name string, apps []string) error {
+func (s *ManagerService) setAppExclusions(name, expectedKey string, apps []string) error {
 	if s.elevatedToken == 0 {
 		return windows.ERROR_ACCESS_DENIED
 	}
+	tunnelOperations.Lock()
+	defer tunnelOperations.Unlock()
 	state, err := s.State(name)
 	if err != nil {
 		return err
@@ -244,38 +281,116 @@ func (s *ManagerService) setAppExclusions(name string, apps []string) error {
 	if err != nil {
 		return err
 	}
+	if expectedKey == "" || cfg.Interface.PrivateKey.Public().String() != expectedKey {
+		return ErrProfileIdentity
+	}
 	cfg.ExcludedApps = apps
 	return cfg.Save(true)
 }
 
-// setAllowedIPs rewrites the route set of a stored single-peer profile. The
-// tunnel must be stopped; the caller restarts it to apply the routes.
-func (s *ManagerService) setAllowedIPs(name string, prefixes []string) error {
-	if s.elevatedToken == 0 {
-		return windows.ERROR_ACCESS_DENIED
-	}
+// changeConfig stops the tunnel only after the caller has validated the change.
+// The caller holds tunnelOperations. A failed write restarts the old profile.
+func (s *ManagerService) changeConfig(name, updatedName string, allowRestart bool, save func() error) (saved, restarted bool, err error) {
 	state, err := s.State(name)
 	if err != nil {
-		return err
+		return false, false, err
 	}
-	if state != TunnelStopped {
-		return fmt.Errorf("disconnect the tunnel before editing routes")
+	switch state {
+	case TunnelStarted:
+		if !allowRestart {
+			return false, false, ErrRestartApproval
+		}
+		if err = s.stop(name); err != nil {
+			return false, false, err
+		}
+		if err = s.WaitForStop(name); err != nil {
+			return false, false, err
+		}
+	case TunnelStopped:
+	default:
+		return false, false, ErrTunnelChanging
+	}
+	if err = save(); err != nil {
+		if state == TunnelStarted {
+			err = errors.Join(err, s.start(name))
+		}
+		return false, false, err
+	}
+	if state != TunnelStarted {
+		return true, false, nil
+	}
+	err = s.start(updatedName)
+	return true, err == nil, err
+}
+
+func (s *ManagerService) replaceConfig(name, expectedKey string, updated *conf.Config) (saved, restarted bool, err error) {
+	if s.elevatedToken == 0 {
+		return false, false, windows.ERROR_ACCESS_DENIED
+	}
+	if !conf.TunnelNameIsValid(name) || !conf.TunnelNameIsValid(updated.Name) {
+		return false, false, errors.New("invalid tunnel name")
+	}
+	tunnelOperations.Lock()
+	defer tunnelOperations.Unlock()
+	current, err := conf.LoadFromName(name)
+	if err != nil {
+		return false, false, err
+	}
+	if expectedKey != "" {
+		if current.Interface.PrivateKey.Public().String() != expectedKey {
+			return false, false, ErrProfileIdentity
+		}
+		if updated.Interface.PrivateKey != current.Interface.PrivateKey {
+			return false, false, ErrPanelKeyChanged
+		}
+	}
+	if err = updated.ValidateAppExclusions(); err != nil {
+		return false, false, err
+	}
+	sameName := strings.EqualFold(name, updated.Name)
+	if sameName {
+		// Keep the canonical name and the storage encryption context.
+		updated.Name = name
+	}
+	return s.changeConfig(name, updated.Name, true, func() error {
+		if err := updated.Save(sameName); err != nil || sameName {
+			return err
+		}
+		// Rename by saving an independent copy before removing the old one.
+		if err := conf.DeleteName(name); err != nil {
+			return errors.Join(err, updated.Delete())
+		}
+		return nil
+	})
+}
+
+func (s *ManagerService) setAllowedIPs(name, expectedKey string, prefixes []string, allowRestart bool) (saved, restarted bool, err error) {
+	if s.elevatedToken == 0 {
+		return false, false, windows.ERROR_ACCESS_DENIED
 	}
 	if len(prefixes) == 0 {
-		return errors.New("no routes are selected")
+		return false, false, errors.New("no routes are selected")
 	}
+	if !conf.TunnelNameIsValid(name) {
+		return false, false, errors.New("invalid tunnel name")
+	}
+	tunnelOperations.Lock()
+	defer tunnelOperations.Unlock()
 	cfg, err := conf.LoadFromName(name)
 	if err != nil {
-		return err
+		return false, false, err
+	}
+	if expectedKey == "" || cfg.Interface.PrivateKey.Public().String() != expectedKey {
+		return false, false, ErrProfileIdentity
 	}
 	if len(cfg.Peers) != 1 {
-		return fmt.Errorf("route editing requires a profile with one peer")
+		return false, false, fmt.Errorf("route editing requires a profile with one peer")
 	}
 	allowed := make([]conf.IPCidr, 0, len(prefixes))
 	for _, text := range prefixes {
 		prefix, err := netip.ParsePrefix(text)
 		if err != nil {
-			return fmt.Errorf("invalid route %q", text)
+			return false, false, fmt.Errorf("invalid route %q", text)
 		}
 		prefix = prefix.Masked()
 		address := prefix.Addr()
@@ -290,7 +405,10 @@ func (s *ManagerService) setAllowedIPs(name string, prefixes []string) error {
 		allowed = append(allowed, conf.IPCidr{IP: ip, Cidr: uint8(prefix.Bits())})
 	}
 	cfg.Peers[0].AllowedIPs = allowed
-	return cfg.Save(true)
+	if err := cfg.ValidateAppExclusions(); err != nil {
+		return false, false, err
+	}
+	return s.changeConfig(name, name, allowRestart, func() error { return cfg.Save(true) })
 }
 
 func (s *ManagerService) Tunnels() ([]Tunnel, error) {
@@ -402,24 +520,12 @@ func (s *ManagerService) ServeConn(reader io.Reader, writer io.Writer) {
 			if err != nil {
 				return
 			}
-		case StartMethodType:
-			var tunnelName string
-			err := decoder.Decode(&tunnelName)
-			if err != nil {
+		case StartMethodType, StopMethodType:
+			var tunnelName, key string
+			if decoder.Decode(&tunnelName) != nil || decoder.Decode(&key) != nil {
 				return
 			}
-			retErr := s.Start(tunnelName)
-			err = encoder.Encode(errToString(retErr))
-			if err != nil {
-				return
-			}
-		case StopMethodType:
-			var tunnelName string
-			err := decoder.Decode(&tunnelName)
-			if err != nil {
-				return
-			}
-			retErr := s.Stop(tunnelName)
+			retErr := s.setRunning(tunnelName, key, methodType == StartMethodType)
 			err = encoder.Encode(errToString(retErr))
 			if err != nil {
 				return
@@ -486,23 +592,53 @@ func (s *ManagerService) ServeConn(reader io.Reader, writer io.Writer) {
 				return
 			}
 		case SetAppExclusionsMethodType:
-			var name string
+			var name, key string
 			var apps []string
-			if decoder.Decode(&name) != nil || decoder.Decode(&apps) != nil {
+			if decoder.Decode(&name) != nil || decoder.Decode(&key) != nil || decoder.Decode(&apps) != nil {
 				return
 			}
-			err = encoder.Encode(errToString(s.setAppExclusions(name, apps)))
+			err = encoder.Encode(errToString(s.setAppExclusions(name, key, apps)))
 			if err != nil {
 				return
 			}
 		case SetAllowedIPsMethodType:
-			var name string
+			var name, expectedKey string
 			var prefixes []string
-			if decoder.Decode(&name) != nil || decoder.Decode(&prefixes) != nil {
+			var allowRestart bool
+			if decoder.Decode(&name) != nil || decoder.Decode(&expectedKey) != nil ||
+				decoder.Decode(&prefixes) != nil || decoder.Decode(&allowRestart) != nil {
 				return
 			}
-			err = encoder.Encode(errToString(s.setAllowedIPs(name, prefixes)))
-			if err != nil {
+			saved, restarted, retErr := s.setAllowedIPs(name, expectedKey, prefixes, allowRestart)
+			if encoder.Encode(saved) != nil || encoder.Encode(restarted) != nil || encoder.Encode(errToString(retErr)) != nil {
+				return
+			}
+		case ReplaceConfigMethodType:
+			var name, expectedKey string
+			var config conf.Config
+			if decoder.Decode(&name) != nil || decoder.Decode(&expectedKey) != nil || decoder.Decode(&config) != nil {
+				return
+			}
+			saved, restarted, retErr := s.replaceConfig(name, expectedKey, &config)
+			if encoder.Encode(saved) != nil || encoder.Encode(restarted) != nil || encoder.Encode(errToString(retErr)) != nil {
+				return
+			}
+		case PublicKeyMethodType:
+			var name, key string
+			if decoder.Decode(&name) != nil {
+				return
+			}
+			var retErr error
+			if !conf.TunnelNameIsValid(name) {
+				retErr = errors.New("invalid tunnel name")
+			} else {
+				config, err := conf.LoadFromName(name)
+				retErr = err
+				if err == nil {
+					key = config.Interface.PrivateKey.Public().String()
+				}
+			}
+			if encoder.Encode(key) != nil || encoder.Encode(errToString(retErr)) != nil {
 				return
 			}
 		case TunnelsMethodType:

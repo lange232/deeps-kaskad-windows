@@ -512,12 +512,10 @@ func (tp *TunnelsPage) onEditTunnel() {
 
 	if config := runEditDialog(tp.Form(), tunnel); config != nil {
 		go func() {
-			priorState, err := tunnel.State()
-			tunnel.Delete()
-			tunnel.WaitForStop()
-			tunnel, err2 := manager.IPCClientNewTunnel(config)
-			if err == nil && err2 == nil && (priorState == manager.TunnelStarting || priorState == manager.TunnelStarted) {
-				tunnel.Start()
+			if _, _, err := tunnel.ReplaceConfig("", config); err != nil {
+				tp.Synchronize(func() {
+					showErrorCustom(tp.Form(), l18n.Sprintf("Unable to edit tunnel"), kaskadErrorText(err))
+				})
 			}
 		}()
 	}

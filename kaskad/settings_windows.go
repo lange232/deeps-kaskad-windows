@@ -30,6 +30,7 @@ type Settings struct {
 	// OwnTunnelName is the last local profile name matched to this PC's
 	// panel configuration, so a renamed tunnel is still found.
 	OwnTunnelName string
+	OwnTunnelKey  string
 }
 
 func LoadSettings() (s Settings, err error) {

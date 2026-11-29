@@ -187,7 +187,11 @@ func TestRouteSelectionRequired(t *testing.T) {
 
 func TestRouteSelectionErrors(t *testing.T) {
 	presets := []RoutePreset{{ID: "telegram", CIDRs: []string{"91.105.192.0/23"}}}
-	if _, err := (RouteSelection{Presets: []string{"gone"}}).AllowedIPs(presets); err == nil ||
+	missing := RouteSelection{Split: true, Presets: []string{"telegram", "gone"}}
+	if got := missing.MissingPresets(presets); !slices.Equal(got, []string{"gone"}) {
+		t.Fatalf("the editor should keep the unavailable preset visible, got %v", got)
+	}
+	if _, err := missing.AllowedIPs(presets); err == nil ||
 		!strings.Contains(err.Error(), "no longer available") {
 		t.Fatalf("expected the unknown preset error, got %v", err)
 	}

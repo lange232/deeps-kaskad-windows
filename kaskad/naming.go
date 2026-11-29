@@ -5,9 +5,7 @@ import (
 	"strings"
 )
 
-// PanelLabel is the short panel name used for the local tunnel: "omega" for
-// https://omega.example.org. A readable name is friendlier than a hash in the
-// tunnel list.
+// PanelLabel is the short panel name used for the local tunnel.
 func PanelLabel(server string) string {
 	parsed, err := url.Parse(server)
 	if err != nil {

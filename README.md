@@ -26,7 +26,7 @@ See [Kaskad on Windows](docs/kaskad.md) and [Windows app exclusions](docs/app-sp
 
 ## Upgrading from a preview
 
-Disconnect the VPN and exit the old client from the system tray. Install the new MSI, then open **DEEPS KASKAD** from Start. Version **0.3.0** starts the independent version series; its MSI explicitly upgrades previews **3.1.1–3.1.5**. It installs to `C:\Program Files\DEEPS KASKAD`, removes the preview's manager service and keeps the existing profile store (`C:\Program Files\AmneziaWG\Data`), account session and app-exclusion settings. Do not uninstall the vanilla AmneziaWG client for this migration. Both clients share the `AmneziaWGManager` service and the profile store, so do not run them at the same time.
+Disconnect the VPN and exit the old client from the system tray. Install the new MSI, then open **DEEPS KASKAD** from Start. The MSI upgrades previews **3.1.1–3.1.5** and preserves profiles (`C:\Program Files\AmneziaWG\Data`), the account session and app exclusions. DEEPS KASKAD has its own manager service. It still shares the profile store with AmneziaWG, so run only one client at a time.
 
 ## Upstream and licenses
 

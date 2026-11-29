@@ -13,19 +13,24 @@
       <UpgradeVersion Minimum="$(var.KASKAD_VERSION)" Maximum="3.1.1" IncludeMinimum="no" IncludeMaximum="no" OnlyDetect="yes" Property="KASKAD_NEWER"/>
       <UpgradeVersion Minimum="3.1.5" IncludeMinimum="no" OnlyDetect="yes" Property="KASKAD_NEWER_PREVIEW"/>
     </Upgrade>
+    <Property Id="LEGACY_MANAGER_IMAGE" Secure="yes">
+      <RegistrySearch Id="LegacyManagerImage" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\AmneziaWGManager" Name="ImagePath" Type="raw"/>
+    </Property>
+    <Property Id="LEGACY_DRIVER_IMAGE" Secure="yes">
+      <RegistrySearch Id="LegacyDriverImage" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\AmneziaWGAppSplit" Name="ImagePath" Type="raw"/>
+    </Property>
     <Condition Message="This version of DEEPS KASKAD is already installed. Uninstall it before repairing or reinstalling. A newer version also blocks this installer.">Installed OR (NOT KASKAD_NEWER AND NOT KASKAD_NEWER_PREVIEW AND NOT KASKAD_SAME)</Condition>
+    <!-- Older MSIs remove these shared services during their own uninstall. -->
+    <Condition Message="An older installer would remove a shared AmneziaWG service. Exit the old client from the system tray before upgrading.">Installed OR (NOT KASKAD_OLDER_OR_SAME AND NOT KASKAD_LEGACY_PREVIEW) OR (NOT LEGACY_MANAGER_IMAGE AND NOT LEGACY_DRIVER_IMAGE)</Condition>
     <InstallExecuteSequence>
-      <RemoveExistingProducts After="InstallValidate"/>
+      <RemoveExistingProducts After="InstallInitialize"/>
     </InstallExecuteSequence>
     <Icon Id="DeepsKaskad.ico" SourceFile="deeps-kaskad.ico"/>
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder"><Directory Id="APP" Name="DEEPS KASKAD">
         <Component Id="Client" Guid="*" Win64="yes">
           <File Id="ClientExe" Source="amneziawg.exe" KeyPath="yes"/>
-          <!-- The preview used the same service name from its own directory.
-               Remove it on install and uninstall so the app can recreate it
-               pointing at this executable. -->
-          <ServiceControl Id="RemoveLegacyManager" Name="AmneziaWGManager" Stop="both" Remove="both" Wait="yes"/>
+          <ServiceControl Id="RemoveKaskadManager" Name="DEEPSKASKADManager" Stop="both" Remove="both" Wait="yes"/>
           <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="DEEPS KASKAD" Description="DEEPS KASKAD VPN client" Target="[#ClientExe]" WorkingDirectory="APP" Icon="DeepsKaskad.ico" IconIndex="0" Advertise="no"/>
           <File Id="Wintun" Source="wintun.dll"/>
           <File Id="License" Source="COPYING"/>
@@ -41,7 +46,6 @@
         <Component Id="Driver" Guid="*" Win64="yes">
           <File Id="DriverSys" Name="DEEPSKASKADSplit.sys" Source="mullvad-split-tunnel.sys" KeyPath="yes"/>
           <ServiceControl Id="RemovePreviewDriver" Name="DEEPSKASKADSplit" Stop="both" Remove="both" Wait="yes"/>
-          <ServiceControl Id="RemoveLegacyDriver" Name="AmneziaWGAppSplit" Stop="both" Remove="both" Wait="yes"/>
         </Component>
       </Directory></Directory>
     </Directory>

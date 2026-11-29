@@ -117,5 +117,27 @@ with open(path, 'w', encoding='utf-8', newline='') as target:
     target.writelines(rows)
 PY
 "$msibuild" "$stage/$msi" -i "$stage/File.idt"
+# wixl writes the Upgrade properties here, but ignores Secure on properties
+# populated by RegistrySearch. Carry the legacy-service checks into the
+# elevated execute sequence even when AppSearch already ran in the UI.
+"$msiinfo" export "$stage/$msi" Property > "$stage/Property.idt"
+python3 - "$stage/Property.idt" <<'PY'
+import sys
+
+path = sys.argv[1]
+with open(path, encoding='utf-8', newline='') as source:
+    rows = source.readlines()
+for i, line in enumerate(rows):
+    key, _, value = line.rstrip('\r\n').partition('\t')
+    if key == 'SecureCustomProperties':
+        properties = list(dict.fromkeys(value.split(';') + ['LEGACY_MANAGER_IMAGE', 'LEGACY_DRIVER_IMAGE']))
+        rows[i] = key + '\t' + ';'.join(properties) + '\r\n'
+        break
+else:
+    raise SystemExit('MSI is missing SecureCustomProperties')
+with open(path, 'w', encoding='utf-8', newline='') as target:
+    target.writelines(rows)
+PY
+"$msibuild" "$stage/$msi" -i "$stage/Property.idt"
 mv -f -- "$stage/$msi" "$root/dist/$msi"
 sha256sum "$root/dist/$msi"

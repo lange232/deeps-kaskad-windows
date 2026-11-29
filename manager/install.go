@@ -36,7 +36,13 @@ func serviceManager() (*mgr.Mgr, error) {
 	return cachedServiceManager, nil
 }
 
-var ErrManagerAlreadyRunning = errors.New("Manager already installed and running")
+var (
+	ErrManagerAlreadyRunning = errors.New("Manager already installed and running")
+	ErrLegacyManagerExists   = errors.New("exit the older DEEPS KASKAD or AmneziaWG client from the system tray first")
+	ErrServiceStopTimeout    = errors.New("timed out waiting for the service to stop")
+)
+
+const managerServiceName = "DEEPSKASKADManager"
 
 func InstallManager() error {
 	m, err := serviceManager()
@@ -45,12 +51,21 @@ func InstallManager() error {
 	}
 	path, err := os.Executable()
 	if err != nil {
-		return nil
+		return err
 	}
 
-	// TODO: Do we want to bail if executable isn't being run from the right location?
+	// The older client uses the same profile store. Leave its service alone.
+	legacy, err := m.OpenService("AmneziaWGManager")
+	switch err {
+	case nil:
+		legacy.Close()
+		return ErrLegacyManagerExists
+	case windows.ERROR_SERVICE_DOES_NOT_EXIST:
+	default:
+		return err
+	}
 
-	serviceName := "AmneziaWGManager"
+	serviceName := managerServiceName
 	service, err := m.OpenService(serviceName)
 	if err == nil {
 		status, err := service.Query()
@@ -73,14 +88,13 @@ func InstallManager() error {
 		if err != nil {
 			return err
 		}
-		for {
-			service, err = m.OpenService(serviceName)
-			if err != nil {
-				break
-			}
-			service.Close()
-			time.Sleep(time.Second / 3)
+	}
+	if err == nil || err == windows.ERROR_SERVICE_MARKED_FOR_DELETE {
+		if err := waitForServiceRemoval(m, serviceName); err != nil {
+			return err
 		}
+	} else if err != windows.ERROR_SERVICE_DOES_NOT_EXIST {
+		return err
 	}
 
 	config := mgr.Config{
@@ -94,8 +108,8 @@ func InstallManager() error {
 	if err != nil {
 		return err
 	}
-	service.Start()
-	return service.Close()
+	err = service.Start()
+	return errors.Join(err, service.Close())
 }
 
 func UninstallManager() error {
@@ -103,7 +117,7 @@ func UninstallManager() error {
 	if err != nil {
 		return err
 	}
-	serviceName := "AmneziaWGManager"
+	serviceName := managerServiceName
 	service, err := m.OpenService(serviceName)
 	if err != nil {
 		return err
@@ -124,7 +138,7 @@ func InstallTunnel(configPath string) error {
 	}
 	path, err := os.Executable()
 	if err != nil {
-		return nil
+		return err
 	}
 
 	name, err := conf.NameFromPath(configPath)
@@ -152,14 +166,13 @@ func InstallTunnel(configPath string) error {
 		if err != nil && err != windows.ERROR_SERVICE_MARKED_FOR_DELETE {
 			return err
 		}
-		for {
-			service, err = m.OpenService(serviceName)
-			if err != nil && err != windows.ERROR_SERVICE_MARKED_FOR_DELETE {
-				break
-			}
-			service.Close()
-			time.Sleep(time.Second / 3)
+	}
+	if err == nil || err == windows.ERROR_SERVICE_MARKED_FOR_DELETE {
+		if err := waitForServiceRemoval(m, serviceName); err != nil {
+			return err
 		}
+	} else if err != windows.ERROR_SERVICE_DOES_NOT_EXIST {
+		return err
 	}
 
 	config := mgr.Config{
@@ -193,13 +206,37 @@ func UninstallTunnel(name string) error {
 	if err != nil {
 		return err
 	}
-	service.Control(svc.Stop)
+	if _, err = service.Control(svc.Stop); err != nil && err != windows.ERROR_SERVICE_NOT_ACTIVE {
+		service.Close()
+		return err
+	}
 	err = service.Delete()
 	err2 := service.Close()
 	if err != nil && err != windows.ERROR_SERVICE_MARKED_FOR_DELETE {
 		return err
 	}
 	return err2
+}
+
+func waitForServiceRemoval(m *mgr.Mgr, name string) error {
+	deadline := time.Now().Add(35 * time.Second)
+	for {
+		service, err := m.OpenService(name)
+		switch err {
+		case nil:
+			service.Close()
+		case windows.ERROR_SERVICE_MARKED_FOR_DELETE:
+			// There is no handle to close while SCM is deleting the service.
+		case windows.ERROR_SERVICE_DOES_NOT_EXIST:
+			return nil
+		default:
+			return err
+		}
+		if time.Now().After(deadline) {
+			return ErrServiceStopTimeout
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 func changeTunnelServiceConfigFilePath(name, oldPath, newPath string) {

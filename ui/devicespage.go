@@ -119,9 +119,9 @@ func (p *kaskadPage) updateDevices(preferred int) {
 		return
 	}
 	rows := make([]deviceRow, 0, len(p.account.Configs))
+	ownID := p.ownConfig().ID
 	for _, cfg := range p.account.Configs {
-		rows = append(rows, deviceRow{Config: cfg, ThisPC: cfg.ID == p.settings.OwnConfig.ID ||
-			(p.settings.DeviceID != "" && strings.EqualFold(cfg.DeviceID, p.settings.DeviceID))})
+		rows = append(rows, deviceRow{Config: cfg, ThisPC: cfg.ID == ownID})
 	}
 	p.deviceList.SetRows(rows)
 	p.deviceCount.SetText(fmt.Sprintf(ktext("Configurations: %d", "Конфигурации: %d"), len(rows)))
@@ -130,7 +130,7 @@ func (p *kaskadPage) updateDevices(preferred int) {
 		id = p.selectedDeviceID
 	}
 	if id == 0 {
-		id = ownConfig(p.account, p.settings.DeviceID).ID
+		id = ownID
 	}
 	if id == 0 && len(rows) > 0 {
 		id = rows[0].Config.ID
@@ -184,8 +184,7 @@ func (p *kaskadPage) updateDeviceDetails() {
 		}
 	} else {
 		p.deviceName.SetText(cfg.Name)
-		if cfg.ID == p.settings.OwnConfig.ID ||
-			(cfg.DeviceID != "" && strings.EqualFold(cfg.DeviceID, p.settings.DeviceID)) {
+		if cfg.ID == p.ownConfig().ID {
 			p.deviceThisPC.SetText(ktext("This PC", "Этот ПК"))
 		} else {
 			p.deviceThisPC.SetText("")
@@ -315,7 +314,7 @@ func (p *kaskadPage) refreshDevices() {
 	if p.busy || p.devicesBusy || p.client == nil || !p.onDevices {
 		return
 	}
-	client, id := p.client, p.selectedDeviceID
+	client, id, revision := p.client, p.selectedDeviceID, p.requestRevision
 	p.devicesBusy = true
 	go func() {
 		account, err := client.Me(p.ctx)
@@ -327,7 +326,7 @@ func (p *kaskadPage) refreshDevices() {
 				return
 			}
 			p.devicesBusy = false
-			if err == nil {
+			if err == nil && p.client == client && p.requestRevision == revision {
 				p.setAccount(account, id)
 			}
 		})

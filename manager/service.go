@@ -350,7 +350,7 @@ loop:
 }
 
 func Run() error {
-	return svc.Run("AmneziaWGManager", &managerService{})
+	return svc.Run(managerServiceName, &managerService{})
 }
 
 func LogFile(createRoot bool) (string, error) {

@@ -12,6 +12,7 @@ import (
 	"deepskaskad/windows/manager"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 	"github.com/lxn/walk"
+	"github.com/lxn/win"
 )
 
 const kaskadBrand = "DEEPS KASKAD"
@@ -135,17 +136,18 @@ func (p *kaskadPage) updateDashboard() {
 		}
 	}
 
-	device := ownConfig(p.account, p.settings.DeviceID)
+	device := p.ownConfig()
 	p.updateCabinet()
 	p.provision.SetVisible(IsAdmin && p.local == nil)
 	p.connect.SetVisible(p.local != nil)
 	if p.editTunnelBtn != nil {
 		p.editTunnelBtn.SetVisible(IsAdmin && p.local != nil)
+		p.editTunnelBtn.SetEnabled(!p.busy && !p.localBusy)
 	}
 	p.updateTitle()
 	started := p.localState == manager.TunnelStarted
 	stopped := p.localState == manager.TunnelStopped
-	p.connect.SetEnabled(!p.localBusy && p.local != nil && (started || stopped && device.Enabled))
+	p.connect.SetEnabled(!p.busy && !p.localBusy && p.local != nil && (started || stopped && device.Enabled))
 	p.connect.SetText(ktext("Connect", "Подключить"))
 	kLabelColor(p.vpnStatus, kMuted)
 	switch {
@@ -190,7 +192,8 @@ func (p *kaskadPage) updateDashboard() {
 
 func (p *kaskadPage) loadDashboardDetails() {
 	client, tunnel := p.client, p.local
-	cfg := ownConfig(p.account, p.settings.DeviceID)
+	cfg := p.ownConfig()
+	selection, catalog := p.settings.RouteSelection, p.routeCatalog
 	p.detailsRevision++
 	revision := p.detailsRevision
 	if client == nil || cfg.ID <= 0 {
@@ -201,7 +204,6 @@ func (p *kaskadPage) loadDashboardDetails() {
 		ctx, cancel := context.WithTimeout(p.ctx, 7*time.Second)
 		defer cancel()
 		var d dashboardDetails
-		selection, catalog := p.settings.RouteSelection, p.routeCatalog
 		d.routeIcons = make(map[string]string)
 		if selection.Split {
 			for _, preset := range catalog.Presets {
@@ -240,7 +242,7 @@ func (p *kaskadPage) loadDashboardDetails() {
 			return
 		}
 		p.Synchronize(func() {
-			if p.ctx.Err() == nil && p.client == client && p.detailsRevision == revision && ownConfig(p.account, p.settings.DeviceID).ID == cfg.ID {
+			if p.ctx.Err() == nil && p.client == client && p.detailsRevision == revision && p.ownConfig().ID == cfg.ID {
 				p.details = d
 				p.setOwnSubnets(d.subnetRows, d.subnetsKnown)
 				p.setOwnApps(d.appPaths, d.appsKnown)
@@ -259,7 +261,7 @@ func handshakeText(epoch int64) string {
 }
 
 func (p *kaskadPage) openOwnSubnets() {
-	p.configTarget = ownConfig(p.account, p.settings.DeviceID).ID
+	p.configTarget = p.ownConfig().ID
 	if p.configTarget == 0 {
 		return
 	}
@@ -278,19 +280,15 @@ func (p *kaskadPage) localChanged(tunnel *manager.Tunnel, state manager.TunnelSt
 
 func (p *kaskadPage) toggleLocal() {
 	tunnel := p.local
-	if tunnel == nil || p.localBusy {
+	key := p.settings.OwnTunnelKey
+	if tunnel == nil || key == "" || p.busy || p.localBusy {
 		return
 	}
 	stop := p.localState == manager.TunnelStarted
 	p.localBusy = true
 	p.updateControls()
 	go func() {
-		var err error
-		if stop {
-			err = tunnel.Stop()
-		} else {
-			err = tunnel.Start()
-		}
+		err := tunnel.SetRunningForKey(key, !stop)
 		state, stateErr := tunnel.State()
 		if p.ctx.Err() == nil {
 			p.Synchronize(func() {
@@ -327,17 +325,17 @@ func (p *kaskadPage) watchDashboard() {
 
 func (p *kaskadPage) refreshDashboardStatus() {
 	if p.ctx.Err() != nil || p.busy || p.statusBusy || p.client == nil || p.localState != manager.TunnelStarted ||
-		p.Form() == nil || !p.Form().Visible() || p.homeView == nil || !p.homeView.Visible() {
+		p.Form() == nil || !p.Form().Visible() || !win.IsWindowEnabled(p.Form().Handle()) || p.homeView == nil || !p.homeView.Visible() {
 		return
 	}
 	client, revision := p.client, p.requestRevision
-	deviceID := p.settings.DeviceID
+	deviceID, previousID := p.settings.DeviceID, p.settings.OwnConfig.ID
 	p.statusBusy = true
 	go func() {
 		ctx, cancel := context.WithTimeout(p.ctx, 7*time.Second)
 		defer cancel()
 		account, err := client.Me(ctx)
-		own := ownConfig(account, deviceID)
+		own := ownConfigFor(account, deviceID, previousID)
 		var rows []kaskad.Exit
 		if own.ID > 0 {
 			rows, _ = client.Exits(ctx, own.ID)
@@ -369,7 +367,8 @@ func (p *kaskadPage) refreshDashboardStatus() {
 
 func (p *kaskadPage) pickLocalApps() {
 	tunnel := p.local
-	if tunnel == nil || !IsAdmin {
+	key := p.settings.OwnTunnelKey
+	if tunnel == nil || key == "" || !IsAdmin {
 		return
 	}
 	if p.localState != manager.TunnelStopped {
@@ -381,11 +380,14 @@ func (p *kaskadPage) pickLocalApps() {
 		if err != nil {
 			return nil, err
 		}
-		return func() { p.saveLocalApps(tunnel, cfg) }, nil
+		if cfg.Interface.PrivateKey.Public().String() != key {
+			return nil, errors.New(ktext("The local profile changed. Refresh the account first.", "Локальный профиль изменился. Сначала обновите данные аккаунта."))
+		}
+		return func() { p.saveLocalApps(tunnel, key, cfg) }, nil
 	})
 }
 
-func (p *kaskadPage) saveLocalApps(tunnel *manager.Tunnel, cfg conf.Config) {
+func (p *kaskadPage) saveLocalApps(tunnel *manager.Tunnel, key string, cfg conf.Config) {
 	apps, err := pickExcludedApps(p.Form(), cfg.ExcludedApps)
 	if err != nil {
 		p.showError(err)
@@ -400,7 +402,7 @@ func (p *kaskadPage) saveLocalApps(tunnel *manager.Tunnel, cfg conf.Config) {
 		return
 	}
 	p.run(func() (func(), error) {
-		err := tunnel.SetAppExclusions(apps)
+		err := tunnel.SetAppExclusions(key, apps)
 		if err != nil {
 			return nil, err
 		}

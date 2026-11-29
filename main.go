@@ -176,6 +176,9 @@ func main() {
 		go ui.WaitForRaiseUIThenQuit()
 		err := manager.InstallManager()
 		if err != nil {
+			if errors.Is(err, manager.ErrLegacyManagerExists) && l18n.IsRussian() {
+				fatalf("Сначала завершите старый клиент DEEPS KASKAD или AmneziaWG через значок в области уведомлений.")
+			}
 			if err == manager.ErrManagerAlreadyRunning {
 				checkForAdminDesktop()
 			}

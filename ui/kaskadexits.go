@@ -74,7 +74,7 @@ func newKaskadExitEditor(page *kaskadPage) (*kaskadExitEditor, error) {
 }
 
 func (p *kaskadPage) openOwnExits() {
-	device := ownConfig(p.account, p.settings.DeviceID)
+	device := p.ownConfig()
 	if p.client != nil && device.ID > 0 && !p.exitEditor.open {
 		p.exitEditor.enter(p.client, device.ID, true)
 	}
@@ -114,7 +114,7 @@ func (e *kaskadExitEditor) enter(client *kaskad.Client, id int, fetch bool) {
 func (e *kaskadExitEditor) setRows(rows []kaskad.Exit) {
 	e.loaded = true
 	e.draft = kaskad.NewExitDraft(rows)
-	if own := ownConfig(e.page.account, e.page.settings.DeviceID); e.id == own.ID {
+	if own := e.page.ownConfig(); e.id == own.ID {
 		e.page.setOwnExits(rows)
 	}
 	e.hint.SetText(ktext("Drag to reorder. Click the pin to lock an exit.", "Перетащи выходы. Пин закрепляет один выход."))
@@ -137,7 +137,7 @@ func (e *kaskadExitEditor) refreshLive(rows []kaskad.Exit, id int) {
 		row := live[d.ID]
 		d.Current, d.Alive, d.Degraded, d.StatusFresh, d.RTTMS = row.Current, row.Alive, row.Degraded, row.StatusFresh, row.RTTMS
 	}
-	if own := ownConfig(e.page.account, e.page.settings.DeviceID); e.id == own.ID {
+	if own := e.page.ownConfig(); e.id == own.ID {
 		e.page.setOwnExits(rows)
 	}
 	e.reloadList()

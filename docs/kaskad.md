@@ -6,8 +6,8 @@ administrator privileges creates or reuses this PC's server configuration.
 If its local tunnel is missing, the client imports it without overwriting
 existing tunnels. If initial setup could not complete, use **Set up this PC**
 to retry. The local configuration page is titled after its tunnel, named after
-the panel's short name (`omega` for `omega.example.org`) and still found after
-a rename. **Connect / Disconnect** on that page controls the local VPN;
+the panel's short name (`panel` for `panel.example.org`). Its public key
+identifies it even after a rename. **Connect / Disconnect** on that page controls the local VPN;
 signing in does not connect automatically, and **Edit** opens the profile
 editor.
 
@@ -48,8 +48,9 @@ writes only the selected prefixes into the profile's `AllowedIPs`: selected
 presets plus your own groups with a local name and icon, all stored in the
 client settings rather than on the panel.
 
-The catalogue and its icons are cached, so the list still opens offline; the
-client revalidates it with `ETag` when the panel is reachable. Presets created
+The catalogue and its icons are cached per panel, so the list still opens offline;
+the client revalidates it with `ETag` when the panel is reachable. A selected
+preset that is no longer available stays visible until you clear it. Presets created
 in the panel may have no icon. Applying routes rewrites the local profile, so
 the tunnel must be stopped: a running VPN is reconnected after a warning, and
 current connections drop. The full-tunnel mode restores the original

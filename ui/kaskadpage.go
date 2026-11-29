@@ -14,6 +14,7 @@ import (
 	"deepskaskad/windows/manager"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 	"github.com/lxn/walk"
+	"github.com/lxn/win"
 )
 
 type kaskadPage struct {
@@ -37,7 +38,7 @@ type kaskadPage struct {
 	homeBox                                      *walk.Composite
 	onDevices                                    bool
 	vpnStatus, exitStatus, handshakeStatus       *walk.TextLabel
-	homeTitle                                   *walk.TextLabel
+	homeTitle                                    *walk.TextLabel
 	deviceList                                   *deviceList
 	deviceCount, deviceName, deviceThisPC        *walk.TextLabel
 	deviceState, deviceRemote                    *walk.TextLabel
@@ -89,9 +90,6 @@ func newKaskadPage(parent walk.Container) (*kaskadPage, error) {
 }
 
 func (p *kaskadPage) loadSettings() {
-	if catalog, etag, err := kaskad.LoadCachedCatalog(); err == nil {
-		p.routeCatalog, p.routeETag = catalog, etag
-	}
 	settings, err := kaskad.LoadSettings()
 	p.settings = settings
 	p.storageOK = err == nil
@@ -106,6 +104,7 @@ func (p *kaskadPage) loadSettings() {
 		if p.client == nil {
 			p.status.SetText(ktext("Sign in with your panel account.", "Войдите с аккаунтом панели."))
 		} else {
+			p.routeCatalog, p.routeETag, _ = kaskad.LoadCachedCatalog(p.client.Server())
 			p.status.SetText(ktext("Loading saved session…", "Загрузка сохранённого сеанса…"))
 			if cfg := p.settings.OwnConfig; cfg.ID > 0 {
 				p.setAccount(kaskad.Account{Email: p.settings.Email, Configs: []kaskad.Config{cfg}}, cfg.ID)
@@ -147,13 +146,17 @@ func (p *kaskadPage) selected() kaskad.Config {
 	return kaskad.Config{}
 }
 
+func (p *kaskadPage) ownConfig() kaskad.Config {
+	return ownConfigFor(p.account, p.settings.DeviceID, p.settings.OwnConfig.ID)
+}
+
 // localName is the local configuration's tunnel name, shown as the page and
 // navigation title.
 func (p *kaskadPage) localName() string {
 	if p.local != nil {
 		return p.local.Name
 	}
-	return p.settings.OwnTunnelName
+	return ""
 }
 
 func (p *kaskadPage) updateTitle() {
@@ -176,34 +179,35 @@ func (p *kaskadPage) updateTitle() {
 // editLocalTunnel opens the profile editor for this PC's tunnel.
 func (p *kaskadPage) editLocalTunnel() {
 	tunnel := p.local
-	if tunnel == nil || !IsAdmin {
+	key := p.settings.OwnTunnelKey
+	if tunnel == nil || key == "" || !IsAdmin || p.busy || p.localBusy {
 		return
 	}
 	config := runEditDialog(p.Form(), tunnel)
 	if config == nil {
 		return
 	}
-	go func() {
-		priorState, _ := tunnel.State()
-		_ = tunnel.Delete()
-		tunnel.WaitForStop()
-		updated, err := manager.IPCClientNewTunnel(config)
-		if err != nil {
-			p.Synchronize(func() { p.showError(err) })
-			return
+	p.run(func() (func(), error) {
+		saved, _, err := tunnel.ReplaceConfig(key, config)
+		updated := *tunnel
+		if saved && !strings.EqualFold(config.Name, tunnel.Name) {
+			updated.Name = config.Name
 		}
-		if priorState == manager.TunnelStarting || priorState == manager.TunnelStarted {
-			_ = updated.Start()
-		}
-		state, _ := updated.State()
-		p.Synchronize(func() {
+		state, stateErr := updated.State()
+		return func() {
 			p.local = &updated
-			p.settings.OwnTunnelName = updated.Name
-			_ = p.settings.Save()
-			p.localChanged(&updated, state)
-			p.updateControls()
-		})
-	}()
+			if saved {
+				p.settings.OwnTunnelName = updated.Name
+				if saveErr := p.settings.Save(); saveErr != nil {
+					p.showError(saveErr)
+				}
+				p.loadDashboardDetails()
+			}
+			if stateErr == nil {
+				p.localChanged(&updated, state)
+			}
+		}, err
+	})
 }
 
 func (p *kaskadPage) updateControls() {
@@ -284,12 +288,30 @@ func (p *kaskadPage) showError(err error) {
 			err = errors.New(l18n.Sprintf("The panel's route preset catalogue is not available yet."))
 		}
 	}
-	showErrorCustom(p.Form(), kaskadBrand, err.Error())
+	showErrorCustom(p.Form(), kaskadBrand, kaskadErrorText(err))
+}
+
+func kaskadErrorText(err error) string {
+	text := err.Error()
+	if !kRussian() {
+		return text
+	}
+	return strings.NewReplacer(
+		manager.ErrProfileIdentity.Error(), "Локальный профиль изменился. Сначала обновите данные аккаунта.",
+		manager.ErrPanelKeyChanged.Error(), "Нельзя заменить ключ профиля, привязанного к панели.",
+		manager.ErrRestartApproval.Error(), "VPN подключился во время редактирования. Примените изменения ещё раз и подтвердите переподключение.",
+		manager.ErrTunnelChanging.Error(), "Дождитесь завершения подключения или отключения VPN.",
+		manager.ErrServiceStopTimeout.Error(), "Не удалось дождаться остановки службы VPN.",
+	).Replace(text)
 }
 
 func (p *kaskadPage) setAccount(account kaskad.Account, preferred int) {
 	p.account = account
 	p.configTarget = 0
+	if p.local != nil && p.ownConfig().ID != p.settings.OwnConfig.ID {
+		p.local, p.localState, p.exitSummary = nil, manager.TunnelUnknown, ""
+		p.resetOwnExits()
+	}
 	if p.deviceList != nil {
 		p.updateDevices(preferred)
 	}
@@ -320,12 +342,19 @@ func (p *kaskadPage) signIn() {
 		if err != nil {
 			return nil, err
 		}
+		if !strings.EqualFold(settings.Server, client.Server()) || !strings.EqualFold(settings.Email, session.Email) {
+			settings.OwnConfig = kaskad.Config{}
+			settings.OwnTunnelName, settings.OwnTunnelKey = "", ""
+			settings.RouteConfigID, settings.RouteOriginalIP = 0, nil
+			settings.RouteSelection = kaskad.RouteSelection{}
+		}
 		settings.Server, settings.Email = client.Server(), session.Email
 		settings.Token, settings.ExpiresAt = session.Token, session.ExpiresAt
-		settings.OwnConfig = ownConfig(session.Account, settings.DeviceID)
 		saveErr := settings.Save()
+		catalog, etag, _ := kaskad.LoadCachedCatalog(authenticated.Server())
 		return func() {
 			p.client, p.settings = authenticated, settings
+			p.routeCatalog, p.routeETag = catalog, etag
 			p.setAccount(session.Account, 0)
 			if saveErr == nil {
 				p.prepareDevice(session.Account, IsAdmin)
@@ -342,9 +371,16 @@ func (p *kaskadPage) scheduleAccountRetry() {
 	}
 	p.retryPending = true
 	time.AfterFunc(15*time.Second, func() {
+		if p.ctx.Err() != nil {
+			return
+		}
 		p.Synchronize(func() {
 			p.retryPending = false
-			if p.ctx.Err() != nil || p.client == nil || p.busy {
+			if p.ctx.Err() != nil || p.client == nil {
+				return
+			}
+			if p.busy || p.localBusy || !win.IsWindowEnabled(p.Form().Handle()) {
+				p.scheduleAccountRetry()
 				return
 			}
 			p.refreshAccountQuiet()
@@ -354,8 +390,6 @@ func (p *kaskadPage) scheduleAccountRetry() {
 
 func (p *kaskadPage) clearSession() error {
 	p.settings.Token, p.settings.ExpiresAt = "", 0
-	p.settings.OwnConfig = kaskad.Config{}
-	p.settings.OwnTunnelName = ""
 	p.client = nil
 	p.local, p.localState, p.exitSummary = nil, manager.TunnelUnknown, ""
 	p.resetOwnExits()
@@ -409,41 +443,44 @@ func (p *kaskadPage) refreshAccountWith(quiet bool) {
 	p.run(func() (func(), error) {
 		account, err := client.Me(p.ctx)
 		if err != nil {
-			var httpErr *kaskad.HTTPError
-			if quiet && !errors.As(err, &httpErr) {
-				cfg := ownConfigFor(fallback, settings.DeviceID, settings.OwnConfig.ID)
-				local, state, _, rows, name := p.deviceStatus(client.Server(), nil, cfg, settings.OwnTunnelName)
-				return func() {
-					p.local, p.localState, p.exitSummary = local, state, ""
-					p.setOwnExits(rows)
-					if name != "" {
-						p.settings.OwnTunnelName = name
-					}
-					p.status.SetText(ktext("The panel is unreachable. Retrying…", "Панель недоступна. Повторяю попытку…"))
-					p.scheduleAccountRetry()
-				}, nil
-			}
 			cfg := ownConfigFor(fallback, settings.DeviceID, settings.OwnConfig.ID)
-			local, state, _, rows, name := p.deviceStatus(client.Server(), nil, cfg, settings.OwnTunnelName)
+			local, _, _ := p.resolveDevice(nil, cfg, settings)
+			state := localTunnelState(local)
+			var httpErr *kaskad.HTTPError
+			retry := quiet && !errors.As(err, &httpErr)
+			if retry {
+				err = nil
+			}
 			return func() {
 				p.local, p.localState, p.exitSummary = local, state, ""
-				p.setOwnExits(rows)
-				if name != "" {
-					p.settings.OwnTunnelName = name
+				p.failOwnExits()
+				if retry {
+					p.status.SetText(ktext("The panel is unreachable. Retrying…", "Панель недоступна. Повторяю попытку…"))
+					p.scheduleAccountRetry()
 				}
 			}, err
 		}
 		cfg := ownConfigFor(account, settings.DeviceID, settings.OwnConfig.ID)
-		local, state, summary, rows, name := p.deviceStatus(client.Server(), client, cfg, settings.OwnTunnelName)
-		settings.OwnConfig = cfg
-		settings.OwnTunnelName = name
+		local, key, lookupErr := p.resolveDevice(client, cfg, settings)
+		rememberDevice(&settings, cfg, local, key)
+		state := localTunnelState(local)
+		summary, rows := p.currentExit(client, cfg.ID)
 		saveErr := settings.Save()
+		var httpErr *kaskad.HTTPError
+		retry := quiet && lookupErr != nil && !errors.As(lookupErr, &httpErr)
+		if !quiet {
+			saveErr = errors.Join(saveErr, lookupErr)
+		}
 		return func() {
 			p.settings = settings
 			p.local, p.localState, p.exitSummary = local, state, summary
 			p.setOwnExits(rows)
 			p.setAccount(account, id)
 			p.loadDashboardDetails()
+			if retry {
+				p.status.SetText(ktext("Couldn't verify the local profile. Retrying…", "Не удалось проверить локальный профиль. Повторяю попытку…"))
+				p.scheduleAccountRetry()
+			}
 		}, saveErr
 	})
 }
@@ -461,14 +498,18 @@ func (p *kaskadPage) prepareDevice(account kaskad.Account, provision bool) {
 	account.Configs = append([]kaskad.Config(nil), account.Configs...)
 	p.run(func() (func(), error) {
 		cfg := ownConfigFor(account, device, settings.OwnConfig.ID)
-		var err error
+		profiles, err := readLocalProfiles()
+		if err != nil {
+			return nil, err
+		}
+		var profile *conf.Config
 		if cfg.ID == 0 && provision {
 			// The device id can be lost after a panel-side change; identify
 			// this PC's configuration by the interface key before creating a
 			// duplicate.
-			if found := findOwnConfigByKeys(p.ctx, client, account); found.ID > 0 {
-				cfg = found
-				account.Configs = append(account.Configs, found)
+			cfg, profile, err = profiles.findOwnConfig(p.ctx, client, account)
+			if err != nil {
+				return nil, err
 			}
 		}
 		if cfg.ID == 0 && provision {
@@ -479,24 +520,10 @@ func (p *kaskadPage) prepareDevice(account kaskad.Account, provision bool) {
 			cfg.DeviceID = device
 			account.Configs = append(account.Configs, cfg)
 		}
-		var local *manager.Tunnel
-		state := manager.TunnelUnknown
-		ownName := settings.OwnTunnelName
-		if cfg.ID > 0 {
-			local, ownName, err = findDeviceTunnel(p.ctx, client.Server(), client, cfg, settings.OwnTunnelName)
-			if err == nil && local == nil && provision {
-				local, err = p.importDevice(client, cfg)
-				if err == nil && local != nil {
-					ownName = local.Name
-				}
-			}
-			if local != nil {
-				state, _ = local.State()
-			}
-		}
+		local, key, err := profiles.resolve(p.ctx, client, cfg, settings, profile, provision)
+		rememberDevice(&settings, cfg, local, key)
+		state := localTunnelState(local)
 		summary, rows := p.currentExit(client, cfg.ID)
-		settings.OwnConfig = cfg
-		settings.OwnTunnelName = ownName
 		saveErr := settings.Save()
 		return func() {
 			p.settings = settings
@@ -546,120 +573,168 @@ func legacyTunnelName(server string, id int) string {
 	return fmt.Sprintf("Kaskad-%x-%s", origin[:5], strconv.FormatInt(int64(id), 36))
 }
 
-// findDeviceTunnel locates the local profile of a panel configuration. It
-// checks the readable name, the legacy name and the last known name; when the
-// user renamed the tunnel, the interface private key identifies it.
-func findDeviceTunnel(ctx context.Context, server string, client *kaskad.Client, cfg kaskad.Config, hint string) (*manager.Tunnel, string, error) {
+type localProfiles struct {
+	tunnels []manager.Tunnel
+	keys    map[string]string
+}
+
+func readLocalProfiles() (localProfiles, error) {
 	tunnels, err := manager.IPCClientTunnels()
 	if err != nil {
-		return nil, "", err
+		return localProfiles{}, err
 	}
-	names := []string{kaskad.PanelLabel(server), legacyTunnelName(server, cfg.ID)}
-	if hint != "" {
-		names = append(names, hint)
-	}
-	for _, name := range names {
-		for i := range tunnels {
-			if strings.EqualFold(tunnels[i].Name, name) {
-				return &tunnels[i], tunnels[i].Name, nil
-			}
+	profiles := localProfiles{tunnels: tunnels, keys: make(map[string]string, len(tunnels))}
+	for i := range tunnels {
+		if key, err := tunnels[i].PublicKey(); err == nil {
+			profiles.keys[tunnels[i].Name] = key
 		}
 	}
-	if client == nil {
-		return nil, "", nil
+	return profiles, nil
+}
+
+// Names only break ties between profiles already verified by key.
+func (profiles localProfiles) match(key, preferred string) *manager.Tunnel {
+	if key == "" {
+		return nil
 	}
-	text, err := client.Download(ctx, cfg.ID)
+	var match *manager.Tunnel
+	for i := range profiles.tunnels {
+		tunnel := &profiles.tunnels[i]
+		if profiles.keys[tunnel.Name] != key {
+			continue
+		}
+		if strings.EqualFold(tunnel.Name, preferred) {
+			return tunnel
+		}
+		if match == nil {
+			match = tunnel
+		}
+	}
+	return match
+}
+
+func downloadPanelProfile(ctx context.Context, client *kaskad.Client, id int) (*conf.Config, error) {
+	text, err := client.Download(ctx, id)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	profile, err := conf.FromWgQuick(text, "kaskad-key")
 	if err != nil {
-		return nil, "", nil
-	}
-	key := profile.Interface.PrivateKey
-	for i := range tunnels {
-		local, err := tunnels[i].StoredConfig()
-		if err != nil {
-			continue
-		}
-		if local.Interface.PrivateKey == key {
-			return &tunnels[i], tunnels[i].Name, nil
-		}
-	}
-	return nil, "", nil
-}
-
-// findOwnConfigByKeys identifies this PC's configuration by the interface
-// private key when the device id is no longer present on the panel.
-func findOwnConfigByKeys(ctx context.Context, client *kaskad.Client, account kaskad.Account) kaskad.Config {
-	tunnels, err := manager.IPCClientTunnels()
-	if err != nil {
-		return kaskad.Config{}
-	}
-	keys := make(map[conf.Key]bool, len(tunnels))
-	for i := range tunnels {
-		if local, err := tunnels[i].StoredConfig(); err == nil {
-			keys[local.Interface.PrivateKey] = true
-		}
-	}
-	if len(keys) == 0 {
-		return kaskad.Config{}
-	}
-	for _, cfg := range account.Configs {
-		text, err := client.Download(ctx, cfg.ID)
-		if err != nil {
-			continue
-		}
-		profile, err := conf.FromWgQuick(text, "kaskad-key")
-		if err != nil {
-			continue
-		}
-		if keys[profile.Interface.PrivateKey] {
-			return cfg
-		}
-	}
-	return kaskad.Config{}
-}
-
-func (p *kaskadPage) importDevice(client *kaskad.Client, cfg kaskad.Config) (*manager.Tunnel, error) {
-	text, err := client.Download(p.ctx, cfg.ID)
-	if err != nil {
-		return nil, err
-	}
-	name := kaskad.PanelLabel(client.Server())
-	if tunnels, err := manager.IPCClientTunnels(); err == nil {
-		for _, tunnel := range tunnels {
-			if strings.EqualFold(tunnel.Name, name) {
-				name += "-" + strconv.FormatInt(int64(cfg.ID), 36)
-				break
-			}
-		}
-	}
-	profile, err := conf.FromWgQuick(text, name)
-	if err != nil {
 		return nil, errors.New(l18n.Sprintf("The panel returned an invalid VPN profile."))
 	}
-	if i := profile.Interface; i.PreUp != "" || i.PostUp != "" || i.PreDown != "" || i.PostDown != "" {
-		return nil, errors.New(l18n.Sprintf("The downloaded VPN profile contains scripts and was not imported."))
-	}
-	tunnel, err := manager.IPCClientImportNewTunnel(profile)
-	if err != nil {
-		return nil, err
-	}
-	return &tunnel, nil
+	return profile, nil
 }
 
-func (p *kaskadPage) deviceStatus(server string, client *kaskad.Client, cfg kaskad.Config, hint string) (*manager.Tunnel, manager.TunnelState, string, []kaskad.Exit, string) {
-	if cfg.ID == 0 {
-		return nil, manager.TunnelUnknown, "", nil, hint
+func (profiles localProfiles) findOwnConfig(ctx context.Context, client *kaskad.Client, account kaskad.Account) (kaskad.Config, *conf.Config, error) {
+	var matched kaskad.Config
+	var profile *conf.Config
+	if len(profiles.keys) == 0 {
+		return matched, nil, nil
 	}
-	tunnel, name, err := findDeviceTunnel(p.ctx, server, client, cfg, hint)
-	state := manager.TunnelUnknown
-	if err == nil && tunnel != nil {
-		state, _ = tunnel.State()
+	for _, cfg := range account.Configs {
+		candidate, err := downloadPanelProfile(ctx, client, cfg.ID)
+		if err != nil {
+			var failure *kaskad.HTTPError
+			if errors.As(err, &failure) && (failure.Status == 400 || failure.Status == 404) {
+				continue
+			}
+			return kaskad.Config{}, nil, err
+		}
+		if profiles.match(candidate.Interface.PrivateKey.Public().String(), "") != nil {
+			if matched.ID != 0 {
+				return kaskad.Config{}, nil, errors.New(ktext("More than one panel configuration matches a local profile.", "Несколько конфигураций панели совпадают с локальными профилями."))
+			}
+			matched, profile = cfg, candidate
+		}
 	}
-	summary, rows := p.currentExit(client, cfg.ID)
-	return tunnel, state, summary, rows, name
+	return matched, profile, nil
+}
+
+func (profiles localProfiles) resolve(ctx context.Context, client *kaskad.Client, cfg kaskad.Config, settings kaskad.Settings, downloaded *conf.Config, provision bool) (*manager.Tunnel, string, error) {
+	if cfg.ID <= 0 {
+		return nil, "", nil
+	}
+	key, hint := "", ""
+	if cfg.ID == settings.OwnConfig.ID {
+		key, hint = settings.OwnTunnelKey, settings.OwnTunnelName
+	}
+	local := profiles.match(key, hint)
+	if local != nil || client == nil {
+		return local, key, nil
+	}
+	if downloaded == nil {
+		var err error
+		downloaded, err = downloadPanelProfile(ctx, client, cfg.ID)
+		if err != nil {
+			return nil, key, err
+		}
+	}
+	key = downloaded.Interface.PrivateKey.Public().String()
+	if hint == "" {
+		hint = legacyTunnelName(client.Server(), cfg.ID)
+	}
+	local = profiles.match(key, hint)
+	if local != nil || !provision {
+		return local, key, nil
+	}
+	if i := downloaded.Interface; i.PreUp != "" || i.PostUp != "" || i.PreDown != "" || i.PostDown != "" {
+		return nil, key, errors.New(l18n.Sprintf("The downloaded VPN profile contains scripts and was not imported."))
+	}
+	used := make(map[string]bool, len(profiles.tunnels))
+	for _, tunnel := range profiles.tunnels {
+		used[strings.ToLower(tunnel.Name)] = true
+	}
+	name := kaskad.PanelLabel(client.Server())
+	if used[strings.ToLower(name)] || !conf.TunnelNameIsValid(name) {
+		base := legacyTunnelName(client.Server(), cfg.ID)
+		name = base
+		for suffix := 2; used[strings.ToLower(name)]; suffix++ {
+			name = base + "-" + strconv.Itoa(suffix)
+		}
+	}
+	downloaded.Name = name
+	tunnel, err := manager.IPCClientImportNewTunnel(downloaded)
+	if err != nil {
+		return nil, key, err
+	}
+	return &tunnel, key, nil
+}
+
+func (p *kaskadPage) resolveDevice(client *kaskad.Client, cfg kaskad.Config, settings kaskad.Settings) (*manager.Tunnel, string, error) {
+	if cfg.ID <= 0 {
+		return nil, "", nil
+	}
+	profiles, err := readLocalProfiles()
+	if err != nil {
+		return nil, "", err
+	}
+	return profiles.resolve(p.ctx, client, cfg, settings, nil, false)
+}
+
+func localTunnelState(tunnel *manager.Tunnel) manager.TunnelState {
+	if tunnel == nil {
+		return manager.TunnelUnknown
+	}
+	state, _ := tunnel.State()
+	return state
+}
+
+func rememberDevice(settings *kaskad.Settings, cfg kaskad.Config, tunnel *manager.Tunnel, key string) {
+	keyChanged := key != "" && settings.OwnTunnelKey != "" && key != settings.OwnTunnelKey
+	if settings.OwnConfig.ID != cfg.ID || keyChanged {
+		settings.OwnTunnelName, settings.OwnTunnelKey = "", ""
+	}
+	if cfg.ID != settings.RouteConfigID || keyChanged {
+		settings.RouteConfigID, settings.RouteOriginalIP = 0, nil
+		settings.RouteSelection = kaskad.RouteSelection{}
+	}
+	settings.OwnConfig = cfg
+	if key != "" {
+		settings.OwnTunnelKey = key
+	}
+	if tunnel != nil {
+		settings.OwnTunnelName = tunnel.Name
+	}
 }
 
 func (p *kaskadPage) currentExit(client *kaskad.Client, id int) (string, []kaskad.Exit) {

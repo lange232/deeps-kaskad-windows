@@ -55,8 +55,8 @@ func OriginalRoutes(stored, current []string) []string {
 // NamedRoute is a user-defined route group. Its name and icon are local: the
 // panel does not know about them.
 type NamedRoute struct {
-	Name string   `json:"name"`
-	Icon string   `json:"icon"`
+	Name string `json:"name"`
+	Icon string `json:"icon"`
 	// Disabled keeps the group in the list but out of AllowedIPs. It is
 	// stored inverted so routes saved before the switch stayed enabled.
 	Disabled bool     `json:"disabled,omitempty"`
@@ -76,28 +76,19 @@ type RouteSelection struct {
 // selected presets and custom groups. Unknown preset ids are an error: a
 // silently shrunk route list would send traffic outside the tunnel.
 func (s RouteSelection) AllowedIPs(presets []RoutePreset) ([]string, error) {
-	chosen := make(map[string]bool, len(s.Presets))
+	if unknown := s.MissingPresets(presets); len(unknown) > 0 {
+		return nil, fmt.Errorf("route presets are no longer available: %s", strings.Join(unknown, ", "))
+	}
 	values := make([]string, 0, len(s.Presets)*64)
 	for _, preset := range presets {
 		if slices.Contains(s.Presets, preset.ID) {
-			chosen[preset.ID] = true
 			values = append(values, preset.CIDRs...)
 		}
 	}
-	var unknown []string
-	for _, id := range s.Presets {
-		if !chosen[id] {
-			unknown = append(unknown, id)
-		}
-	}
-	if len(unknown) > 0 {
-		return nil, fmt.Errorf("route presets are no longer available: %s", strings.Join(unknown, ", "))
-	}
 	for _, route := range s.Custom {
-		if route.Disabled {
-			continue
+		if !route.Disabled {
+			values = append(values, route.CIDRs...)
 		}
-		values = append(values, route.CIDRs...)
 	}
 	routes, err := NormalizeCIDRs(values)
 	if err != nil {
@@ -107,6 +98,21 @@ func (s RouteSelection) AllowedIPs(presets []RoutePreset) ([]string, error) {
 		return nil, errors.New("no routes are selected")
 	}
 	return routes, nil
+}
+
+// MissingPresets keeps unavailable selections visible until the user clears them.
+func (s RouteSelection) MissingPresets(presets []RoutePreset) []string {
+	available := make(map[string]bool, len(presets))
+	for _, preset := range presets {
+		available[preset.ID] = true
+	}
+	var unknown []string
+	for _, id := range s.Presets {
+		if !available[id] {
+			unknown = append(unknown, id)
+		}
+	}
+	return unknown
 }
 
 // ParseCIDRList accepts a pasted WireGuard-style list: prefixes separated by

@@ -1,11 +1,14 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 	"unsafe"
 
 	"deepskaskad/windows/kaskad"
@@ -29,11 +32,12 @@ func allowedStrings(cidrs []conf.IPCidr) []string {
 }
 
 func (p *kaskadPage) openOwnRoutes() {
-	client, cfg := p.client, ownConfig(p.account, p.settings.DeviceID)
-	if client == nil || cfg.ID <= 0 {
+	client, cfg := p.client, p.ownConfig()
+	if client == nil || cfg.ID <= 0 || !IsAdmin || p.localBusy {
 		return
 	}
-	if p.local == nil {
+	tunnel := p.local
+	if tunnel == nil || p.settings.OwnTunnelKey == "" {
 		p.showError(errors.New(ktext("The local profile is not set up.", "Локальный профиль не настроен.")))
 		return
 	}
@@ -42,12 +46,7 @@ func (p *kaskadPage) openOwnRoutes() {
 	original := p.settings.RouteOriginalIP
 	p.run(func() (func(), error) {
 		catalog, newTag, notModified, fetchErr := client.Presets(p.ctx, etag)
-		if fetchErr != nil {
-			if len(cached.Presets) == 0 {
-				return nil, fetchErr
-			}
-			catalog, newTag = cached, etag
-		} else if notModified {
+		if fetchErr != nil || notModified {
 			catalog, newTag = cached, etag
 		}
 		icons := make(map[string]string, len(catalog.Presets))
@@ -56,15 +55,20 @@ func (p *kaskadPage) openOwnRoutes() {
 				icons[preset.ID] = path
 			}
 		}
-		current, _ := p.local.StoredConfig()
+		current, err := tunnel.StoredConfig()
+		if err != nil {
+			return nil, err
+		}
 		var currentAllowed []string
 		if len(current.Peers) == 1 {
 			currentAllowed = allowedStrings(current.Peers[0].AllowedIPs)
 		}
+		if fetchErr == nil && !notModified {
+			_ = kaskad.SaveCachedCatalog(client.Server(), catalog, newTag)
+		}
 		return func() {
 			if fetchErr == nil {
 				p.routeCatalog, p.routeETag = catalog, newTag
-				_ = kaskad.SaveCachedCatalog(catalog, newTag)
 			}
 			initial := selection
 			if storedConfigID != cfg.ID {
@@ -108,11 +112,12 @@ func (e *routeEditor) selection() kaskad.RouteSelection {
 		Split:  !e.full.Checked(),
 		Custom: append([]kaskad.NamedRoute(nil), e.custom...),
 	}
-	for _, preset := range e.catalog.Presets {
-		if e.chosen[preset.ID] {
-			selection.Presets = append(selection.Presets, preset.ID)
+	for id, checked := range e.chosen {
+		if checked {
+			selection.Presets = append(selection.Presets, id)
 		}
 	}
+	slices.Sort(selection.Presets)
 	return selection
 }
 
@@ -129,8 +134,13 @@ func (e *routeEditor) refreshSummary() {
 		e.summary.SetText(ktext("Full tunnel: all traffic goes through the VPN.", "Полный туннель: весь трафик идёт через VPN."))
 		return
 	}
+	selection := e.selection()
+	if len(selection.MissingPresets(e.catalog.Presets)) > 0 {
+		e.summary.SetText(ktext("Some selected presets are unavailable.", "Некоторые выбранные пресеты недоступны."))
+		return
+	}
 	count := 0
-	if routes, err := e.selection().AllowedIPsWith(e.catalog.Presets, e.required); err == nil {
+	if routes, err := selection.AllowedIPsWith(e.catalog.Presets, e.required); err == nil {
 		count = len(routes)
 	} else {
 		for _, preset := range e.catalog.Presets {
@@ -306,23 +316,36 @@ func (p *kaskadPage) showRouteEditor(client *kaskad.Client, configID int, catalo
 
 	b.label(dlg, ktext("Only the selected prefixes are sent through the VPN. Everything else goes directly.",
 		"Через VPN идут только выбранные префиксы. Остальной трафик идёт напрямую."), kMuted, 0)
-	e.note = b.label(dlg, "", kMuted, 0)
+	catalogNote := b.label(dlg, "", kAccent, 0)
 	switch {
+	case fetchErr != nil && len(catalog.Presets) == 0:
+		catalogNote.SetText(ktext("The preset catalogue is unavailable.", "Каталог пресетов недоступен."))
 	case fetchErr != nil:
-		kLabelColor(e.note, kAccent)
-		e.note.SetText(ktext("The catalogue could not be refreshed; showing the cached copy.", "Не удалось обновить каталог; показан сохранённый список."))
+		catalogNote.SetText(ktext("The catalogue could not be refreshed; showing the cached copy.", "Не удалось обновить каталог; показан сохранённый список."))
 	case catalog.Stale:
-		kLabelColor(e.note, kAccent)
-		e.note.SetText(ktext("The panel's preset catalogue is older than a day.", "Каталог пресетов панели старше суток."))
+		catalogNote.SetText(ktext("The panel's preset catalogue is older than a day.", "Каталог пресетов панели старше суток."))
 	}
+	catalogNote.SetVisible(catalogNote.Text() != "")
+	e.note = b.label(dlg, "", kMuted, 0)
 
 	b.label(dlg, ktext("PRESETS", "ПРЕСЕТЫ"), kMuted, 9)
 	e.scroll = b.scroll(dlg, kBackground)
 	e.scroll.SetMinMaxSize(walk.Size{Height: 210}, walk.Size{Height: 210})
-	if len(catalog.Presets) == 0 {
+	missing := selection.MissingPresets(catalog.Presets)
+	if len(catalog.Presets) == 0 && len(missing) == 0 {
 		b.label(e.scroll, ktext("No presets are available.", "Доступных пресетов нет."), kMuted, 0)
 	}
 	for _, preset := range catalog.Presets {
+		if err := e.addPresetRow(e.scroll, preset, b); err != nil {
+			p.showError(err)
+			return
+		}
+	}
+	for _, id := range missing {
+		preset := kaskad.RoutePreset{
+			ID: id, Name: id,
+			Description: ktext("Unavailable. Clear this selection to apply the other routes.", "Недоступен. Снимите отметку, чтобы применить остальные маршруты."),
+		}
 		if err := e.addPresetRow(e.scroll, preset, b); err != nil {
 			p.showError(err)
 			return
@@ -359,6 +382,11 @@ func (p *kaskadPage) showRouteEditor(client *kaskad.Client, configID int, catalo
 	}
 	dlg.SetCancelButton(cancel)
 	dlg.SetDefaultButton(e.apply)
+	dlg.Closing().Attach(func(canceled *bool, _ walk.CloseReason) {
+		if e.saving {
+			*canceled = true
+		}
+	})
 	e.setMode()
 	dlg.Run()
 }
@@ -400,15 +428,21 @@ func (e *routeEditor) applySelection(dlg *walk.Dialog) {
 		return
 	}
 	tunnel := e.page.local
-	if tunnel == nil {
+	key := e.page.settings.OwnTunnelKey
+	if tunnel == nil || key == "" || e.page.ownConfig().ID != e.configID || e.page.client != e.client {
 		e.showNote(ktext("This PC is not set up yet.", "Этот ПК ещё не настроен."))
 		return
 	}
-	split := !e.full.Checked()
+	selection := e.selection()
+	split := selection.Split
 	var routes []string
 	if split {
+		if missing := selection.MissingPresets(e.catalog.Presets); len(missing) > 0 {
+			e.showNote(fmt.Sprintf(ktext("Clear the unavailable presets before applying: %s", "Снимите отметки с недоступных пресетов: %s"), strings.Join(missing, ", ")))
+			return
+		}
 		var err error
-		routes, err = e.selection().AllowedIPsWith(e.catalog.Presets, e.required)
+		routes, err = selection.AllowedIPsWith(e.catalog.Presets, e.required)
 		if err != nil {
 			e.showNote(err.Error())
 			return
@@ -419,26 +453,35 @@ func (e *routeEditor) applySelection(dlg *walk.Dialog) {
 			routes = []string{"0.0.0.0/0"}
 		}
 	}
-	if state, _ := tunnel.State(); state == manager.TunnelStarted &&
-		!e.page.confirm(ktext("The VPN will reconnect and current connections will drop. Continue?",
-			"VPN будет переподключён, текущие соединения оборвутся. Продолжить?")) {
+	state, err := tunnel.State()
+	if err != nil {
+		e.showNote(err.Error())
 		return
 	}
-	selection := e.selection()
+	allowRestart := state == manager.TunnelStarted
+	if allowRestart && walk.MsgBox(dlg, kaskadBrand,
+		ktext("The VPN will reconnect and current connections will drop. Continue?", "VPN будет переподключён, текущие соединения оборвутся. Продолжить?"),
+		walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
+		return
+	}
 	original := e.original
 	if split && len(original) == 0 {
 		original = []string{"0.0.0.0/0"}
-	}
-	wasStarted := false
-	if state, _ := tunnel.State(); state == manager.TunnelStarted {
-		wasStarted = true
 	}
 	e.saving = true
 	e.apply.SetEnabled(false)
 	e.showNote(ktext("Applying…", "Применяю…"))
 	go func() {
-		saved, err := e.page.applyRoutes(tunnel, routes)
+		saved, restarted, err := tunnel.ApplyRoutes(key, routes, allowRestart)
+		if restarted {
+			err = waitForTunnelStart(e.page.ctx, tunnel)
+		}
+		state, stateErr := tunnel.State()
+		if e.page.ctx.Err() != nil {
+			return
+		}
 		e.page.Synchronize(func() {
+			e.saving = false
 			if saved {
 				settings := e.page.settings
 				settings.RouteConfigID = e.configID
@@ -447,30 +490,27 @@ func (e *routeEditor) applySelection(dlg *walk.Dialog) {
 					settings.RouteOriginalIP = original
 				}
 				if saveErr := settings.Save(); saveErr != nil {
-					err = saveErr
+					err = errors.Join(err, saveErr)
 				} else {
 					e.page.settings = settings
 				}
+				e.page.loadDashboardDetails()
 			}
+			if stateErr == nil {
+				e.page.localChanged(tunnel, state)
+			}
+			e.page.updateControls()
 			if err != nil {
-				e.saving = false
 				e.apply.SetEnabled(true)
-				e.showNote(err.Error())
-				if state, stateErr := tunnel.State(); stateErr == nil {
-					e.page.localChanged(tunnel, state)
-				}
-				e.page.updateControls()
+				e.showNote(kaskadErrorText(err))
 				return
 			}
-			if wasStarted {
+			if restarted {
 				e.page.status.SetText(ktext("Routes saved. The VPN was reconnected to apply them.",
 					"Маршруты сохранены. VPN переподключён, чтобы их применить."))
 			} else {
 				e.page.status.SetText(ktext("Routes saved. They apply when the VPN connects.",
 					"Маршруты сохранены. Они применятся при подключении VPN."))
-			}
-			if state, stateErr := tunnel.State(); stateErr == nil {
-				e.page.localChanged(tunnel, state)
 			}
 			e.page.updateControls()
 			dlg.Accept()
@@ -478,32 +518,30 @@ func (e *routeEditor) applySelection(dlg *walk.Dialog) {
 	}()
 }
 
-// applyRoutes replaces the profile's AllowedIPs. The manager requires the
-// tunnel to be stopped, so a running tunnel is stopped and restarted.
-func (p *kaskadPage) applyRoutes(tunnel *manager.Tunnel, routes []string) (saved bool, err error) {
-	state, err := tunnel.State()
-	if err != nil {
-		return false, err
-	}
-	started := state == manager.TunnelStarted
-	if started {
-		if err = tunnel.Stop(); err != nil {
-			return false, err
+func waitForTunnelStart(ctx context.Context, tunnel *manager.Tunnel) error {
+	deadline := time.NewTimer(30 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		state, err := tunnel.State()
+		if err != nil {
+			return err
 		}
-		// The manager rejects route edits until the service is fully stopped.
-		tunnel.WaitForStop()
-	}
-	if err = tunnel.SetAllowedIPs(routes); err != nil {
-		if started {
-			_ = tunnel.Start()
+		switch state {
+		case manager.TunnelStarted:
+			return nil
+		case manager.TunnelStopped, manager.TunnelStopping:
+			return errors.New(ktext("The VPN did not restart. Check the log.", "VPN не переподключился. Проверьте журнал."))
 		}
-		return false, err
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-deadline.C:
+			return errors.New(ktext("Timed out waiting for the VPN to start.", "Не удалось дождаться запуска VPN."))
+		case <-ticker.C:
+		}
 	}
-	saved = true
-	if started {
-		err = tunnel.Start()
-	}
-	return saved, err
 }
 
 // editCustomRoute asks for a name, an icon and CIDR prefixes.

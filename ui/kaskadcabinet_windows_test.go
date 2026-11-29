@@ -54,6 +54,7 @@ func TestKaskadCabinetPreview(t *testing.T) {
 	p.settings.Server = "https://panel.example.test"
 	p.settings.Email = "user@example.test"
 	p.settings.DeviceID = "preview-device"
+	p.settings.OwnConfig.ID = 1
 	p.settings.RouteConfigID = 1
 	p.settings.RouteSelection = kaskad.RouteSelection{
 		Split:   true,
