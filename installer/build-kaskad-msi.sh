@@ -92,7 +92,6 @@ fi
         "-DWIREGUARD_VERSION_ARRAY=$version_rc" "-DWIREGUARD_VERSION_STR=$version" \
         -i resources.rc -o "$root/$resource"
 )
-
 export GOWORK=off
 export GOPATH=${GOPATH:-$root/.deps/gopath}
 export GOCACHE=${GOCACHE:-$root/.deps/gocache}

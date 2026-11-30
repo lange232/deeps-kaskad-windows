@@ -41,11 +41,19 @@ type advancedPage struct {
 	logStatus *walk.TextLabel
 	lastLog   string
 
+	testDriver *testDriverPage
+
 	tunnelChangedCB  *manager.TunnelChangeCallback
 	tunnelsChangedCB *manager.TunnelsChangeCallback
 	onTunnelsChanged func()
 	ownTunnel        func() string
 }
+
+const (
+	advancedTunnels = iota
+	advancedLog
+	advancedTestDriver
+)
 
 // isOwn reports whether the tunnel is this PC's local configuration, which is
 // shown on its own page instead of the Advanced list.
@@ -75,6 +83,11 @@ func newAdvancedPage(parent walk.Container, tunnels *TunnelsPage, log *LogPage) 
 	if p.logBox, err = p.buildLog(page, b); err != nil {
 		return nil, err
 	}
+	if p.testDriver, err = p.buildTestDriver(page); err != nil {
+		return nil, err
+	}
+	p.logBox.SetVisible(false)
+	p.testDriver.SetVisible(false)
 	if b.err != nil {
 		return nil, b.err
 	}
@@ -218,16 +231,17 @@ func (p *advancedPage) buildLog(parent walk.Container, b kaskadUI) (*walk.Compos
 }
 
 func (p *advancedPage) show(section int) {
-	if section < 0 || section > 1 {
-		section = 0
-	}
 	p.section = section
-	p.tunnelsBox.SetVisible(section == 0)
-	p.logBox.SetVisible(section == 1)
-	if section == 0 {
+	p.tunnelsBox.SetVisible(section == advancedTunnels)
+	p.logBox.SetVisible(section == advancedLog)
+	p.testDriver.SetVisible(section == advancedTestDriver)
+	switch section {
+	case advancedTunnels:
 		p.refreshTunnels()
-	} else {
+	case advancedLog:
 		p.refreshLog(true)
+	case advancedTestDriver:
+		p.testDriver.refresh()
 	}
 }
 
@@ -236,18 +250,8 @@ func (p *advancedPage) onVisible() {
 }
 
 func (p *advancedPage) showTunnel(name string) {
-	p.section = 0
-	p.tunnelsBox.SetVisible(true)
-	p.logBox.SetVisible(false)
-	p.refreshTunnels()
+	p.show(advancedTunnels)
 	p.selectTunnel(name)
-}
-
-func (p *advancedPage) showLog() {
-	p.section = 1
-	p.tunnelsBox.SetVisible(false)
-	p.logBox.SetVisible(true)
-	p.refreshLog(true)
 }
 
 func (p *advancedPage) refreshTunnels() {
@@ -513,7 +517,7 @@ func (p *advancedPage) watchLog() {
 		case <-ticker.C:
 			if p.ctx.Err() == nil {
 				p.Synchronize(func() {
-					if p.ctx.Err() == nil && p.Visible() && p.section == 1 {
+					if p.ctx.Err() == nil && p.Visible() && p.section == advancedLog {
 						p.refreshLog(false)
 					}
 				})

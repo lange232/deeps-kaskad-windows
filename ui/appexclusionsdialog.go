@@ -2,6 +2,8 @@ package ui
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"runtime"
 
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
@@ -33,11 +35,18 @@ func appVPNDriverInstalled() bool {
 		return false
 	}
 	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\DEEPSKASKADAppVPN`, registry.QUERY_VALUE)
-	if err != nil {
+	if err == nil {
+		key.Close()
+		return true
+	}
+	// The MSI installs the image and may remove the service during upgrade.
+	// The client creates the service when the mode starts.
+	root := os.Getenv("SystemRoot")
+	if root == "" {
 		return false
 	}
-	key.Close()
-	return true
+	_, err = os.Stat(filepath.Join(root, "System32", "drivers", "DEEPSKASKADAppVPN.sys"))
+	return err == nil
 }
 
 func pickAppSelection(owner walk.Form, current []string, vpnOnly, disabled bool) (apps []string, only, off bool, err error) {

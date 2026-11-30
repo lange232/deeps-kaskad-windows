@@ -32,6 +32,7 @@ type ManageTunnelsWindow struct {
 	sidebarTunnels                 map[string]*walk.PushButton
 	sidebarOrder                   []string
 	sidebarJournal                 *walk.PushButton
+	sidebarTestDriver              *walk.PushButton
 	nav                            [4]*walk.PushButton
 	sidebar, accountPanel, content *walk.Composite
 	navPanel                       *walk.ScrollView
@@ -282,12 +283,12 @@ func (mtw *ManageTunnelsWindow) toggleAdvanced() {
 	case !mtw.advancedExpanded:
 		mtw.advancedExpanded = true
 		mtw.advancedMenu.SetVisible(true)
-		mtw.showAdvanced(0)
+		mtw.showAdvanced(advancedTunnels)
 	case mtw.advanced.Visible():
 		mtw.advancedExpanded = false
 		mtw.advancedMenu.SetVisible(false)
 	default:
-		mtw.showAdvanced(0)
+		mtw.showAdvanced(advancedTunnels)
 	}
 }
 
@@ -313,17 +314,6 @@ func (mtw *ManageTunnelsWindow) showAdvancedTunnel(name string) {
 	mtw.refreshSidebar()
 }
 
-func (mtw *ManageTunnelsWindow) showAdvancedLog() {
-	mtw.advancedExpanded = true
-	mtw.advancedMenu.SetVisible(true)
-	mtw.kaskadPage.SetVisible(false)
-	mtw.tabs.SetVisible(false)
-	mtw.advanced.SetVisible(true)
-	mtw.advanced.showLog()
-	mtw.selectNavigation(3)
-	mtw.refreshSidebar()
-}
-
 func (mtw *ManageTunnelsWindow) refreshSidebar() {
 	if mtw.advancedMenu == nil || mtw.advanced == nil {
 		return
@@ -333,7 +323,7 @@ func (mtw *ManageTunnelsWindow) refreshSidebar() {
 	for i := range rows {
 		names[i] = rows[i].Name
 	}
-	if !sameSidebarOrder(mtw.sidebarOrder, names) {
+	if mtw.sidebarJournal == nil || !sameSidebarOrder(mtw.sidebarOrder, names) {
 		mtw.rebuildSidebar(rows)
 	} else {
 		for _, row := range rows {
@@ -344,10 +334,13 @@ func (mtw *ManageTunnelsWindow) refreshSidebar() {
 	}
 	current := mtw.advanced.selectedName()
 	for name, button := range mtw.sidebarTunnels {
-		markSidebarTunnel(button, name == current)
+		markSidebarTunnel(button, mtw.advanced.section == advancedTunnels && name == current)
 	}
 	if mtw.sidebarJournal != nil {
-		markKaskadNavigation(mtw.sidebarJournal, mtw.advanced.section == 1)
+		markKaskadNavigation(mtw.sidebarJournal, mtw.advanced.section == advancedLog)
+	}
+	if mtw.sidebarTestDriver != nil {
+		markKaskadNavigation(mtw.sidebarTestDriver, mtw.advanced.section == advancedTestDriver)
 	}
 	mtw.advancedMenu.SetVisible(mtw.advancedExpanded)
 }
@@ -391,12 +384,18 @@ func (mtw *ManageTunnelsWindow) rebuildSidebar(rows []sidebarTunnelRow) {
 		b := kaskadUI{}
 		b.surface(separator, kCardStroke)
 	}
-	journal, err := kaskadButton(mtw.advancedMenu, ktext("Log", "Журнал"), mtw.showAdvancedLog)
+	journal, err := kaskadButton(mtw.advancedMenu, ktext("Log", "Журнал"), func() { mtw.showAdvanced(advancedLog) })
 	if err == nil {
 		journal.SetMinMaxSize(walk.Size{Width: 166, Height: 30}, walk.Size{Width: 166, Height: 30})
 		styleKaskadButtonMode(mtw.advancedMenu, journal, 2)
 	}
 	mtw.sidebarJournal = journal
+	driver, err := kaskadButton(mtw.advancedMenu, ktext("Test driver", "Тестовый драйвер"), func() { mtw.showAdvanced(advancedTestDriver) })
+	if err == nil {
+		driver.SetMinMaxSize(walk.Size{Width: 166, Height: 30}, walk.Size{Width: 166, Height: 30})
+		styleKaskadButtonMode(mtw.advancedMenu, driver, 2)
+	}
+	mtw.sidebarTestDriver = driver
 	mtw.advancedMenu.SetSuspended(false)
 }
 
