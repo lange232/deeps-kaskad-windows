@@ -6,6 +6,7 @@ import (
 
 	"deepskaskad/windows/kaskad"
 	"deepskaskad/windows/manager"
+	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 	"github.com/lxn/walk"
 )
 
@@ -186,7 +187,17 @@ func (s *kaskadSubnets) applyDraft() {
 		s.subnetFeedback(kaskadErrorText(err), kAccent)
 		return
 	}
-	changed := !slices.Equal(before, routes)
+	normalizedSubnets, err := conf.NormalizeSharedSubnets(desired)
+	if err != nil {
+		s.subnetFeedback(kaskadErrorText(err), kAccent)
+		return
+	}
+	currentSubnets, err := conf.NormalizeSharedSubnets(current.SharedSubnets)
+	if err != nil {
+		s.subnetFeedback(kaskadErrorText(err), kAccent)
+		return
+	}
+	changed := !slices.Equal(before, routes) || !slices.Equal(currentSubnets, normalizedSubnets)
 	state, err := tunnel.State()
 	if err != nil {
 		s.subnetFeedback(kaskadErrorText(err), kAccent)
@@ -212,7 +223,7 @@ func (s *kaskadSubnets) applyDraft() {
 			serverErr = client.SetSubnets(p.ctx, id, ids)
 		}
 		if serverErr == nil && changed {
-			saved, restarted, localErr = tunnel.ApplyRoutes(key, routes, restart)
+			saved, restarted, localErr = tunnel.ApplyRoutesAndSubnets(key, routes, normalizedSubnets, restart)
 			if restarted {
 				localErr = errors.Join(localErr, waitForTunnelStart(p.ctx, tunnel))
 			}

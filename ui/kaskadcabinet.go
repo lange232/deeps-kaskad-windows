@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -16,7 +15,6 @@ type kaskadCabinet struct {
 	configID int
 	exits    *kaskadExitList
 	subnets  *kaskadSubnets
-	apps     *cabinetSection
 	routes   *kaskadCabinetRoutes
 }
 
@@ -44,13 +42,15 @@ func (p *kaskadPage) buildCabinet(parent walk.Container, b *kaskadUI) *kaskadCab
 	c.exits = newKaskadExitList(p, parent, b)
 	c.subnets = newKaskadSubnets(p, parent, b)
 	c.routes = newKaskadCabinetRoutes(p, parent, b)
-	c.apps = c.section(parent, b, ktext("APPS OUTSIDE THE VPN", "ПРИЛОЖЕНИЯ МИМО VPN"), p.pickLocalApps)
 	return c
 }
 
 func (c *kaskadCabinet) section(parent walk.Container, b *kaskadUI, title string, action func()) *cabinetSection {
 	s := &cabinetSection{title: title, action: action}
 	header := b.row(parent)
+	if header != nil {
+		header.SetMinMaxSize(walk.Size{Height: 24}, walk.Size{Height: 24})
+	}
 	s.heading = b.label(header, title, kMuted, 9)
 	if b.err == nil {
 		if _, b.err = walk.NewHSpacer(header); b.err == nil {
@@ -98,6 +98,9 @@ type cabinetSettings struct {
 func newCabinetSettings(parent walk.Container, b *kaskadUI, title, hint string, apply, configure func()) cabinetSettings {
 	s := cabinetSettings{title: title, hint: hint}
 	header := b.row(parent)
+	if header != nil {
+		header.SetMinMaxSize(walk.Size{Height: 26}, walk.Size{Height: 26})
+	}
 	s.heading = b.label(header, title, kMuted, 9)
 	if b.err == nil {
 		_, b.err = walk.NewHSpacer(header)
@@ -183,30 +186,24 @@ func (p *kaskadPage) syncCabinetProfile() {
 	c.exits.reset(loading)
 	c.subnets.reset(loading)
 	c.routes.reset()
-	p.setOwnApps(nil, false)
+	p.setOwnApps(nil, false, false, false)
 }
 
-func (p *kaskadPage) setOwnApps(paths []string, known bool) {
-	if p.cabinet == nil || p.cabinet.apps == nil {
-		return
-	}
+// setOwnApps mirrors the profile selection for checks made before connecting.
+// The Applications page shows the editable list.
+func (p *kaskadPage) setOwnApps(paths []string, known, vpnOnly, disabled bool) {
+	p.ownApps = p.ownApps[:0]
 	if !known {
-		p.showSection(p.cabinet.apps, nil,
-			ktext("The local profile is not set up.", "Локальный профиль не настроен."),
-			ktext("The local profile is not set up.", "Локальный профиль не настроен."), false, false)
+		p.ownVPNOnly, p.ownAppRoutingDisabled = false, false
 		return
 	}
-	list := make([]cabinetRow, 0, len(paths))
+	p.ownVPNOnly = vpnOnly
+	p.ownAppRoutingDisabled = disabled
 	for _, path := range paths {
-		path = strings.TrimSpace(path)
-		if path == "" {
-			continue
+		if path = strings.TrimSpace(path); path != "" {
+			p.ownApps = append(p.ownApps, path)
 		}
-		list = append(list, cabinetRow{name: filepath.Base(path), meta: path})
 	}
-	p.showSection(p.cabinet.apps, list,
-		ktext("No applications are outside the VPN.", "Исключённых приложений нет."),
-		ktext("Could not read the local profile.", "Не удалось прочитать локальный профиль."), true, false)
 }
 
 func (p *kaskadPage) showSection(s *cabinetSection, rows []cabinetRow, empty, failed string, known, fail bool) {

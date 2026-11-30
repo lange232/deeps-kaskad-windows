@@ -6,6 +6,7 @@
 package ui
 
 import (
+	"fmt"
 	"net"
 	"runtime"
 	"strings"
@@ -147,11 +148,13 @@ func newEditDialog(owner walk.Form, tunnel *manager.Tunnel) (*EditDialog, error)
 		}
 		dlg.updateExcludedAppsButton()
 		dlg.excludedAppsButton.Clicked().Attach(func() {
-			apps, err := pickExcludedApps(dlg, dlg.config.ExcludedApps)
+			current, vpnOnly := dlg.config.AppSelection()
+			apps, vpnOnly, disabled, err := pickAppSelection(dlg, current, vpnOnly, dlg.config.AppRoutingDisabled)
 			if showError(err, dlg) || apps == nil {
 				return
 			}
-			dlg.config.ExcludedApps = apps
+			dlg.config.SetAppSelection(apps, vpnOnly)
+			dlg.config.AppRoutingDisabled = disabled
 			dlg.updateExcludedAppsButton()
 		})
 	}
@@ -369,9 +372,13 @@ func (dlg *EditDialog) onSaveButtonClicked() {
 		return
 	}
 
-	cfg.ExcludedApps = dlg.config.ExcludedApps
-	if err := cfg.ValidateAppExclusions(); err != nil {
-		showErrorCustom(dlg, l18n.Sprintf("Invalid application exclusions"), err.Error())
+	cfg.SetAppSelection(dlg.config.AppSelection())
+	cfg.DisabledApps = append([]string(nil), dlg.config.DisabledApps...)
+	cfg.SharedSubnets = append([]string(nil), dlg.config.SharedSubnets...)
+	cfg.PruneDisabledApps()
+	cfg.AppRoutingDisabled = dlg.config.AppRoutingDisabled
+	if err := cfg.ValidateAppSelection(); err != nil {
+		showErrorCustom(dlg, ktext("Invalid application routing", "Недопустимая маршрутизация приложений"), kaskadErrorText(err))
 		return
 	}
 	dlg.config = *cfg
@@ -379,5 +386,11 @@ func (dlg *EditDialog) onSaveButtonClicked() {
 }
 
 func (dlg *EditDialog) updateExcludedAppsButton() {
-	dlg.excludedAppsButton.SetText(l18n.Sprintf("Excluded apps (%d)…", len(dlg.config.ExcludedApps)))
+	apps, vpnOnly := dlg.config.AppSelection()
+	dlg.blockUntunneledTrafficCB.SetEnabled(!vpnOnly || dlg.config.AppRoutingDisabled)
+	if vpnOnly {
+		dlg.excludedAppsButton.SetText(fmt.Sprintf(ktext("VPN-only apps (%d)…", "Только через VPN (%d)…"), len(apps)))
+	} else {
+		dlg.excludedAppsButton.SetText(l18n.Sprintf("Excluded apps (%d)…", len(apps)))
+	}
 }

@@ -14,6 +14,14 @@ for tool in "$go" "$windres" "$wixl" "$rsvg" "$msiinfo" "$msibuild" python3 curl
 done
 python3 -c 'from PIL import Image'
 
+appvpn_driver=${APP_VPN_DRIVER:-$root/installer/app-vpn-driver/mullvad-split-tunnel.sys}
+appvpn_hash=793dae44bfc91d88886b9e70a907c71978b6b2a493765d60e64b10e138de3b39
+if [[ ! -f $appvpn_driver ]] || ! printf '%s  %s\n' "$appvpn_hash" "$appvpn_driver" | sha256sum -c --status; then
+    printf 'Missing or changed experimental app VPN driver: %s\n' "$appvpn_driver" >&2
+    printf 'Rebuild it with installer/prepare-app-vpn-driver.sh and the WDK, sign it, then update installer/app-vpn-driver or set APP_VPN_DRIVER.\n' >&2
+    exit 1
+fi
+
 version=$(sed -n 's/^[[:space:]]*Number[[:space:]]*=[[:space:]]*"\([0-9.]*\)"$/\1/p' version/version.go)
 [[ $version =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { printf 'Invalid MSI version: %s\n' "$version" >&2; exit 1; }
 version_rc=${BASH_REMATCH[1]},${BASH_REMATCH[2]},${BASH_REMATCH[3]},0
@@ -41,12 +49,13 @@ fetch_checked() {
 fetch_checked "$root/.distfiles/wintun-0.14.1.zip" 'https://www.wintun.net/builds/wintun-0.14.1.zip' \
     07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51
 fetch_checked "$root/.distfiles/Mullvad-LICENSE-MPL.txt" \
-    'https://raw.githubusercontent.com/mullvad/win-split-tunnel/198ecde6e8cf547a01810b9ae87cefba562f7f99/LICENSE-MPL.txt' \
+    'https://raw.githubusercontent.com/mullvad/win-split-tunnel/0a0eb97f67d1dbcb3d08bda66d3b24f465d95475/LICENSE-MPL.txt' \
     66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172
 driver=$(bash installer/fetch-split-tunnel-driver.sh amd64 | tail -n 1)
 unzip -p .distfiles/wintun-0.14.1.zip wintun/bin/amd64/wintun.dll > "$stage/wintun.dll"
 unzip -p .distfiles/wintun-0.14.1.zip wintun/LICENSE.txt > "$stage/Wintun-LICENSE.txt"
 cp -- "$driver/mullvad-split-tunnel.sys" .distfiles/Mullvad-LICENSE-MPL.txt "$stage/"
+cp -- "$appvpn_driver" "$stage/app-vpn-driver.sys"
 
 mkdir -p "$stage/ui/icon"
 cp -- resources.rc manifest.xml "$stage/"
@@ -111,7 +120,12 @@ for i, line in enumerate(rows):
         fields[4] = version + '.0'
         rows[i] = '\t'.join(fields) + '\r\n'
     elif fields and fields[0] == 'DriverSys':
-        fields[4] = '1.2.5.0'
+        fields[4] = '1.3.0.0'
+        rows[i] = '\t'.join(fields) + '\r\n'
+    elif fields and fields[0] == 'AppVPNDriverSys':
+        # The image reports 1.3.0.0; a higher MSI version forces replacement
+        # of an earlier experimental build with the same binary version.
+        fields[4] = '1.3.0.1'
         rows[i] = '\t'.join(fields) + '\r\n'
 with open(path, 'w', encoding='utf-8', newline='') as target:
     target.writelines(rows)

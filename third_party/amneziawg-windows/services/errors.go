@@ -22,6 +22,7 @@ const (
 	ErrorUAPIListen
 	ErrorDNSLookup
 	ErrorFirewall
+	ErrorSplitTunnelConflict
 	ErrorDeviceSetConfig
 	ErrorBindSocketsToDefaultRoutes
 	ErrorSetNetConfig
@@ -31,6 +32,7 @@ const (
 	ErrorDropPrivileges
 	ErrorRunScript
 	ErrorWin32
+	ErrorAppVPNDriver
 )
 
 func (e Error) Error() string {
@@ -51,6 +53,10 @@ func (e Error) Error() string {
 		return "Unable to resolve one or more DNS hostname endpoints"
 	case ErrorFirewall:
 		return "Unable to enable firewall rules"
+	case ErrorSplitTunnelConflict:
+		return "Application split tunneling is unavailable: another VPN client's split tunnel driver is installed"
+	case ErrorAppVPNDriver:
+		return "Unable to activate the experimental VPN-only app driver"
 	case ErrorDeviceSetConfig:
 		return "Unable to set device configuration"
 	case ErrorBindSocketsToDefaultRoutes:

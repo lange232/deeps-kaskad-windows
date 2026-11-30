@@ -75,7 +75,11 @@ func LoadFromPath(path string) (*Config, error) {
 		if err != nil {
 			return nil, err
 		}
-		text, apps, err := unpackAppExclusions(string(bytes))
+		text, apps, offApps, vpnOnly, disabled, err := unpackAppSelection(string(bytes))
+		if err != nil {
+			return nil, err
+		}
+		text, subnets, err := unpackSharedSubnets(text)
 		if err != nil {
 			return nil, err
 		}
@@ -83,7 +87,10 @@ func LoadFromPath(path string) (*Config, error) {
 		if err != nil {
 			return nil, err
 		}
-		config.ExcludedApps = apps
+		config.SetAppSelection(apps, vpnOnly)
+		config.DisabledApps = offApps
+		config.AppRoutingDisabled = disabled
+		config.SharedSubnets = subnets
 		return config, nil
 	}
 	return FromWgQuickWithUnknownEncoding(string(bytes), name)
@@ -119,10 +126,16 @@ func (config *Config) Save(overwrite bool) error {
 		return err
 	}
 	filename := filepath.Join(configFileDir, config.Name+configFileSuffix)
-	if err := config.ValidateAppExclusions(); err != nil {
+	if err := config.ValidateAppSelection(); err != nil {
 		return err
 	}
-	bytes, err := packAppExclusions(config.ToWgQuick(), config.ExcludedApps)
+	config.PruneDisabledApps()
+	apps, vpnOnly := config.AppSelection()
+	payload, err := packSharedSubnets(config.ToWgQuick(), config.SharedSubnets)
+	if err != nil {
+		return err
+	}
+	bytes, err := packAppSelection(payload, apps, config.DisabledApps, vpnOnly, config.AppRoutingDisabled)
 	if err != nil {
 		return err
 	}

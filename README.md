@@ -18,7 +18,7 @@ MinGW headers for the resource compiler:
 WINDRES_CPP=cpp WINDRES_INCLUDE=/usr/share/mingw-w64/include make msi
 ```
 
-The build downloads checksum-verified Wintun and split-tunnel driver assets into `.distfiles/`. The MSI is written to `dist/deeps-kaskad-<version>-x64.msi`. No adjacent source checkouts, VM access, signing keys or panel credentials are required. Tool locations can be supplied through `GO`, `WINDRES`, `WIXL` and `RSVG_CONVERT`; `WINDRES_CPP` and `WINDRES_INCLUDE` are available for separately installed MinGW binutils and headers.
+The build downloads checksum-verified Wintun and split-tunnel driver assets into `.distfiles/`. The experimental VPN-only driver image is checked in at `installer/app-vpn-driver/mullvad-split-tunnel.sys` and verified by SHA-256 during `make msi`; see [Selected apps through VPN](docs/app-vpn-driver.md). The MSI is written to `dist/deeps-kaskad-<version>-x64.msi`. No adjacent source checkouts, VM access, signing keys or panel credentials are required. Tool locations can be supplied through `GO`, `WINDRES`, `WIXL` and `RSVG_CONVERT`; `WINDRES_CPP` and `WINDRES_INCLUDE` are available for separately installed MinGW binutils and headers.
 
 See [Kaskad on Windows](docs/kaskad.md) and [Windows app exclusions](docs/app-split-tunnel.md) for details.
 

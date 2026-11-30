@@ -310,6 +310,8 @@ const (
 	kButtonSubnetOn
 	kButtonToggleOff
 	kButtonToggleOn
+	kButtonAppEdit
+	kButtonAppTrash
 )
 
 var sidebarTunnelStates = make(map[win.HWND]manager.TunnelState)
@@ -477,7 +479,7 @@ func drawKaskadButton(hwnd, msg, wp, lp, id, primary uintptr) uintptr {
 				kRoundedButton(draw.HDC, rect, kSurface, bg, curve)
 			case kButtonLink:
 				kFill(draw.HDC, rect, kSurface)
-			case kButtonToggleOff, kButtonToggleOn:
+			case kButtonToggleOff, kButtonToggleOn, kButtonAppEdit, kButtonAppTrash:
 				kFill(draw.HDC, rect, kCard)
 			case kButtonSidebarOff, kButtonSidebarOn:
 				kRoundedButton(draw.HDC, rect, kBackground, bg, curve)
@@ -551,6 +553,8 @@ func drawKaskadButton(hwnd, msg, wp, lp, id, primary uintptr) uintptr {
 				x, y := (rect.Left+rect.Right)/2, (rect.Top+rect.Bottom)/2
 				track := win.RECT{Left: x - dp(21), Right: x + dp(21), Top: y - dp(9), Bottom: y + dp(9)}
 				drawKaskadToggle(draw.HDC, track, primary == kButtonToggleOn, fg == 0x969696, dp)
+			case kButtonAppEdit, kButtonAppTrash:
+				win.DrawTextEx(draw.HDC, &text[0], -1, &rect, flags|win.DT_CENTER, nil)
 			default:
 				win.DrawTextEx(draw.HDC, &text[0], -1, &rect, flags|win.DT_CENTER, nil)
 			}

@@ -1,0 +1,148 @@
+--- a/src/ipaddr.h
++++ b/src/ipaddr.h
+@@ -3,6 +3,14 @@
+ #include <inaddr.h>
+ #include <in6addr.h>
+ 
++#define ST_MAX_SHARED_SUBNETS 32
++
++typedef struct tag_ST_SHARED_SUBNET
++{
++	unsigned long Network;
++	unsigned long PrefixLength;
++} ST_SHARED_SUBNET;
++
+ typedef struct tag_ST_IP_ADDRESSES
+ {
+ 	IN_ADDR TunnelIpv4;
+@@ -13,10 +21,13 @@
+ 
+ 	// Zero disarms the policy. Keep the LUID when an address is lost.
+ 	unsigned __int64 TunnelLuid;
++	unsigned long SharedSubnetCount;
++	unsigned long Reserved;
++	ST_SHARED_SUBNET SharedSubnets[ST_MAX_SHARED_SUBNETS];
+ }
+ ST_IP_ADDRESSES;
+ 
+-static_assert(sizeof(ST_IP_ADDRESSES) == 48, "Unexpected DEEPS KASKAD address request layout");
++static_assert(sizeof(ST_IP_ADDRESSES) == 312, "Unexpected DEEPS KASKAD address request layout");
+ 
+ namespace ip
+ {
+--- a/src/ioctl.cpp
++++ b/src/ioctl.cpp
+@@ -28,7 +28,7 @@
+ 	SET_CONFIGURATION = sizeof(ST_CONFIGURATION_HEADER),
+ 	GET_CONFIGURATION = sizeof(SIZE_T),
+ 	REGISTER_PROCESSES = sizeof(ST_PROCESS_DISCOVERY_HEADER),
+-	REGISTER_IP_ADDRESSES = sizeof(ST_IP_ADDRESSES),
++	REGISTER_IP_ADDRESSES = 48,
+ 	GET_IP_ADDRESSES = sizeof(ST_IP_ADDRESSES),
+ 	GET_STATE = sizeof(SIZE_T),
+     QUERY_PROCESS = sizeof(ST_QUERY_PROCESS),
+@@ -578,7 +578,9 @@
+ )
+ {
+     //
+-    // If there's no config registered we just store the addresses and succeed.
++    // If there's no config registered and no shared subnet policy, just store
++    // the addresses and succeed. An empty image set is still a valid policy
++    // when shared subnets are present: every other application is excluded.
+     //
+     // No need to access the configuration exclusively:
+     //
+@@ -586,7 +588,8 @@
+     // - Config is only read from, not written to.
+     //
+ 
+-    if (registeredimage::IsEmpty(Context->RegisteredImage.Instance))
++    if (registeredimage::IsEmpty(Context->RegisteredImage.Instance)
++        && newIpAddresses->SharedSubnetCount == 0)
+     {
+         Context->IpAddresses = *newIpAddresses;
+ 
+@@ -1024,13 +1024,6 @@
+     auto entry = (ST_CONFIGURATION_ENTRY*)(header + 1);
+     auto stringBuffer = (UCHAR*)(entry + header->NumEntries);
+ 
+-    if (header->NumEntries == 0)
+-    {
+-        DbgPrint("Cannot assign empty configuration\n");
+-
+-        return STATUS_INVALID_PARAMETER;
+-    }
+-
+     //
+     // Create new instance for storing image names.
+     //
+@@ -1419,14 +1412,34 @@
+         return status;
+     }
+ 
+-    if (bufferLength != sizeof(ST_IP_ADDRESSES))
++    if (bufferLength != 48 && bufferLength != sizeof(ST_IP_ADDRESSES))
+     {
+         DbgPrint("Invalid data provided to IOCTL_ST_REGISTER_IP_ADDRESSES\n");
+ 
+         return STATUS_INVALID_PARAMETER;
+     }
+ 
+-    auto newIpAddresses = (ST_IP_ADDRESSES*)buffer;
++    ST_IP_ADDRESSES normalizedAddresses = {};
++    RtlCopyMemory(&normalizedAddresses, buffer, bufferLength);
++    auto newIpAddresses = &normalizedAddresses;
++    if (newIpAddresses->Reserved != 0 || newIpAddresses->SharedSubnetCount > ST_MAX_SHARED_SUBNETS)
++    {
++        return STATUS_INVALID_PARAMETER;
++    }
++    for (unsigned long i = 0; i < newIpAddresses->SharedSubnetCount; ++i)
++    {
++        const auto &subnet = newIpAddresses->SharedSubnets[i];
++        if (subnet.PrefixLength == 0 || subnet.PrefixLength > 32)
++        {
++            return STATUS_INVALID_PARAMETER;
++        }
++        const auto mask = subnet.PrefixLength == 32 ? 0xffffffffUL
++            : 0xffffffffUL << (32 - subnet.PrefixLength);
++        if ((subnet.Network & mask) != subnet.Network)
++        {
++            return STATUS_INVALID_PARAMETER;
++        }
++    }
+ 
+     //
+     // New addresses seem OK, branch on current state.
+--- a/src/firewall/callouts.cpp
++++ b/src/firewall/callouts.cpp
+@@ -1076,6 +1076,30 @@
+ 		|| FixedValues->layerId == FWPS_LAYER_ALE_AUTH_RECV_ACCEPT_V4;
+ 	const auto ready = ipv4 ? ip::ValidTunnelIpv4Address(&addresses)
+ 		: ip::ValidTunnelIpv6Address(&addresses);
++	// A panel-managed subnet is available to every application, but only
++	// when this flow is actually routed through the VPN interface. Never
++	// permit it on the uplink as that would leak private traffic.
++	if (ipv4 && onTunnel && ready)
++	{
++		AuthLayerValueIndices subnetIndices = {0};
++		if (GetAuthLayerValueIndices(FixedValues->layerId, &subnetIndices))
++		{
++			const auto &remote = FixedValues->incomingValue[subnetIndices.RemoteAddress].value;
++			if (remote.type == FWP_UINT32)
++			{
++				for (unsigned long i = 0; i < addresses.SharedSubnetCount && i < ST_MAX_SHARED_SUBNETS; ++i)
++				{
++					const auto &subnet = addresses.SharedSubnets[i];
++					const auto mask = subnet.PrefixLength == 32 ? 0xffffffffUL
++						: 0xffffffffUL << (32 - subnet.PrefixLength);
++					if ((remote.uint32 & mask) == subnet.Network)
++					{
++						return;
++					}
++				}
++			}
++		}
++	}
+ 	// The per-image filter covers an application already tracked by the
+ 	// process registry, even when reauthorization does not supply a PID.
+ 	const auto trackedImage = Filter->numFilterConditions != 0;

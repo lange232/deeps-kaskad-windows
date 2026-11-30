@@ -13,6 +13,7 @@ import (
 
 	"deepskaskad/windows/kaskad"
 	"deepskaskad/windows/manager"
+	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 	"github.com/lxn/walk"
 )
 
@@ -94,7 +95,7 @@ func TestKaskadCabinetPreview(t *testing.T) {
 	p.setOwnApps([]string{
 		`C:\Program Files\Telegram Desktop\Telegram.exe`,
 		`C:\Games\Steam\steam.exe`,
-	}, true)
+	}, true, false, false)
 	p.cabinet.exits.setRows([]kaskad.Exit{
 		{ID: 1, Name: "Амстердам", Country: "Нидерланды", Alive: &yes, Current: &yes, StatusFresh: true, RTTMS: &first},
 		{ID: 2, Name: "Хельсинки", Country: "Финляндия", Alive: &yes, Current: &no, StatusFresh: true, RTTMS: &second},
@@ -107,6 +108,17 @@ func TestKaskadCabinetPreview(t *testing.T) {
 		p.cabinet.subnets.toggle(1)
 	}
 	p.updateDashboard()
+	if os.Getenv("KASKAD_APPS_PREVIEW") == "1" {
+		preview := conf.Config{Name: "omega"}
+		preview.SetAppSelection([]string{
+			`C:\Windows\System32\notepad.exe`,
+			`C:\Windows\explorer.exe`,
+			`C:\Windows\System32\mspaint.exe`,
+		}, true)
+		preview.DisabledApps = []string{`C:\Windows\System32\mspaint.exe`}
+		p.appsView.setConfig(preview, p.settings.OwnTunnelKey)
+		w.showKaskadApps()
+	}
 
 	timer := time.AfterFunc(10*time.Minute, func() {
 		w.Synchronize(func() { walk.App().Exit(0) })

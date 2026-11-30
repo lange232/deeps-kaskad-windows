@@ -2,6 +2,7 @@ package firewall
 
 import (
 	"encoding/binary"
+	"errors"
 	"log"
 	"net"
 	"syscall"
@@ -10,7 +11,56 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+const (
+	fwpErrSubLayerNotFound = 0x80320007
+	fwpErrAlreadyExists    = 0x80320009
+)
+
+var procFwpmSubLayerGetByKey0 = modfwpuclnt.NewProc("FwpmSubLayerGetByKey0")
 var procFwpmSubLayerDeleteByKey0 = modfwpuclnt.NewProc("FwpmSubLayerDeleteByKey0")
+
+// createdSharedSublayers lists only the sublayers this session created, so
+// shutdown never removes a sublayer owned by another VPN client.
+var createdSharedSublayers []windows.GUID
+
+func sublayerExists(session uintptr, key windows.GUID) (bool, error) {
+	var layer *wtFwpmSublayer0
+	code, _, _ := syscall.SyscallN(procFwpmSubLayerGetByKey0.Addr(), session,
+		uintptr(unsafe.Pointer(&key)), uintptr(unsafe.Pointer(&layer)))
+	switch uint32(code) {
+	case 0:
+		if layer != nil {
+			fwpmFreeMemory0(unsafe.Pointer(&layer))
+		}
+		return true, nil
+	case fwpErrSubLayerNotFound:
+		return false, nil
+	default:
+		return false, &wfpCodeError{call: "FwpmSubLayerGetByKey0", name: "app split tunnel", code: uint32(code)}
+	}
+}
+
+func ensureSharedSublayer(session uintptr, key windows.GUID, name, description string, weight uint16) error {
+	exists, err := sublayerExists(session, key)
+	if err != nil {
+		return err
+	}
+	if exists {
+		log.Printf("Reusing existing WFP sublayer %q", name)
+		return nil
+	}
+	err = registerSublayer(session, nil, key, name, description, weight)
+	var failure *wfpCodeError
+	if errors.As(err, &failure) && failure.code == fwpErrAlreadyExists {
+		log.Printf("WFP sublayer %q already exists", name)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	createdSharedSublayers = append(createdSharedSublayers, key)
+	return nil
+}
 
 func permitManagementSSH(session uintptr, base *baseObjects, ip net.IP) error {
 	conditions := []wtFwpmFilterCondition0{
@@ -37,18 +87,32 @@ func permitManagementSSH(session uintptr, base *baseObjects, ip net.IP) error {
 	return nil
 }
 
-func openSharedSublayers() error {
+func PrepareAppVPNSublayers() error {
+	return openSharedSublayers(true)
+}
+
+func openSharedSublayers(vpnOnly bool) error {
+	if sharedSublayerSession != 0 {
+		return errors.New("application split tunnel sublayers are already enabled")
+	}
+	layers := SplitTunnelSublayers(vpnOnly)
+	name := "App split tunnel"
+	if vpnOnly {
+		name = "DEEPS KASKAD VPN-only apps"
+	}
 	session, err := createWfpSessionWithFlags(0)
 	if err != nil {
 		return err
 	}
 	err = runTransaction(session, func(session uintptr) error {
-		if err := registerSublayer(session, nil, splitBaseline, "App split tunnel filters", ^uint16(0)); err != nil {
+		createdSharedSublayers = createdSharedSublayers[:0]
+		if err := ensureSharedSublayer(session, layers[0], name+" filters", "Baseline application routing filters", ^uint16(0)); err != nil {
 			return err
 		}
-		return registerSublayer(session, nil, splitDNS, "App split tunnel DNS filters", ^uint16(0)-1)
+		return ensureSharedSublayer(session, layers[1], name+" DNS filters", "DNS filters for application routing", ^uint16(0)-1)
 	})
 	if err != nil {
+		createdSharedSublayers = createdSharedSublayers[:0]
 		fwpmEngineClose0(session)
 		return err
 	}
@@ -58,15 +122,17 @@ func openSharedSublayers() error {
 
 func closeSharedSublayers() {
 	if sharedSublayerSession == 0 {
+		createdSharedSublayers = createdSharedSublayers[:0]
 		return
 	}
 	session := sharedSublayerSession
 	sharedSublayerSession = 0
 	defer fwpmEngineClose0(session)
-	for _, key := range []*windows.GUID{&splitDNS, &splitBaseline} {
-		code, _, _ := syscall.SyscallN(procFwpmSubLayerDeleteByKey0.Addr(), session, uintptr(unsafe.Pointer(key)))
+	for _, key := range createdSharedSublayers {
+		code, _, _ := syscall.SyscallN(procFwpmSubLayerDeleteByKey0.Addr(), session, uintptr(unsafe.Pointer(&key)))
 		if code != 0 {
-			log.Printf("Could not remove app split tunnel sublayer: %#x", code)
+			log.Printf("Could not remove app split tunnel sublayer: %#x", uint32(code))
 		}
 	}
+	createdSharedSublayers = createdSharedSublayers[:0]
 }

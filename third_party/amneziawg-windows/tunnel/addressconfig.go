@@ -58,8 +58,24 @@ func cleanupAddressesOnDisconnectedInterfaces(family winipcfg.AddressFamily, add
 	}
 }
 
+func appVPNDefaultRoute(family winipcfg.AddressFamily) winipcfg.RouteData {
+	zero := net.IPv6zero
+	bits := 128
+	if family == windows.AF_INET {
+		zero = net.IPv4zero.To4()
+		bits = 32
+	}
+	return winipcfg.RouteData{
+		Destination: net.IPNet{IP: zero, Mask: net.CIDRMask(0, bits)},
+		NextHop:     zero,
+		Metric:      9999,
+	}
+}
+
 func configureInterface(family winipcfg.AddressFamily, conf *conf.Config, tun *tun.NativeTun) error {
 	luid := winipcfg.LUID(tun.LUID())
+	// A disabled application policy must use the normal profile routes and DNS.
+	vpnOnly := conf.VPNOnlyRouting()
 
 	estimatedRouteCount := 0
 	for _, peer := range conf.Peers {
@@ -70,6 +86,11 @@ func configureInterface(family winipcfg.AddressFamily, conf *conf.Config, tun *t
 	var haveV4Address, haveV6Address bool
 	for i, addr := range conf.Interface.Addresses {
 		addresses[i] = addr.IPNet()
+		if vpnOnly {
+			// A connected subnet route would outrank the direct default route.
+			bits := int(addr.Bits())
+			addresses[i].Mask = net.CIDRMask(bits, bits)
+		}
 		if addr.Bits() == 32 {
 			haveV4Address = true
 		} else if addr.Bits() == 128 {
@@ -79,28 +100,51 @@ func configureInterface(family winipcfg.AddressFamily, conf *conf.Config, tun *t
 
 	foundDefault4 := false
 	foundDefault6 := false
-	for _, peer := range conf.Peers {
-		for _, allowedip := range peer.AllowedIPs {
-			allowedip.MaskSelf()
-			if (allowedip.Bits() == 32 && !haveV4Address) || (allowedip.Bits() == 128 && !haveV6Address) {
-				continue
-			}
-			route := winipcfg.RouteData{
-				Destination: allowedip.IPNet(),
-				Metric:      0,
-			}
-			if allowedip.Bits() == 32 {
-				if allowedip.Cidr == 0 {
-					foundDefault4 = true
-				}
-				route.NextHop = net.IPv4zero
-			} else if allowedip.Bits() == 128 {
-				if allowedip.Cidr == 0 {
-					foundDefault6 = true
-				}
-				route.NextHop = net.IPv6zero
+	if vpnOnly {
+		// Only sockets bound to the tunnel source should need this high-cost
+		// default route. AllowedIPs still applies inside WireGuard. With every
+		// application switched off there are no such sockets, so no route is
+		// installed and nothing is captured by the tunnel.
+		if len(conf.ActiveApps()) == 0 && len(conf.SharedSubnets) == 0 {
+			haveV4Address, haveV6Address = false, false
+		}
+		if haveV4Address {
+			routes = append(routes, appVPNDefaultRoute(windows.AF_INET))
+		}
+		if haveV6Address {
+			routes = append(routes, appVPNDefaultRoute(windows.AF_INET6))
+		}
+		for _, value := range conf.SharedSubnets {
+			route, err := appVPNSharedSubnetRoute(value)
+			if err != nil {
+				return err
 			}
 			routes = append(routes, route)
+		}
+	} else {
+		for _, peer := range conf.Peers {
+			for _, allowedip := range peer.AllowedIPs {
+				allowedip.MaskSelf()
+				if (allowedip.Bits() == 32 && !haveV4Address) || (allowedip.Bits() == 128 && !haveV6Address) {
+					continue
+				}
+				route := winipcfg.RouteData{
+					Destination: allowedip.IPNet(),
+					Metric:      0,
+				}
+				if allowedip.Bits() == 32 {
+					if allowedip.Cidr == 0 {
+						foundDefault4 = true
+					}
+					route.NextHop = net.IPv4zero
+				} else if allowedip.Bits() == 128 {
+					if allowedip.Cidr == 0 {
+						foundDefault6 = true
+					}
+					route.NextHop = net.IPv6zero
+				}
+				routes = append(routes, route)
+			}
 		}
 	}
 
@@ -139,9 +183,8 @@ func configureInterface(family winipcfg.AddressFamily, conf *conf.Config, tun *t
 		deduplicatedRoutes = append(deduplicatedRoutes, &routes[i])
 	}
 
-	if !conf.Interface.TableOff {
-		err = luid.SetRoutesForFamily(family, deduplicatedRoutes)
-		if err != nil {
+	if !vpnOnly && !conf.Interface.TableOff {
+		if err := luid.SetRoutesForFamily(family, deduplicatedRoutes); err != nil {
 			return err
 		}
 	}
@@ -167,9 +210,20 @@ func configureInterface(family winipcfg.AddressFamily, conf *conf.Config, tun *t
 		ipif.DadTransmits = 0
 		ipif.RouterDiscoveryBehavior = winipcfg.RouterDiscoveryDisabled
 	}
+	if vpnOnly {
+		ipif.WeakHostSend = false
+		ipif.WeakHostReceive = false
+	}
 	err = ipif.Set()
 	if err != nil {
 		return err
+	}
+	if vpnOnly {
+		if err := luid.SetRoutesForFamily(family, deduplicatedRoutes); err != nil {
+			return err
+		}
+		// The shared Windows resolver cannot be routed per application here.
+		return luid.SetDNS(family, nil, nil)
 	}
 
 	return luid.SetDNS(family, conf.Interface.DNS, conf.Interface.DNSSearch)

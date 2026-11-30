@@ -37,10 +37,14 @@ type HandshakeTime time.Duration
 type Bytes uint64
 
 type Config struct {
-	Name         string
-	Interface    Interface
-	Peers        []Peer
-	ExcludedApps []string
+	Name               string
+	Interface          Interface
+	Peers              []Peer
+	ExcludedApps       []string
+	IncludedApps       []string
+	DisabledApps       []string
+	AppRoutingDisabled bool
+	SharedSubnets      []string
 }
 
 type Interface struct {
@@ -309,6 +313,10 @@ func (conf *Config) DeduplicateNetworkEntries() {
 func (conf *Config) Redact() {
 	conf.Interface.PrivateKey = Key{}
 	conf.ExcludedApps = nil
+	conf.IncludedApps = nil
+	conf.DisabledApps = nil
+	conf.AppRoutingDisabled = false
+	conf.SharedSubnets = nil
 	for i := range conf.Peers {
 		conf.Peers[i].PublicKey = Key{}
 		conf.Peers[i].PresharedKey = Key{}

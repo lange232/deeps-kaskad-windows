@@ -847,9 +847,10 @@ func editCustomRoute(owner walk.Form, route kaskad.NamedRoute, editing bool) (ka
 // name and the prefix count.
 type customRouteList struct {
 	*walk.ListBox
-	rows     []kaskad.NamedRoute
-	brush    uintptr
-	onToggle func()
+	rows      []kaskad.NamedRoute
+	brush     uintptr
+	onToggle  func()
+	appPicker bool
 }
 
 var customRouteLists = make(map[win.HWND]*customRouteList)
@@ -1014,7 +1015,11 @@ func (d *customRouteList) draw(dis *win.DRAWITEMSTRUCT) {
 		win.SelectObject(dc, oldCheck)
 		win.DeleteObject(win.HGDIOBJ(checkPen))
 	}
-	drawRouteIcon(dc, row.Icon, r.Left+dp(30), cy-dp(9), dp(18))
+	if d.appPicker {
+		drawPickerAppIcon(dc, strings.TrimPrefix(row.Icon, "exe:"), r.Left+dp(30), cy-dp(9), dp(18))
+	} else {
+		drawRouteIcon(dc, row.Icon, r.Left+dp(30), cy-dp(9), dp(18))
+	}
 	font := win.SendMessage(d.Handle(), win.WM_GETFONT, 0, 0)
 	if font != 0 {
 		old := win.SelectObject(dc, win.HGDIOBJ(font))
@@ -1033,6 +1038,12 @@ func (d *customRouteList) draw(dis *win.DRAWITEMSTRUCT) {
 	text := routePrefixCount(len(row.CIDRs))
 	if row.Disabled {
 		text = ktext("off · ", "выкл · ") + text
+	}
+	if d.appPicker {
+		text = ""
+		if len(row.CIDRs) > 0 {
+			text = row.CIDRs[0]
+		}
 	}
 	win.DrawTextEx(dc, windows.StringToUTF16Ptr(text), -1, &count, win.DT_VCENTER|win.DT_SINGLELINE|win.DT_RIGHT|win.DT_END_ELLIPSIS|win.DT_NOPREFIX, nil)
 }

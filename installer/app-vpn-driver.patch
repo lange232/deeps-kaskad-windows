@@ -1,0 +1,1194 @@
+diff --git a/src/driverentry.cpp b/src/driverentry.cpp
+index 00dd06c..0c55251 100644
+--- a/src/driverentry.cpp
++++ b/src/driverentry.cpp
+@@ -36,8 +36,8 @@ EVT_WDF_DRIVER_UNLOAD StEvtDriverUnload;
+ 
+ #define ST_DEVICE_SECURITY_DESCRIPTOR SDDL_DEVOBJ_SYS_ALL_ADM_ALL
+ 
+-#define ST_DEVICE_NAME_STRING L"\\Device\\MULLVADSPLITTUNNEL"
+-#define ST_SYMBOLIC_NAME_STRING L"\\Global??\\MULLVADSPLITTUNNEL"
++#define ST_DEVICE_NAME_STRING L"\\Device\\DEEPSKASKADAPPVPN"
++#define ST_SYMBOLIC_NAME_STRING L"\\Global??\\DEEPSKASKADAPPVPN"
+ 
+ constexpr size_t MAX_IO_BUFFER_SIZE = 100000000; // 100 MB
+ 
+diff --git a/src/firewall/appfilters.cpp b/src/firewall/appfilters.cpp
+index fd4b492..f4619b4 100644
+--- a/src/firewall/appfilters.cpp
++++ b/src/firewall/appfilters.cpp
+@@ -362,26 +362,13 @@ AddTunnelBlockFiltersTx
+ 		filter.providerContextKey = ST_FW_PROVIDER_CONTEXT_KEY;
+ 
+ 		//
+-		// Conditions are:
+-		//
+-		// APP_ID == ImageName
+-		// LOCAL_ADDRESS == TunnelIp
+-		//
+-
+-		FWPM_FILTER_CONDITION0 cond[2];
+-
+-		cond[0].fieldKey = FWPM_CONDITION_ALE_APP_ID;
+-		cond[0].matchType = FWP_MATCH_EQUAL;
+-		cond[0].conditionValue.type = FWP_BYTE_BLOB_TYPE;
+-		cond[0].conditionValue.byteBlob = appIdPayload;
+-
+-		cond[1].fieldKey = FWPM_CONDITION_IP_LOCAL_ADDRESS;
+-		cond[1].matchType = FWP_MATCH_EQUAL;
+-		cond[1].conditionValue.type = FWP_UINT32;
+-		cond[1].conditionValue.uint32 = RtlUlongByteSwap(TunnelIpv4->s_addr);
+-
+-		filter.filterCondition = cond;
+-		filter.numFilterConditions = ARRAYSIZE(cond);
++		FWPM_FILTER_CONDITION0 cond = { 0 };
++		cond.fieldKey = FWPM_CONDITION_ALE_APP_ID;
++		cond.matchType = FWP_MATCH_EQUAL;
++		cond.conditionValue.type = FWP_BYTE_BLOB_TYPE;
++		cond.conditionValue.byteBlob = appIdPayload;
++		filter.filterCondition = &cond;
++		filter.numFilterConditions = 1;
+ 
+ 		status = FwpmFilterAdd0(WfpSession, &filter, NULL, OutboundFilterIdV4);
+ 
+@@ -438,26 +425,13 @@ AddTunnelBlockFiltersTx
+ 		filter.providerContextKey = ST_FW_PROVIDER_CONTEXT_KEY;
+ 
+ 		//
+-		// Conditions are:
+-		//
+-		// APP_ID == ImageName
+-		// LOCAL_ADDRESS == TunnelIp
+-		//
+-
+-		FWPM_FILTER_CONDITION0 cond[2];
+-
+-		cond[0].fieldKey = FWPM_CONDITION_ALE_APP_ID;
+-		cond[0].matchType = FWP_MATCH_EQUAL;
+-		cond[0].conditionValue.type = FWP_BYTE_BLOB_TYPE;
+-		cond[0].conditionValue.byteBlob = appIdPayload;
+-
+-		cond[1].fieldKey = FWPM_CONDITION_IP_LOCAL_ADDRESS;
+-		cond[1].matchType = FWP_MATCH_EQUAL;
+-		cond[1].conditionValue.type = FWP_BYTE_ARRAY16_TYPE;
+-		cond[1].conditionValue.byteArray16 = (FWP_BYTE_ARRAY16*)TunnelIpv6->u.Byte;
+-
+-		filter.filterCondition = cond;
+-		filter.numFilterConditions = ARRAYSIZE(cond);
++		FWPM_FILTER_CONDITION0 cond = { 0 };
++		cond.fieldKey = FWPM_CONDITION_ALE_APP_ID;
++		cond.matchType = FWP_MATCH_EQUAL;
++		cond.conditionValue.type = FWP_BYTE_BLOB_TYPE;
++		cond.conditionValue.byteBlob = appIdPayload;
++		filter.filterCondition = &cond;
++		filter.numFilterConditions = 1;
+ 
+ 		status = FwpmFilterAdd0(WfpSession, &filter, NULL, OutboundFilterIdV6);
+ 
+diff --git a/src/firewall/callouts.cpp b/src/firewall/callouts.cpp
+index 82404f8..ef0ca7d 100644
+--- a/src/firewall/callouts.cpp
++++ b/src/firewall/callouts.cpp
+@@ -137,8 +137,7 @@ UnregisterCallout
+ //
+ // Implements redirection for non-TCP socket binds.
+ // 
+-// If a bind is attempted (or implied) with target inaddr_any or the tunnel interface,
+-// we rewrite the bind to move it to the internet interface.
++// Bind selected processes to the tunnel address when this IP family is ready.
+ //
+ // This has the unfortunate effect that client sockets which are not explicitly bound
+ // to localhost are prevented from connecting to localhost.
+@@ -224,10 +223,10 @@ RewriteBind
+ 	{
+ 		auto bindTarget = (SOCKADDR_IN*)&(bindRequest->localAddressAndPort);
+ 
+-		if (IN4_IS_ADDR_UNSPECIFIED(&(bindTarget->sin_addr))
+-			|| IN4_ADDR_EQUAL(&(bindTarget->sin_addr), &(Context->IpAddresses.Addresses.TunnelIpv4)))
++		if (!IN4_IS_ADDR_LOOPBACK(&bindTarget->sin_addr)
++			&& ip::ValidTunnelIpv4Address(&Context->IpAddresses.Addresses))
+ 		{
+-			const auto newTarget = &Context->IpAddresses.Addresses.InternetIpv4;
++			const auto newTarget = &Context->IpAddresses.Addresses.TunnelIpv4;
+ 
+ 			LogBindRedirect(HANDLE(MetaValues->processId), bindTarget, newTarget);
+ 
+@@ -240,12 +239,10 @@ RewriteBind
+ 	{
+ 		auto bindTarget = (SOCKADDR_IN6*)&(bindRequest->localAddressAndPort);
+ 
+-		static const IN6_ADDR IN6_ADDR_ANY = { 0 };
+-		
+-		if (IN6_ADDR_EQUAL(&(bindTarget->sin6_addr), &IN6_ADDR_ANY)
+-			|| IN6_ADDR_EQUAL(&(bindTarget->sin6_addr), &(Context->IpAddresses.Addresses.TunnelIpv6)))
++		if (!IN6_IS_ADDR_LOOPBACK(&bindTarget->sin6_addr)
++			&& ip::ValidTunnelIpv6Address(&Context->IpAddresses.Addresses))
+ 		{
+-			const auto newTarget = &Context->IpAddresses.Addresses.InternetIpv6;
++			const auto newTarget = &Context->IpAddresses.Addresses.TunnelIpv6;
+ 
+ 			LogBindRedirect(HANDLE(MetaValues->processId), bindTarget, newTarget);
+ 
+@@ -426,44 +423,6 @@ CalloutClassifyBind
+ 	};
+ }
+ 
+-bool
+-LocalAddress(const IN_ADDR *addr)
+-{
+-	return IN4_IS_ADDR_LOOPBACK(addr) // 127/8
+-		|| IN4_IS_ADDR_LINKLOCAL(addr) // 169.254/16
+-		|| IN4_IS_ADDR_RFC1918(addr) // 10/8, 172.16/12, 192.168/16
+-		|| IN4_IS_ADDR_MC_LINKLOCAL(addr) // 224.0.0/24
+-		|| IN4_IS_ADDR_MC_ADMINLOCAL(addr) // 239.255/16
+-		|| IN4_IS_ADDR_MC_SITELOCAL(addr) // 239/8
+-		|| IN4_IS_ADDR_BROADCAST(addr) // 255.255.255.255
+-	;
+-}
+-
+-bool
+-IN6_IS_ADDR_ULA(const IN6_ADDR *a)
+-{
+-    return (a->s6_bytes[0] == 0xfd);
+-
+-}
+-
+-bool
+-IN6_IS_ADDR_MC_NON_GLOBAL(const IN6_ADDR *a)
+-{
+-	return IN6_IS_ADDR_MULTICAST(a)
+-		&& !IN6_IS_ADDR_MC_GLOBAL(a);
+-}
+-
+-bool
+-LocalAddress(const IN6_ADDR *addr)
+-{
+-	return IN6_IS_ADDR_LOOPBACK(addr) // ::1/128
+-		|| IN6_IS_ADDR_LINKLOCAL(addr) // fe80::/10
+-		|| IN6_IS_ADDR_SITELOCAL(addr) // fec0::/10
+-		|| IN6_IS_ADDR_ULA(addr) // fd00::/8
+-		|| IN6_IS_ADDR_MC_NON_GLOBAL(addr) // ff00::/8 && !(ffxe::/16)
+-	;
+-}
+-
+ //
+ // RewriteConnection()
+ //
+@@ -505,8 +464,9 @@ RewriteConnection
+ 		auto localAddress = reinterpret_cast<const IN_ADDR*>(&rawLocalAddress);
+ 		auto remoteAddress = reinterpret_cast<const IN_ADDR*>(&rawRemoteAddress);
+ 
+-		const auto shouldRedirect = IN4_ADDR_EQUAL(localAddress, &ipAddresses.TunnelIpv4)
+-			|| !LocalAddress(remoteAddress);
++		const auto shouldRedirect = !IN4_IS_ADDR_LOOPBACK(remoteAddress)
++			&& ip::ValidTunnelIpv4Address(&ipAddresses)
++			&& !IN4_ADDR_EQUAL(localAddress, &ipAddresses.TunnelIpv4);
+ 
+ 		const auto localPort = FixedValues->incomingValue[
+ 			FWPS_FIELD_ALE_CONNECT_REDIRECT_V4_IP_LOCAL_PORT].value.uint16;
+@@ -533,7 +493,7 @@ RewriteConnection
+ 			HANDLE(MetaValues->processId),
+ 			localAddress,
+ 			localPort,
+-			&ipAddresses.InternetIpv4,
++			&ipAddresses.TunnelIpv4,
+ 			remoteAddress,
+ 			remotePort
+ 		);
+@@ -546,8 +506,9 @@ RewriteConnection
+ 		auto remoteAddress = reinterpret_cast<const IN6_ADDR*>(FixedValues->incomingValue[
+ 			FWPS_FIELD_ALE_CONNECT_REDIRECT_V6_IP_REMOTE_ADDRESS].value.byteArray16);
+ 
+-		const auto shouldRedirect = IN6_ADDR_EQUAL(localAddress, &ipAddresses.TunnelIpv6)
+-			|| !LocalAddress(remoteAddress);
++		const auto shouldRedirect = !IN6_IS_ADDR_LOOPBACK(remoteAddress)
++			&& ip::ValidTunnelIpv6Address(&ipAddresses)
++			&& !IN6_ADDR_EQUAL(localAddress, &ipAddresses.TunnelIpv6);
+ 
+ 		const auto localPort = FixedValues->incomingValue[
+ 			FWPS_FIELD_ALE_CONNECT_REDIRECT_V6_IP_LOCAL_PORT].value.uint16;
+@@ -574,14 +535,14 @@ RewriteConnection
+ 			HANDLE(MetaValues->processId),
+ 			localAddress,
+ 			localPort,
+-			&ipAddresses.InternetIpv6,
++			&ipAddresses.TunnelIpv6,
+ 			remoteAddress,
+ 			remotePort
+ 		);
+ 	}
+ 
+ 	//
+-	// Patch local address to force connection off of tunnel interface.
++	// Bind the connection to the VPN source address before route selection.
+ 	//
+ 
+ 	UINT64 classifyHandle = 0;
+@@ -647,12 +608,12 @@ RewriteConnection
+ 	if (ipv4)
+ 	{
+ 		auto localDetails = (SOCKADDR_IN*)&connectRequest->localAddressAndPort;
+-		localDetails->sin_addr = ipAddresses.InternetIpv4;
++		localDetails->sin_addr = ipAddresses.TunnelIpv4;
+ 	}
+ 	else
+ 	{
+ 		auto localDetails = (SOCKADDR_IN6*)&connectRequest->localAddressAndPort;
+-		localDetails->sin6_addr = ipAddresses.InternetIpv6;
++		localDetails->sin6_addr = ipAddresses.TunnelIpv6;
+ 	}
+ 
+ 	ClassificationApplySoftPermit(ClassifyOut);
+@@ -671,9 +632,7 @@ Cleanup_handle:
+ //
+ // Adjust properties on new TCP connections.
+ //
+-// If an app is marked for splitting, and if a new connection is explicitly made on the
+-// tunnel interface, or can be assumed to be routed through the tunnel interface,
+-// then move the connection to the Internet connected interface (LAN interface usually).
++// Select the VPN source for new non-loopback connections from marked processes.
+ //
+ // FWPS_LAYER_ALE_CONNECT_REDIRECT_V4
+ // FWPS_LAYER_ALE_CONNECT_REDIRECT_V6
+@@ -818,6 +777,22 @@ struct AuthLayerValueIndices
+ 	SIZE_T RemotePort;
+ };
+ 
++const FWP_VALUE0&
++AuthInterface(const FWPS_INCOMING_VALUES0 *Values)
++{
++	switch (Values->layerId)
++	{
++		case FWPS_LAYER_ALE_AUTH_CONNECT_V4:
++			return Values->incomingValue[FWPS_FIELD_ALE_AUTH_CONNECT_V4_IP_NEXTHOP_INTERFACE].value;
++		case FWPS_LAYER_ALE_AUTH_CONNECT_V6:
++			return Values->incomingValue[FWPS_FIELD_ALE_AUTH_CONNECT_V6_IP_NEXTHOP_INTERFACE].value;
++		case FWPS_LAYER_ALE_AUTH_RECV_ACCEPT_V4:
++			return Values->incomingValue[FWPS_FIELD_ALE_AUTH_RECV_ACCEPT_V4_IP_ARRIVAL_INTERFACE].value;
++		default:
++			return Values->incomingValue[FWPS_FIELD_ALE_AUTH_RECV_ACCEPT_V6_IP_ARRIVAL_INTERFACE].value;
++	}
++}
++
+ bool
+ GetAuthLayerValueIndices
+ (
+@@ -1028,16 +1003,8 @@ CalloutPermitSplitApps
+ //
+ // CalloutBlockSplitApps()
+ //
+-// For processes just now being split, it could be the case that they have existing
+-// long-lived connections inside the tunnel.
+-//
+-// These connections need to be blocked to ensure the process exists on
+-// only one side of the tunnel.
+-//
+-// Additionally, block any processes which have not been evaluated.
+-//
+-// This normally isn't required because earlier callouts re-auth until the process
+-// is categorized, but it makes sense as a safety measure.
++// Selected flows must use the VPN interface. Other flows cannot use it.
++// A loopback connection never leaves this host.
+ //
+ // FWPS_LAYER_ALE_AUTH_CONNECT_V4
+ // FWPS_LAYER_ALE_AUTH_CONNECT_V6
+@@ -1086,24 +1053,35 @@ CalloutBlockSplitApps
+ 
+ 	ClassificationReset(ClassifyOut);
+ 
+-	if (!FWPS_IS_METADATA_FIELD_PRESENT(MetaValues, FWPS_METADATA_FIELD_PROCESS_ID))
+-	{
+-		DbgPrint("Failed to complete auth processing because PID was not provided\n");
+-
+-		return;
+-	}
+-
+ 	const CALLBACKS &callbacks = context->Callbacks;
+-
+-	const auto verdict = callbacks.QueryProcess(HANDLE(MetaValues->processId), callbacks.Context);
++	const auto hasProcess = FWPS_IS_METADATA_FIELD_PRESENT(MetaValues, FWPS_METADATA_FIELD_PROCESS_ID);
++	const auto verdict = hasProcess
++		? callbacks.QueryProcess(HANDLE(MetaValues->processId), callbacks.Context)
++		: PROCESS_SPLIT_VERDICT::UNKNOWN;
+ 
+ 	//
+ 	// Block any processes which have not yet been evaluated.
+ 	// This is a safety measure to prevent race conditions.
+ 	//
+ 
+-	const auto shouldBlock = (verdict == PROCESS_SPLIT_VERDICT::DO_SPLIT)
+-		|| (verdict == PROCESS_SPLIT_VERDICT::UNKNOWN);
++	const auto &iface = AuthInterface(FixedValues);
++	WdfSpinLockAcquire(context->IpAddresses.Lock);
++	const auto addresses = context->IpAddresses.Addresses;
++	WdfSpinLockRelease(context->IpAddresses.Lock);
++
++	const auto onTunnel = addresses.TunnelLuid != 0
++		&& iface.type == FWP_UINT64 && iface.uint64 != NULL
++		&& *iface.uint64 == addresses.TunnelLuid;
++	const auto ipv4 = FixedValues->layerId == FWPS_LAYER_ALE_AUTH_CONNECT_V4
++		|| FixedValues->layerId == FWPS_LAYER_ALE_AUTH_RECV_ACCEPT_V4;
++	const auto ready = ipv4 ? ip::ValidTunnelIpv4Address(&addresses)
++		: ip::ValidTunnelIpv6Address(&addresses);
++	// The per-image filter covers an application already tracked by the
++	// process registry, even when reauthorization does not supply a PID.
++	const auto trackedImage = Filter->numFilterConditions != 0;
++	const auto shouldBlock = verdict == PROCESS_SPLIT_VERDICT::DO_SPLIT
++		? !onTunnel || !ready
++		: onTunnel || (trackedImage && verdict == PROCESS_SPLIT_VERDICT::UNKNOWN);
+ 
+ 	if (!shouldBlock)
+ 	{
+@@ -1122,15 +1100,16 @@ CalloutBlockSplitApps
+ 
+ 	if (!status)
+ 	{
++		ClassificationApplyHardBlock(ClassifyOut);
+ 		return;
+ 	}
+ 
++	const auto &localValue = FixedValues->incomingValue[indices.LocalAddress].value;
++	const auto &remoteValue = FixedValues->incomingValue[indices.RemoteAddress].value;
++	const auto pid = hasProcess ? HANDLE(MetaValues->processId) : NULL;
+ 	const auto localPort = FixedValues->incomingValue[indices.LocalPort].value.uint16;
+ 	const auto remotePort = FixedValues->incomingValue[indices.RemotePort].value.uint16;
+ 
+-	const bool ipv4 = FixedValues->layerId == FWPS_LAYER_ALE_AUTH_CONNECT_V4
+-		|| FixedValues->layerId == FWPS_LAYER_ALE_AUTH_RECV_ACCEPT_V4;
+-
+ 	if (ipv4)
+ 	{
+ 		const auto rawLocalAddress = RtlUlongByteSwap(FixedValues->incomingValue[
+@@ -1142,9 +1121,15 @@ CalloutBlockSplitApps
+ 		auto localAddress = reinterpret_cast<const IN_ADDR*>(&rawLocalAddress);
+ 		auto remoteAddress = reinterpret_cast<const IN_ADDR*>(&rawRemoteAddress);
+ 
++		if (localValue.type == FWP_UINT32 && remoteValue.type == FWP_UINT32
++			&& IN4_IS_ADDR_LOOPBACK(localAddress) && IN4_IS_ADDR_LOOPBACK(remoteAddress))
++		{
++			return;
++		}
++
+ 		LogBlockConnection
+ 		(
+-			HANDLE(MetaValues->processId),
++			pid,
+ 			localAddress,
+ 			localPort,
+ 			remoteAddress,
+@@ -1154,15 +1139,27 @@ CalloutBlockSplitApps
+ 	}
+ 	else
+ 	{
++		if (localValue.type != FWP_BYTE_ARRAY16_TYPE || remoteValue.type != FWP_BYTE_ARRAY16_TYPE
++			|| localValue.byteArray16 == NULL || remoteValue.byteArray16 == NULL)
++		{
++			ClassificationApplyHardBlock(ClassifyOut);
++			return;
++		}
++
+ 		auto localAddress = reinterpret_cast<const IN6_ADDR*>(FixedValues->incomingValue[
+ 			indices.LocalAddress].value.byteArray16);
+ 
+ 		auto remoteAddress = reinterpret_cast<const IN6_ADDR*>(FixedValues->incomingValue[
+ 			indices.RemoteAddress].value.byteArray16);
+ 
++		if (IN6_IS_ADDR_LOOPBACK(localAddress) && IN6_IS_ADDR_LOOPBACK(remoteAddress))
++		{
++			return;
++		}
++
+ 		LogBlockConnection
+ 		(
+-			HANDLE(MetaValues->processId),
++			pid,
+ 			localAddress,
+ 			localPort,
+ 			remoteAddress,
+diff --git a/src/firewall/filters.cpp b/src/firewall/filters.cpp
+index b51337d..33d16f9 100644
+--- a/src/firewall/filters.cpp
++++ b/src/firewall/filters.cpp
+@@ -525,10 +525,8 @@ RegisterFilterBlockTunnelIpv4Tx
+ )
+ {
+ 	//
+-	// Create filters that match all tunnel IPv4 traffic.
+-	//
+-	// The linked callout will then block all existing and attempted connections
+-	// that can be associated with apps that are being split.
++	// Evaluate both VPN and direct flows; the callout checks the interface.
++	UNREFERENCED_PARAMETER(TunnelIp);
+ 	//
+ 
+ 	FWPM_FILTER0 filter = { 0 };
+@@ -549,16 +547,6 @@ RegisterFilterBlockTunnelIpv4Tx
+ 	filter.action.calloutKey = ST_FW_CALLOUT_BLOCK_SPLIT_APPS_IPV4_CONN_KEY;
+ 	filter.providerContextKey = ST_FW_PROVIDER_CONTEXT_KEY;
+ 
+-	FWPM_FILTER_CONDITION0 cond;
+-
+-	cond.fieldKey = FWPM_CONDITION_IP_LOCAL_ADDRESS;
+-	cond.matchType = FWP_MATCH_EQUAL;
+-	cond.conditionValue.type = FWP_UINT32;
+-	cond.conditionValue.uint32 = RtlUlongByteSwap(TunnelIp->s_addr);
+-
+-	filter.filterCondition = &cond;
+-	filter.numFilterConditions = 1;
+-
+ 	auto status = FwpmFilterAdd0(WfpSession, &filter, NULL, NULL);
+ 
+ 	if (!NT_SUCCESS(status))
+@@ -601,10 +589,8 @@ RegisterFilterBlockTunnelIpv6Tx
+ )
+ {
+ 	//
+-	// Create filters that match all tunnel IPv6 traffic.
+-	//
+-	// The linked callout will then block all existing and attempted connections
+-	// that can be associated with apps that are being split.
++	// Evaluate both VPN and direct flows; the callout checks the interface.
++	UNREFERENCED_PARAMETER(TunnelIp);
+ 	//
+ 
+ 	FWPM_FILTER0 filter = { 0 };
+@@ -625,16 +611,6 @@ RegisterFilterBlockTunnelIpv6Tx
+ 	filter.action.calloutKey = ST_FW_CALLOUT_BLOCK_SPLIT_APPS_IPV6_CONN_KEY;
+ 	filter.providerContextKey = ST_FW_PROVIDER_CONTEXT_KEY;
+ 
+-	FWPM_FILTER_CONDITION0 cond;
+-
+-	cond.fieldKey = FWPM_CONDITION_IP_LOCAL_ADDRESS;
+-	cond.matchType = FWP_MATCH_EQUAL;
+-	cond.conditionValue.type = FWP_BYTE_ARRAY16_TYPE;
+-	cond.conditionValue.byteArray16 = (FWP_BYTE_ARRAY16*)TunnelIp->u.Byte;
+-
+-	filter.filterCondition = &cond;
+-	filter.numFilterConditions = 1;
+-
+ 	auto status = FwpmFilterAdd0(WfpSession, &filter, NULL, NULL);
+ 
+ 	if (!NT_SUCCESS(status))
+diff --git a/src/firewall/firewall.cpp b/src/firewall/firewall.cpp
+index 0d30886..a8fc0da 100644
+--- a/src/firewall/firewall.cpp
++++ b/src/firewall/firewall.cpp
+@@ -346,329 +346,33 @@ ResetStructure
+ 	ActiveFilters->PermitNonTunnelIpv6 = false;
+ }
+ 
+-//
+-// RegisterFiltersForModeTx()
+-//
+-// Register filters according to mode.
+-// Assumes no filters are installed to begin with.
+-//
+-// Will update ActiveFilters.
+-//
++// Register the redirects and both authorization guards in one transaction.
+ NTSTATUS
+-RegisterFiltersForModeTx
++RegisterAppVpnFiltersTx
+ (
+ 	HANDLE WfpSession,
+-	SPLITTING_MODE Mode,
+-	const ST_IP_ADDRESSES *IpAddresses,
+ 	ACTIVE_FILTERS *ActiveFilters,
+-	const GUID *BaselineSublayerKey,
+-	const GUID *DnsSublayerKey
++	const GUID *BaselineSublayerKey
+ )
+ {
+-#define RFFM_SUCCEED_OR_RETURN(status, record) if(NT_SUCCESS(status)){ *record = true; } else { return status; }
+-
+ 	ResetStructure(ActiveFilters);
+ 
+-	switch (Mode)
+-	{
+-		case SPLITTING_MODE::MODE_1:
+-		{
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterBindRedirectIpv4Tx(WfpSession, BaselineSublayerKey),
+-				&ActiveFilters->BindRedirectIpv4
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterConnectRedirectIpv4Tx(WfpSession, BaselineSublayerKey),
+-				&ActiveFilters->ConnectRedirectIpv4
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterPermitNonTunnelIpv4Tx(WfpSession, &IpAddresses->TunnelIpv4, BaselineSublayerKey, DnsSublayerKey),
+-				&ActiveFilters->PermitNonTunnelIpv4
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterBlockTunnelIpv4Tx(WfpSession, &IpAddresses->TunnelIpv4, BaselineSublayerKey),
+-				&ActiveFilters->BlockTunnelIpv4
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterBindRedirectIpv6Tx(WfpSession, BaselineSublayerKey),
+-				&ActiveFilters->BindRedirectIpv6
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterConnectRedirectIpv6Tx(WfpSession, BaselineSublayerKey),
+-				&ActiveFilters->ConnectRedirectIpv6
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterPermitNonTunnelIpv6Tx(WfpSession, &IpAddresses->TunnelIpv6, BaselineSublayerKey, DnsSublayerKey),
+-				&ActiveFilters->PermitNonTunnelIpv6
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterBlockTunnelIpv6Tx(WfpSession, &IpAddresses->TunnelIpv6, BaselineSublayerKey),
+-				&ActiveFilters->BlockTunnelIpv6
+-			);
+-
+-			return STATUS_SUCCESS;
+-		}
+-		case SPLITTING_MODE::MODE_2:
+-		{
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterBindRedirectIpv4Tx(WfpSession, BaselineSublayerKey),
+-				&ActiveFilters->BindRedirectIpv4
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterConnectRedirectIpv4Tx(WfpSession, BaselineSublayerKey),
+-				&ActiveFilters->ConnectRedirectIpv4
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterPermitNonTunnelIpv4Tx(WfpSession, &IpAddresses->TunnelIpv4, BaselineSublayerKey, DnsSublayerKey),
+-				&ActiveFilters->PermitNonTunnelIpv4
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterBlockTunnelIpv4Tx(WfpSession, &IpAddresses->TunnelIpv4, BaselineSublayerKey),
+-				&ActiveFilters->BlockTunnelIpv4
+-			);
+-
+-			return STATUS_SUCCESS;
+-		}
+-		case SPLITTING_MODE::MODE_3:
+-		{
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterBindRedirectIpv4Tx(WfpSession, BaselineSublayerKey),
+-				&ActiveFilters->BindRedirectIpv4
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterConnectRedirectIpv4Tx(WfpSession, BaselineSublayerKey),
+-				&ActiveFilters->ConnectRedirectIpv4
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterPermitNonTunnelIpv4Tx(WfpSession, &IpAddresses->TunnelIpv4, BaselineSublayerKey, DnsSublayerKey),
+-				&ActiveFilters->PermitNonTunnelIpv4
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterBlockTunnelIpv4Tx(WfpSession, &IpAddresses->TunnelIpv4, BaselineSublayerKey),
+-				&ActiveFilters->BlockTunnelIpv4
+-			);
+-
+-			//
+-			// Pass NULL for tunnel IP since Mode-3 doesn't have a tunnel IPv6 interface.
+-			//
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterPermitNonTunnelIpv6Tx(WfpSession, NULL, BaselineSublayerKey, DnsSublayerKey),
+-				&ActiveFilters->PermitNonTunnelIpv6
+-			);
+-
+-			return STATUS_SUCCESS;
+-		}
+-		case SPLITTING_MODE::MODE_4:
+-		{
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterBindRedirectIpv4Tx(WfpSession, BaselineSublayerKey),
+-				&ActiveFilters->BindRedirectIpv4
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterConnectRedirectIpv4Tx(WfpSession, BaselineSublayerKey),
+-				&ActiveFilters->ConnectRedirectIpv4
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterPermitNonTunnelIpv4Tx(WfpSession, &IpAddresses->TunnelIpv4, BaselineSublayerKey, DnsSublayerKey),
+-				&ActiveFilters->PermitNonTunnelIpv4
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterBlockTunnelIpv4Tx(WfpSession, &IpAddresses->TunnelIpv4, BaselineSublayerKey),
+-				&ActiveFilters->BlockTunnelIpv4
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterBlockTunnelIpv6Tx(WfpSession, &IpAddresses->TunnelIpv6, BaselineSublayerKey),
+-				&ActiveFilters->BlockTunnelIpv6
+-			);
+-
+-			return STATUS_SUCCESS;
+-		}
+-		case SPLITTING_MODE::MODE_5:
+-		{
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterBindRedirectIpv6Tx(WfpSession, BaselineSublayerKey),
+-				&ActiveFilters->BindRedirectIpv6
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterConnectRedirectIpv6Tx(WfpSession, BaselineSublayerKey),
+-				&ActiveFilters->ConnectRedirectIpv6
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterPermitNonTunnelIpv6Tx(WfpSession, &IpAddresses->TunnelIpv6, BaselineSublayerKey, DnsSublayerKey),
+-				&ActiveFilters->PermitNonTunnelIpv6
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterBlockTunnelIpv6Tx(WfpSession, &IpAddresses->TunnelIpv6, BaselineSublayerKey),
+-				&ActiveFilters->BlockTunnelIpv6
+-			);
+-
+-			return STATUS_SUCCESS;
+-		}
+-		case SPLITTING_MODE::MODE_6:
+-		{
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterBindRedirectIpv6Tx(WfpSession, BaselineSublayerKey),
+-				&ActiveFilters->BindRedirectIpv6
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterConnectRedirectIpv6Tx(WfpSession, BaselineSublayerKey),
+-				&ActiveFilters->ConnectRedirectIpv6
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterPermitNonTunnelIpv6Tx(WfpSession, &IpAddresses->TunnelIpv6, BaselineSublayerKey, DnsSublayerKey),
+-				&ActiveFilters->PermitNonTunnelIpv6
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterBlockTunnelIpv6Tx(WfpSession, &IpAddresses->TunnelIpv6, BaselineSublayerKey),
+-				&ActiveFilters->BlockTunnelIpv6
+-			);
+-
+-			//
+-			// Pass NULL for tunnel IP since Mode-6 doesn't have a tunnel IPv4 interface.
+-			//
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterPermitNonTunnelIpv4Tx(WfpSession, NULL, BaselineSublayerKey, DnsSublayerKey),
+-				&ActiveFilters->PermitNonTunnelIpv4
+-			);
+-
+-			return STATUS_SUCCESS;
+-		}
+-		case SPLITTING_MODE::MODE_7:
+-		{
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterBindRedirectIpv6Tx(WfpSession, BaselineSublayerKey),
+-				&ActiveFilters->BindRedirectIpv6
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterConnectRedirectIpv6Tx(WfpSession, BaselineSublayerKey),
+-				&ActiveFilters->ConnectRedirectIpv6
+-			);
+-
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterPermitNonTunnelIpv6Tx(WfpSession, &IpAddresses->TunnelIpv6, BaselineSublayerKey, DnsSublayerKey),
+-				&ActiveFilters->PermitNonTunnelIpv6
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterBlockTunnelIpv6Tx(WfpSession, &IpAddresses->TunnelIpv6, BaselineSublayerKey),
+-				&ActiveFilters->BlockTunnelIpv6
+-			);
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterBlockTunnelIpv4Tx(WfpSession, &IpAddresses->TunnelIpv4, BaselineSublayerKey),
+-				&ActiveFilters->BlockTunnelIpv4
+-			);
+-
+-			return STATUS_SUCCESS;
+-		}
+-		case SPLITTING_MODE::MODE_8:
+-		{
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterBlockTunnelIpv4Tx(WfpSession, &IpAddresses->TunnelIpv4, BaselineSublayerKey),
+-				&ActiveFilters->BlockTunnelIpv4
+-			);
+-
+-			//
+-			// Pass NULL for tunnel IP since Mode-8 doesn't have a tunnel IPv6 interface.
+-			//
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterPermitNonTunnelIpv6Tx(WfpSession, NULL, BaselineSublayerKey, DnsSublayerKey),
+-				&ActiveFilters->PermitNonTunnelIpv6
+-			);
+-
+-			return STATUS_SUCCESS;
+-		}
+-		case SPLITTING_MODE::MODE_9:
+-		{
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterBlockTunnelIpv6Tx(WfpSession, &IpAddresses->TunnelIpv6, BaselineSublayerKey),
+-				&ActiveFilters->BlockTunnelIpv6
+-			);
+-
+-			//
+-			// Pass NULL for tunnel IP since Mode-9 doesn't have a tunnel IPv4 interface.
+-			//
+-
+-			RFFM_SUCCEED_OR_RETURN
+-			(
+-				RegisterFilterPermitNonTunnelIpv4Tx(WfpSession, NULL, BaselineSublayerKey, DnsSublayerKey),
+-				&ActiveFilters->PermitNonTunnelIpv4
+-			);
+-
+-			return STATUS_SUCCESS;
+-		}
++	const auto record = [](NTSTATUS status, bool &installed) {
++		installed = NT_SUCCESS(status);
++		return installed;
+ 	};
++	NTSTATUS status;
++	if (!record(status = RegisterFilterBindRedirectIpv4Tx(WfpSession, BaselineSublayerKey), ActiveFilters->BindRedirectIpv4)
++		|| !record(status = RegisterFilterBindRedirectIpv6Tx(WfpSession, BaselineSublayerKey), ActiveFilters->BindRedirectIpv6)
++		|| !record(status = RegisterFilterConnectRedirectIpv4Tx(WfpSession, BaselineSublayerKey), ActiveFilters->ConnectRedirectIpv4)
++		|| !record(status = RegisterFilterConnectRedirectIpv6Tx(WfpSession, BaselineSublayerKey), ActiveFilters->ConnectRedirectIpv6)
++		|| !record(status = RegisterFilterBlockTunnelIpv4Tx(WfpSession, NULL, BaselineSublayerKey), ActiveFilters->BlockTunnelIpv4)
++		|| !record(status = RegisterFilterBlockTunnelIpv6Tx(WfpSession, NULL, BaselineSublayerKey), ActiveFilters->BlockTunnelIpv6))
++	{
++		return status;
++	}
+ 
+-	DbgPrint("Non-actionable SPLITTING_MODE argument\n");
+-
+-	return STATUS_UNSUCCESSFUL;
++	return STATUS_SUCCESS;
+ }
+ 
+ NTSTATUS
+@@ -1242,15 +946,7 @@ EnableSplitting
+ 
+ 	ACTIVE_FILTERS activeFilters;
+ 
+-	status = RegisterFiltersForModeTx
+-	(
+-		Context->WfpSession,
+-		Context->IpAddresses.SplittingMode,
+-		&Context->IpAddresses.Addresses,
+-		&activeFilters,
+-		&Context->SublayerGuids.Baseline,
+-		&Context->SublayerGuids.Dns
+-	);
++	status = RegisterAppVpnFiltersTx(Context->WfpSession, &activeFilters, &Context->SublayerGuids.Baseline);
+ 
+ 	if (!NT_SUCCESS(status))
+ 	{
+@@ -1392,15 +1088,7 @@ RegisterUpdatedIpAddresses
+ 
+ 	ACTIVE_FILTERS newActiveFilters;
+ 
+-	status = RegisterFiltersForModeTx
+-	(
+-		Context->WfpSession,
+-		newMode,
+-		IpAddresses,
+-		&newActiveFilters,
+-		&Context->SublayerGuids.Baseline,
+-		&Context->SublayerGuids.Dns
+-	);
++	status = RegisterAppVpnFiltersTx(Context->WfpSession, &newActiveFilters, &Context->SublayerGuids.Baseline);
+ 
+ 	if (!NT_SUCCESS(status))
+ 	{
+diff --git a/src/firewall/identifiers.h b/src/firewall/identifiers.h
+index bf06681..67613e8 100644
+--- a/src/firewall/identifiers.h
++++ b/src/firewall/identifiers.h
+@@ -8,122 +8,122 @@
+ //
+ ///////////////////////////////////////////////////////////////////////////////
+ 
+-// {E2C114EE-F32A-4264-A6CB-3FA7996356D9}
++// {83D83D74-7D9E-5682-AF1D-A4E1EA306625}
+ DEFINE_GUID(ST_FW_PROVIDER_KEY,
+-	0xe2c114ee, 0xf32a, 0x4264, 0xa6, 0xcb, 0x3f, 0xa7, 0x99, 0x63, 0x56, 0xd9);
++	0x83d83d74, 0x7d9e, 0x5682, 0xaf, 0x1d, 0xa4, 0xe1, 0xea, 0x30, 0x66, 0x25);
+ 
+-// {76653805-1972-45D1-B47C-3140AEBABC49}
++// {EC0B1256-C29B-55D9-BA02-E29E3EFFD663}
+ DEFINE_GUID(ST_FW_CALLOUT_CLASSIFY_BIND_IPV4_KEY,
+-	0x76653805, 0x1972, 0x45d1, 0xb4, 0x7c, 0x31, 0x40, 0xae, 0xba, 0xbc, 0x49);
++	0xec0b1256, 0xc29b, 0x55d9, 0xba, 0x02, 0xe2, 0x9e, 0x3e, 0xff, 0xd6, 0x63);
+ 
+-// {53FB3120-B6A4-462B-BFFC-6978AADA1DA2}
++// {8B05D290-BDB0-5C0D-A57C-FD5DFF818DC1}
+ DEFINE_GUID(ST_FW_CALLOUT_CLASSIFY_BIND_IPV6_KEY,
+-	0x53fb3120, 0xb6a4, 0x462b, 0xbf, 0xfc, 0x69, 0x78, 0xaa, 0xda, 0x1d, 0xa2);
++	0x8b05d290, 0xbdb0, 0x5c0d, 0xa5, 0x7c, 0xfd, 0x5d, 0xff, 0x81, 0x8d, 0xc1);
+ 
+-// {A4E010B5-DC3F-474A-B7C2-2F3269945F41}
++// {D7ABA59B-3BA8-554C-8F33-82032859CC5F}
+ DEFINE_GUID(ST_FW_CALLOUT_CLASSIFY_CONNECT_IPV4_KEY,
+-	0xa4e010b5, 0xdc3f, 0x474a, 0xb7, 0xc2, 0x2f, 0x32, 0x69, 0x94, 0x5f, 0x41);
++	0xd7aba59b, 0x3ba8, 0x554c, 0x8f, 0x33, 0x82, 0x03, 0x28, 0x59, 0xcc, 0x5f);
+ 
+-// {6B634022-B3D3-4667-88BA-BF5028858F52}
++// {92996CB8-4386-5618-837A-7A7E64189583}
+ DEFINE_GUID(ST_FW_CALLOUT_CLASSIFY_CONNECT_IPV6_KEY,
+-	0x6b634022, 0xb3d3, 0x4667, 0x88, 0xba, 0xbf, 0x50, 0x28, 0x85, 0x8f, 0x52);
++	0x92996cb8, 0x4386, 0x5618, 0x83, 0x7a, 0x7a, 0x7e, 0x64, 0x18, 0x95, 0x83);
+ 
+-// {33F3EDCC-EB5E-41CF-9250-702C94A28E39}
++// {8729A64C-EBA7-5A3E-A0E5-2FE71D238288}
+ DEFINE_GUID(ST_FW_CALLOUT_PERMIT_SPLIT_APPS_IPV4_CONN_KEY,
+-	0x33f3edcc, 0xeb5e, 0x41cf, 0x92, 0x50, 0x70, 0x2c, 0x94, 0xa2, 0x8e, 0x39);
++	0x8729a64c, 0xeba7, 0x5a3e, 0xa0, 0xe5, 0x2f, 0xe7, 0x1d, 0x23, 0x82, 0x88);
+ 
+-// {A7A13809-0DE6-48AB-9BB8-20A8BCEC37AB}
++// {87A874B2-97AD-5386-8FBE-E008CF610035}
+ DEFINE_GUID(ST_FW_CALLOUT_PERMIT_SPLIT_APPS_IPV4_RECV_KEY,
+-	0xa7a13809, 0xde6, 0x48ab, 0x9b, 0xb8, 0x20, 0xa8, 0xbc, 0xec, 0x37, 0xab);
++	0x87a874b2, 0x97ad, 0x5386, 0x8f, 0xbe, 0xe0, 0x08, 0xcf, 0x61, 0x00, 0x35);
+ 
+-// {7B7E0055-89F5-4760-8928-CCD57C8830AB}
++// {4BEA44E8-A11E-5CA7-B195-FA6C15DEC459}
+ DEFINE_GUID(ST_FW_CALLOUT_PERMIT_SPLIT_APPS_IPV6_CONN_KEY,
+-	0x7b7e0055, 0x89f5, 0x4760, 0x89, 0x28, 0xcc, 0xd5, 0x7c, 0x88, 0x30, 0xab);
++	0x4bea44e8, 0xa11e, 0x5ca7, 0xb1, 0x95, 0xfa, 0x6c, 0x15, 0xde, 0xc4, 0x59);
+ 
+-// {B40B78EF-5642-40EF-AC4D-F9651261F9E7}
++// {78E8F271-4E6D-5386-BF8C-B420B91B6712}
+ DEFINE_GUID(ST_FW_CALLOUT_PERMIT_SPLIT_APPS_IPV6_RECV_KEY,
+-	0xb40b78ef, 0x5642, 0x40ef, 0xac, 0x4d, 0xf9, 0x65, 0x12, 0x61, 0xf9, 0xe7);
++	0x78e8f271, 0x4e6d, 0x5386, 0xbf, 0x8c, 0xb4, 0x20, 0xb9, 0x1b, 0x67, 0x12);
+ 
+-// {974AA588-397A-483E-AC29-88F4F4112AC2}
++// {95EB6B96-4157-51B5-AAAE-B052CE8939DD}
+ DEFINE_GUID(ST_FW_CALLOUT_BLOCK_SPLIT_APPS_IPV4_CONN_KEY,
+-	0x974aa588, 0x397a, 0x483e, 0xac, 0x29, 0x88, 0xf4, 0xf4, 0x11, 0x2a, 0xc2);
++	0x95eb6b96, 0x4157, 0x51b5, 0xaa, 0xae, 0xb0, 0x52, 0xce, 0x89, 0x39, 0xdd);
+ 
+-// {8E314FD7-BDD3-45A4-A712-46036B25B3E1}
++// {BF3D2602-87AA-5FA5-9006-F05377BA99F6}
+ DEFINE_GUID(ST_FW_CALLOUT_BLOCK_SPLIT_APPS_IPV4_RECV_KEY,
+-	0x8e314fd7, 0xbdd3, 0x45a4, 0xa7, 0x12, 0x46, 0x3, 0x6b, 0x25, 0xb3, 0xe1);
++	0xbf3d2602, 0x87aa, 0x5fa5, 0x90, 0x06, 0xf0, 0x53, 0x77, 0xba, 0x99, 0xf6);
+ 
+-// {466B7800-5EF4-4772-AA79-E0A834328214}
++// {C025AAA5-D3C1-59CD-9FBB-045CFA6C92A7}
+ DEFINE_GUID(ST_FW_CALLOUT_BLOCK_SPLIT_APPS_IPV6_CONN_KEY,
+-	0x466b7800, 0x5ef4, 0x4772, 0xaa, 0x79, 0xe0, 0xa8, 0x34, 0x32, 0x82, 0x14);
++	0xc025aaa5, 0xd3c1, 0x59cd, 0x9f, 0xbb, 0x04, 0x5c, 0xfa, 0x6c, 0x92, 0xa7);
+ 
+-// {D25AFB1B-4645-43CB-B0BE-3794FE487BAC}
++// {487CD103-30AE-5892-820C-C1F6A0D7B5E6}
+ DEFINE_GUID(ST_FW_CALLOUT_BLOCK_SPLIT_APPS_IPV6_RECV_KEY,
+-	0xd25afb1b, 0x4645, 0x43cb, 0xb0, 0xbe, 0x37, 0x94, 0xfe, 0x48, 0x7b, 0xac);
++	0x487cd103, 0x30ae, 0x5892, 0x82, 0x0c, 0xc1, 0xf6, 0xa0, 0xd7, 0xb5, 0xe6);
+ 
+-// {B47D14A7-AEED-48B9-AD4E-5529619F1337}
++// {28A4D6C9-CCEF-52D4-ADE2-62698B4E2C70}
+ DEFINE_GUID(ST_FW_FILTER_CLASSIFY_BIND_IPV4_KEY,
+-	0xb47d14a7, 0xaeed, 0x48b9, 0xad, 0x4e, 0x55, 0x29, 0x61, 0x9f, 0x13, 0x37);
++	0x28a4d6c9, 0xccef, 0x52d4, 0xad, 0xe2, 0x62, 0x69, 0x8b, 0x4e, 0x2c, 0x70);
+ 
+-// {2F607222-B2EB-443C-B6E0-641067375478}
++// {20F8C6C9-0268-5CB8-AC39-36FBE1577796}
+ DEFINE_GUID(ST_FW_FILTER_CLASSIFY_BIND_IPV6_KEY,
+-	0x2f607222, 0xb2eb, 0x443c, 0xb6, 0xe0, 0x64, 0x10, 0x67, 0x37, 0x54, 0x78);
++	0x20f8c6c9, 0x0268, 0x5cb8, 0xac, 0x39, 0x36, 0xfb, 0xe1, 0x57, 0x77, 0x96);
+ 
+-// {4207F127-CC80-477E-ADDF-26F76585E073}
++// {967A5A40-C406-5D12-B897-72C10DD50B9A}
+ DEFINE_GUID(ST_FW_FILTER_CLASSIFY_CONNECT_IPV4_KEY,
+-	0x4207f127, 0xcc80, 0x477e, 0xad, 0xdf, 0x26, 0xf7, 0x65, 0x85, 0xe0, 0x73);
++	0x967a5a40, 0xc406, 0x5d12, 0xb8, 0x97, 0x72, 0xc1, 0x0d, 0xd5, 0x0b, 0x9a);
+ 
+-// {9A87F137-5112-4427-B315-4F87B3E84DCC}
++// {D63B7E05-B10E-5051-881D-684865FF20C7}
+ DEFINE_GUID(ST_FW_FILTER_CLASSIFY_CONNECT_IPV6_KEY,
+-	0x9a87f137, 0x5112, 0x4427, 0xb3, 0x15, 0x4f, 0x87, 0xb3, 0xe8, 0x4d, 0xcc);
++	0xd63b7e05, 0xb10e, 0x5051, 0x88, 0x1d, 0x68, 0x48, 0x65, 0xff, 0x20, 0xc7);
+ 
+-// {66CED079-C270-4B4D-A45C-D11711C0D600}
++// {36F583F8-FA05-57A9-BA79-F85A03E61CAE}
+ DEFINE_GUID(ST_FW_FILTER_PERMIT_SPLIT_APPS_IPV4_CONN_KEY,
+-	0x66ced079, 0xc270, 0x4b4d, 0xa4, 0x5c, 0xd1, 0x17, 0x11, 0xc0, 0xd6, 0x0);
++	0x36f583f8, 0xfa05, 0x57a9, 0xba, 0x79, 0xf8, 0x5a, 0x03, 0xe6, 0x1c, 0xae);
+ 
+-// {37972155-EBDB-49FC-9A37-3A0B3B0AA100}
++// {35BBE93F-9D8A-56C2-873B-B15803FAD7F6}
+ DEFINE_GUID(ST_FW_FILTER_PERMIT_SPLIT_APPS_IPV4_RECV_KEY,
+-	0x37972155, 0xebdb, 0x49fc, 0x9a, 0x37, 0x3a, 0xb, 0x3b, 0xa, 0xa1, 0x0);
++	0x35bbe93f, 0x9d8a, 0x56c2, 0x87, 0x3b, 0xb1, 0x58, 0x03, 0xfa, 0xd7, 0xf6);
+ 
+-// {0AFA08E3-B010-4082-9E03-1CC4BE1C6CF8}
++// {C51B381D-D95D-5393-AA65-336DF74A4B46}
+ DEFINE_GUID(ST_FW_FILTER_PERMIT_SPLIT_APPS_IPV6_CONN_KEY,
+-	0xafa08e3, 0xb010, 0x4082, 0x9e, 0x3, 0x1c, 0xc4, 0xbe, 0x1c, 0x6c, 0xf8);
++	0xc51b381d, 0xd95d, 0x5393, 0xaa, 0x65, 0x33, 0x6d, 0xf7, 0x4a, 0x4b, 0x46);
+ 
+-// {7835DFD7-24AE-44F4-8A8A-5E9C766AAE63}
++// {C7381FBE-0FB1-59DD-B935-703A7FF7A0C8}
+ DEFINE_GUID(ST_FW_FILTER_PERMIT_SPLIT_APPS_IPV6_RECV_KEY,
+-	0x7835dfd7, 0x24ae, 0x44f4, 0x8a, 0x8a, 0x5e, 0x9c, 0x76, 0x6a, 0xae, 0x63);
++	0xc7381fbe, 0x0fb1, 0x59dd, 0xb9, 0x35, 0x70, 0x3a, 0x7f, 0xf7, 0xa0, 0xc8);
+ 
+-// {EDB743A8-1A77-4BA9-906B-C594A7DDB75B}
++// {3D087F92-8200-5183-BC25-DCBC545280E6}
+ DEFINE_GUID(ST_FW_FILTER_PERMIT_SPLIT_APPS_IPV4_DNS_CONN_KEY,
+-	0xedb743a8, 0x1a77, 0x4ba9, 0x90, 0x6b, 0xc5, 0x94, 0xa7, 0xdd, 0xb7, 0x5b);
++	0x3d087f92, 0x8200, 0x5183, 0xbc, 0x25, 0xdc, 0xbc, 0x54, 0x52, 0x80, 0xe6);
+ 
+-// {5373BF17-937E-438B-A307-CD50E125DFF9}
++// {34E8F313-71C6-5AF1-A33B-8F98CC3AB8D6}
+ DEFINE_GUID(ST_FW_FILTER_PERMIT_SPLIT_APPS_IPV4_DNS_RECV_KEY,
+-	0x5373bf17, 0x937e, 0x438b, 0xa3, 0x7, 0xcd, 0x50, 0xe1, 0x25, 0xdf, 0xf9);
++	0x34e8f313, 0x71c6, 0x5af1, 0xa3, 0x3b, 0x8f, 0x98, 0xcc, 0x3a, 0xb8, 0xd6);
+ 
+-// {355F9524-8CE0-4C85-902F-EDF0252556D4}
++// {DC3F5B49-4586-57E0-B189-BEA444ED91F8}
+ DEFINE_GUID(ST_FW_FILTER_PERMIT_SPLIT_APPS_IPV6_DNS_CONN_KEY,
+-	0x355f9524, 0x8ce0, 0x4c85, 0x90, 0x2f, 0xed, 0xf0, 0x25, 0x25, 0x56, 0xd4);
++	0xdc3f5b49, 0x4586, 0x57e0, 0xb1, 0x89, 0xbe, 0xa4, 0x44, 0xed, 0x91, 0xf8);
+ 
+-// {282B9C48-4029-4D27-8FE0-8C3C4B84F952}
++// {1112D4AD-CDE7-59E0-9A21-6441C5BD241F}
+ DEFINE_GUID(ST_FW_FILTER_PERMIT_SPLIT_APPS_IPV6_DNS_RECV_KEY,
+-	0x282b9c48, 0x4029, 0x4d27, 0x8f, 0xe0, 0x8c, 0x3c, 0x4b, 0x84, 0xf9, 0x52);
++	0x1112d4ad, 0xcde7, 0x59e0, 0x9a, 0x21, 0x64, 0x41, 0xc5, 0xbd, 0x24, 0x1f);
+ 
+-// {D8602FF5-436B-414A-A221-7B4DE8CE96C7}
++// {75E66B2E-EB23-5E1B-95C7-073497797388}
+ DEFINE_GUID(ST_FW_FILTER_BLOCK_ALL_SPLIT_APPS_TUNNEL_IPV4_CONN_KEY,
+-	0xd8602ff5, 0x436b, 0x414a, 0xa2, 0x21, 0x7b, 0x4d, 0xe8, 0xce, 0x96, 0xc7);
++	0x75e66b2e, 0xeb23, 0x5e1b, 0x95, 0xc7, 0x07, 0x34, 0x97, 0x79, 0x73, 0x88);
+ 
+-// {FC3F8D71-33F7-4D24-9306-A3DEE3F7C865}
++// {CCA7773E-8F83-59F6-B95B-130D278B19E8}
+ DEFINE_GUID(ST_FW_FILTER_BLOCK_ALL_SPLIT_APPS_TUNNEL_IPV4_RECV_KEY,
+-	0xfc3f8d71, 0x33f7, 0x4d24, 0x93, 0x6, 0xa3, 0xde, 0xe3, 0xf7, 0xc8, 0x65);
++	0xcca7773e, 0x8f83, 0x59f6, 0xb9, 0x5b, 0x13, 0x0d, 0x27, 0x8b, 0x19, 0xe8);
+ 
+-// {05CB3C5E-6F64-44F7-81B1-C890563FA280}
++// {D6560C29-28B3-5DAC-B92F-083EAA3FC1F8}
+ DEFINE_GUID(ST_FW_FILTER_BLOCK_ALL_SPLIT_APPS_TUNNEL_IPV6_CONN_KEY,
+-	0x5cb3c5e, 0x6f64, 0x44f7, 0x81, 0xb1, 0xc8, 0x90, 0x56, 0x3f, 0xa2, 0x80);
++	0xd6560c29, 0x28b3, 0x5dac, 0xb9, 0x2f, 0x08, 0x3e, 0xaa, 0x3f, 0xc1, 0xf8);
+ 
+-// {C854E73A-81C8-4814-9A55-55BAF2C3BD17}
++// {1B8F0F29-ABFA-5A7A-9BFD-799DB3BA934F}
+ DEFINE_GUID(ST_FW_FILTER_BLOCK_ALL_SPLIT_APPS_TUNNEL_IPV6_RECV_KEY,
+-	0xc854e73a, 0x81c8, 0x4814, 0x9a, 0x55, 0x55, 0xba, 0xf2, 0xc3, 0xbd, 0x17);
++	0x1b8f0f29, 0xabfa, 0x5a7a, 0x9b, 0xfd, 0x79, 0x9d, 0xb3, 0xba, 0x93, 0x4f);
+ 
+-// {FDC95593-04EF-415C-AE68-46BD8B4821A8}
++// {7032E157-BA28-52D8-9943-BB9E05CA4236}
+ DEFINE_GUID(ST_FW_PROVIDER_CONTEXT_KEY,
+-	0xfdc95593, 0x4ef, 0x415c, 0xae, 0x68, 0x46, 0xbd, 0x8b, 0x48, 0x21, 0xa8);
++	0x7032e157, 0xba28, 0x52d8, 0x99, 0x43, 0xbb, 0x9e, 0x05, 0xca, 0x42, 0x36);
+diff --git a/src/firewall/mode.cpp b/src/firewall/mode.cpp
+index e92ffbd..7165d5b 100644
+--- a/src/firewall/mode.cpp
++++ b/src/firewall/mode.cpp
+@@ -10,66 +10,14 @@ DetermineSplittingMode
+ 	SPLITTING_MODE *Mode
+ )
+ {
+-	const auto internetV4 = ip::ValidInternetIpv4Address(IpAddresses);
+-	const auto internetV6 = ip::ValidInternetIpv6Address(IpAddresses);
+-	const auto tunnelV4 = ip::ValidTunnelIpv4Address(IpAddresses);
+-	const auto tunnelV6 = ip::ValidTunnelIpv6Address(IpAddresses);
+-
+-	if (internetV4 && tunnelV4 && internetV6 && tunnelV6)
+-	{
+-		*Mode = SPLITTING_MODE::MODE_1;
+-		return STATUS_SUCCESS;
+-	}
+-
+-	if (internetV4 && tunnelV4 && !internetV6 && !tunnelV6)
+-	{
+-		*Mode = SPLITTING_MODE::MODE_2;
+-		return STATUS_SUCCESS;
+-	}
+-
+-	if (internetV4 && tunnelV4 && internetV6 && !tunnelV6)
+-	{
+-		*Mode = SPLITTING_MODE::MODE_3;
+-		return STATUS_SUCCESS;
+-	}
+-
+-	if (internetV4 && tunnelV4 && !internetV6 && tunnelV6)
+-	{
+-		*Mode = SPLITTING_MODE::MODE_4;
+-		return STATUS_SUCCESS;
+-	}
+-
+-	if (!internetV4 && !tunnelV4 && internetV6 && tunnelV6)
+-	{
+-		*Mode = SPLITTING_MODE::MODE_5;
+-		return STATUS_SUCCESS;
+-	}
+-
+-	if (internetV4 && !tunnelV4 && internetV6 && tunnelV6)
+-	{
+-		*Mode = SPLITTING_MODE::MODE_6;
+-		return STATUS_SUCCESS;
+-	}
+-
+-	if (!internetV4 && tunnelV4 && internetV6 && tunnelV6)
+-	{
+-		*Mode = SPLITTING_MODE::MODE_7;
+-		return STATUS_SUCCESS;
+-	}
+-
+-	if (!internetV4 && tunnelV4 && internetV6 && !tunnelV6)
+-	{
+-		*Mode = SPLITTING_MODE::MODE_8;
+-		return STATUS_SUCCESS;
+-	}
+-
+-	if (internetV4 && !tunnelV4 && !internetV6 && tunnelV6)
++	if (IpAddresses->TunnelLuid == 0)
+ 	{
+-		*Mode = SPLITTING_MODE::MODE_9;
+-		return STATUS_SUCCESS;
++		return STATUS_INVALID_PARAMETER;
+ 	}
+ 
+-	return STATUS_INVALID_DISPOSITION;
++	// Keep both families under policy when an interface loses its address.
++	*Mode = SPLITTING_MODE::MODE_1;
++	return STATUS_SUCCESS;
+ }
+ 
+ } // namespace firewall
+diff --git a/src/ioctl.cpp b/src/ioctl.cpp
+index 5a4c2d6..725e523 100644
+--- a/src/ioctl.cpp
++++ b/src/ioctl.cpp
+@@ -37,7 +37,7 @@ enum class MIN_REQUEST_SIZE
+ 
+ bool VpnActive(const ST_IP_ADDRESSES *IpAddresses)
+ {
+-    return ip::ValidTunnelIpv4Address(IpAddresses) || ip::ValidTunnelIpv6Address(IpAddresses);
++    return IpAddresses->TunnelLuid != 0;
+ }
+ 
+ NTSTATUS
+diff --git a/src/ipaddr.h b/src/ipaddr.h
+index 64b9c59..7114988 100644
+--- a/src/ipaddr.h
++++ b/src/ipaddr.h
+@@ -10,9 +10,14 @@ typedef struct tag_ST_IP_ADDRESSES
+ 
+ 	IN6_ADDR TunnelIpv6;
+ 	IN6_ADDR InternetIpv6;
++
++	// Zero disarms the policy. Keep the LUID when an address is lost.
++	unsigned __int64 TunnelLuid;
+ }
+ ST_IP_ADDRESSES;
+ 
++static_assert(sizeof(ST_IP_ADDRESSES) == 48, "Unexpected DEEPS KASKAD address request layout");
++
+ namespace ip
+ {
+ 
+diff --git a/src/mullvad-split-tunnel.inf b/src/mullvad-split-tunnel.inf
+index b9dcac5..b591053 100644
+--- a/src/mullvad-split-tunnel.inf
++++ b/src/mullvad-split-tunnel.inf
+@@ -37,17 +37,17 @@ mullvad-split-tunnel.sys  = 1,,
+ %ManufacturerName%=Standard,NT$ARCH$.10.0
+ 
+ [Standard.NT$ARCH$.10.0]
+-%mullvad-split-tunnel.DeviceDesc%=mullvad-split-tunnel_Device, Root\mullvad-split-tunnel
++%mullvad-split-tunnel.DeviceDesc%=mullvad-split-tunnel_Device, Root\DEEPSKASKADAppVPN
+ 
+ [mullvad-split-tunnel_Device.NT]
+ CopyFiles=Drivers_Dir
+ 
+ [Drivers_Dir]
+-mullvad-split-tunnel.sys
++DEEPSKASKADAppVPN.sys,mullvad-split-tunnel.sys
+ 
+ ;-------------- Service installation
+ [mullvad-split-tunnel_Device.NT.Services]
+-AddService = mullvad-split-tunnel,%SPSVCINST_ASSOCSERVICE%, mullvad-split-tunnel_Service_Inst
++AddService = DEEPSKASKADAppVPN,%SPSVCINST_ASSOCSERVICE%, mullvad-split-tunnel_Service_Inst
+ 
+ ; -------------- mullvad-split-tunnel driver install sections
+ [mullvad-split-tunnel_Service_Inst]
+@@ -55,12 +55,12 @@ DisplayName    = %mullvad-split-tunnel.SVCDESC%
+ ServiceType    = 1               ; SERVICE_KERNEL_DRIVER
+ StartType      = 3               ; SERVICE_DEMAND_START
+ ErrorControl   = 1               ; SERVICE_ERROR_NORMAL
+-ServiceBinary  = %12%\mullvad-split-tunnel.sys
++ServiceBinary  = %12%\DEEPSKASKADAppVPN.sys
+ 
+ [Strings]
+ SPSVCINST_ASSOCSERVICE= 0x00000002
+ ManufacturerName="Mullvad AB"
+-ClassName="Mullvad Split Tunnel"
+-DiskName = "Mullvad Split Tunnel Installation Disk"
+-mullvad-split-tunnel.DeviceDesc = "Mullvad Split Tunnel Device"
+-mullvad-split-tunnel.SVCDESC = "Mullvad Split Tunnel Service"
++ClassName="DEEPS KASKAD Application VPN"
++DiskName = "DEEPS KASKAD Application VPN Installation Disk"
++mullvad-split-tunnel.DeviceDesc = "DEEPS KASKAD Application VPN Device"
++mullvad-split-tunnel.SVCDESC = "DEEPS KASKAD Application VPN Service"

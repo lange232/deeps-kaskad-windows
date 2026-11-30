@@ -95,6 +95,14 @@ func (p *kaskadPage) buildDashboard() error {
 		p.refresh.SetMinMaxSize(secondary, secondary)
 	}
 	p.cabinet = p.buildCabinet(p.homeBox, &b)
+	if b.err == nil {
+		// Absorb spare height at the bottom so section headers stay at the top.
+		walk.NewVSpacer(p.homeBox)
+	}
+	if p.appsView, b.err = newKaskadAppsPage(p, p, &b); b.err != nil {
+		return b.err
+	}
+	p.appsView.SetVisible(false)
 	if p.devicesBox, b.err = p.buildDevices(p, b); b.err != nil {
 		return b.err
 	}
@@ -102,15 +110,19 @@ func (p *kaskadPage) buildDashboard() error {
 	return b.err
 }
 
-func (p *kaskadPage) showDashboard(devices bool) {
-	p.onDevices = devices
+func (p *kaskadPage) showDashboard(view int) {
+	p.onDevices = view == kaskadViewDevices
+	p.onApps = view == kaskadViewApps
 	p.updateControls()
 }
 
 func (p *kaskadPage) updateDashboard() {
 	signedIn := p.client != nil
 	p.signInBox.SetVisible(!signedIn)
-	p.homeView.SetVisible(signedIn && !p.onDevices)
+	p.homeView.SetVisible(signedIn && !p.onDevices && !p.onApps)
+	if p.appsView != nil {
+		p.appsView.SetVisible(signedIn && p.onApps)
+	}
 	p.devicesBox.SetVisible(signedIn && p.onDevices)
 	if p.renderAccount != nil {
 		if signedIn {
@@ -191,11 +203,15 @@ func (p *kaskadPage) loadDashboardDetails() {
 		ctx, cancel := context.WithTimeout(p.ctx, 7*time.Second)
 		defer cancel()
 		var apps []string
-		var appsKnown, routeModeKnown, split bool
+		var appsKnown, vpnOnly, disabled, routeModeKnown, split bool
 		var localRoutes []string
+		var localConfig conf.Config
 		if tunnel != nil && IsAdmin {
 			if local, err := tunnel.StoredConfig(); err == nil {
-				apps, appsKnown = local.ExcludedApps, true
+				apps, vpnOnly = local.AppSelection()
+				disabled = local.AppRoutingDisabled
+				appsKnown = true
+				localConfig = local
 				routeModeKnown = len(local.Peers) == 1
 				split = localRoutesAreSplit(local)
 				localRoutes = localAllowedRoutes(local)
@@ -213,13 +229,24 @@ func (p *kaskadPage) loadDashboardDetails() {
 					if parseErr == nil {
 						expected, _, routeErr := kaskad.ReconcileSubnetRoutes(localRoutes, nil, nil, desired)
 						if routeErr == nil {
-							p.cabinet.subnets.localPending = p.cabinet.subnets.localPending || !slices.Equal(localRoutes, expected)
+							shared, sharedErr := conf.NormalizeSharedSubnets(localConfig.SharedSubnets)
+							normalized, desiredErr := conf.NormalizeSharedSubnets(desired)
+							p.cabinet.subnets.localPending = p.cabinet.subnets.localPending ||
+								!slices.Equal(localRoutes, expected) || sharedErr != nil || desiredErr != nil ||
+								!slices.Equal(shared, normalized)
 							p.cabinet.subnets.updateControls()
 						}
 					}
 				}
 				if p.local == tunnel && p.settings.OwnTunnelKey == key {
-					p.setOwnApps(apps, appsKnown)
+					p.setOwnApps(apps, appsKnown, vpnOnly, disabled)
+					if p.appsView != nil {
+						if appsKnown {
+							p.appsView.setConfig(localConfig, key)
+						} else {
+							p.appsView.reset()
+						}
+					}
 					routes := p.cabinet.routes
 					if routes.key != key {
 						routes.reset()
@@ -255,10 +282,23 @@ func (p *kaskadPage) toggleLocal() {
 		return
 	}
 	stop := p.localState == manager.TunnelStarted
+	if !stop && len(p.ownApps) > 0 && !p.ownVPNOnly && !p.ownAppRoutingDisabled {
+		if name := splitTunnelConflict(); name != "" {
+			p.showError(errors.New(splitTunnelConflictText(name)))
+			return
+		}
+	}
 	p.localBusy = true
 	p.updateControls()
+	client, configID := p.client, p.ownConfig().ID
 	go func() {
-		err := tunnel.SetRunningForKey(key, !stop)
+		var err error
+		if !stop && IsAdmin && p.ownVPNOnly && !p.ownAppRoutingDisabled {
+			err = syncAppVPNSubnets(p.ctx, client, configID, tunnel, key)
+		}
+		if err == nil {
+			err = tunnel.SetRunningForKey(key, !stop)
+		}
 		state, stateErr := tunnel.State()
 		if p.ctx.Err() == nil {
 			p.Synchronize(func() {
@@ -276,6 +316,43 @@ func (p *kaskadPage) toggleLocal() {
 			})
 		}
 	}()
+}
+
+// syncAppVPNSubnets refreshes the VPN-only subnet policy before connecting.
+// It saves only the subnet list, never AllowedIPs, and never restarts a tunnel.
+// If the panel is unreachable, the previously saved list is used.
+func syncAppVPNSubnets(ctx context.Context, client *kaskad.Client, configID int, tunnel *manager.Tunnel, key string) error {
+	current, err := tunnel.StoredConfig()
+	if err != nil {
+		return err
+	}
+	if !current.VPNOnlyRouting() {
+		return nil
+	}
+	existing, err := conf.NormalizeSharedSubnets(current.SharedSubnets)
+	if err != nil {
+		return err
+	}
+	desired := existing
+	if client != nil && configID > 0 {
+		requestCtx, cancel := context.WithTimeout(ctx, 7*time.Second)
+		rows, panelErr := client.Subnets(requestCtx, configID)
+		cancel()
+		if panelErr == nil {
+			prefixes, err := kaskad.SubnetPrefixes(rows)
+			if err != nil {
+				return err
+			}
+			desired, err = conf.NormalizeSharedSubnets(prefixes)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	if slices.Equal(existing, desired) {
+		return nil
+	}
+	return tunnel.SetSharedSubnets(key, desired)
 }
 
 func (p *kaskadPage) watchDashboard() {
@@ -332,52 +409,4 @@ func (p *kaskadPage) refreshDashboardStatus() {
 			})
 		}
 	}()
-}
-
-func (p *kaskadPage) pickLocalApps() {
-	tunnel := p.local
-	key := p.settings.OwnTunnelKey
-	if tunnel == nil || key == "" || !IsAdmin {
-		return
-	}
-	if p.localState != manager.TunnelStopped {
-		p.showError(errors.New(ktext("Disconnect the VPN before editing app exclusions.", "Отключите VPN, прежде чем менять список приложений.")))
-		return
-	}
-	p.run(func() (func(), error) {
-		cfg, err := tunnel.StoredConfig()
-		if err != nil {
-			return nil, err
-		}
-		if cfg.Interface.PrivateKey.Public().String() != key {
-			return nil, errors.New(ktext("The local profile changed. Refresh the account first.", "Локальный профиль изменился. Сначала обновите данные аккаунта."))
-		}
-		return func() { p.saveLocalApps(tunnel, key, cfg) }, nil
-	})
-}
-
-func (p *kaskadPage) saveLocalApps(tunnel *manager.Tunnel, key string, cfg conf.Config) {
-	apps, err := pickExcludedApps(p.Form(), cfg.ExcludedApps)
-	if err != nil {
-		p.showError(err)
-		return
-	}
-	if apps == nil {
-		return
-	}
-	cfg.ExcludedApps = apps
-	if err := cfg.ValidateAppExclusions(); err != nil {
-		p.showError(err)
-		return
-	}
-	p.run(func() (func(), error) {
-		err := tunnel.SetAppExclusions(key, apps)
-		if err != nil {
-			return nil, err
-		}
-		return func() {
-			p.status.SetText(ktext("App exclusions saved.", "Список приложений сохранён."))
-			p.loadDashboardDetails()
-		}, nil
-	})
 }

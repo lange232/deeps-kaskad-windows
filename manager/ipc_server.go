@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -43,10 +44,11 @@ type ManagerService struct {
 }
 
 var (
-	ErrProfileIdentity = errors.New("the local profile no longer matches the panel configuration")
-	ErrPanelKeyChanged = errors.New("the panel profile's key cannot be changed")
-	ErrRestartApproval = errors.New("the tunnel started while editing; retry to confirm reconnecting it")
-	ErrTunnelChanging  = errors.New("wait for the tunnel to finish connecting or disconnecting")
+	ErrProfileIdentity  = errors.New("the local profile no longer matches the panel configuration")
+	ErrPanelKeyChanged  = errors.New("the panel profile's key cannot be changed")
+	ErrRestartApproval  = errors.New("the tunnel started while editing; retry to confirm reconnecting it")
+	ErrTunnelChanging   = errors.New("wait for the tunnel to finish connecting or disconnecting")
+	ErrAppRoutingActive = errors.New("disconnect the tunnel before editing app routing")
 )
 
 func (s *ManagerService) StoredConfig(tunnelName string) (*conf.Config, error) {
@@ -264,19 +266,14 @@ func (s *ManagerService) Create(tunnelConfig *conf.Config, overwrite bool) (*Tun
 	// TODO: handle already running and existing situation
 }
 
-func (s *ManagerService) setAppExclusions(name, expectedKey string, apps []string) error {
+func (s *ManagerService) setAppSelection(name, expectedKey string, apps, offApps []string, vpnOnly, disabled bool) error {
 	if s.elevatedToken == 0 {
 		return windows.ERROR_ACCESS_DENIED
 	}
 	tunnelOperations.Lock()
 	defer tunnelOperations.Unlock()
-	state, err := s.State(name)
-	if err != nil {
-		return err
-	}
-	if state != TunnelStopped {
-		return fmt.Errorf("disconnect the tunnel before editing app exclusions")
-	}
+	// A running service keeps its loaded rules, so saving the profile does not
+	// disturb the connection; the next connection uses the new selection.
 	cfg, err := conf.LoadFromName(name)
 	if err != nil {
 		return err
@@ -284,7 +281,9 @@ func (s *ManagerService) setAppExclusions(name, expectedKey string, apps []strin
 	if expectedKey == "" || cfg.Interface.PrivateKey.Public().String() != expectedKey {
 		return ErrProfileIdentity
 	}
-	cfg.ExcludedApps = apps
+	cfg.SetAppSelection(apps, vpnOnly)
+	cfg.DisabledApps = offApps
+	cfg.AppRoutingDisabled = disabled
 	return cfg.Save(true)
 }
 
@@ -344,8 +343,18 @@ func (s *ManagerService) replaceConfig(name, expectedKey string, updated *conf.C
 			return false, false, ErrPanelKeyChanged
 		}
 	}
-	if err = updated.ValidateAppExclusions(); err != nil {
+	if err = updated.ValidateAppSelection(); err != nil {
 		return false, false, err
+	}
+	if !slices.Equal(current.IncludedApps, updated.IncludedApps) || current.AppRoutingDisabled != updated.AppRoutingDisabled ||
+		!slices.Equal(current.DisabledApps, updated.DisabledApps) {
+		state, err := s.State(name)
+		if err != nil {
+			return false, false, err
+		}
+		if state != TunnelStopped {
+			return false, false, ErrAppRoutingActive
+		}
 	}
 	sameName := strings.EqualFold(name, updated.Name)
 	if sameName {
@@ -364,7 +373,30 @@ func (s *ManagerService) replaceConfig(name, expectedKey string, updated *conf.C
 	})
 }
 
-func (s *ManagerService) setAllowedIPs(name, expectedKey string, prefixes []string, allowRestart bool) (saved, restarted bool, err error) {
+func (s *ManagerService) setSharedSubnets(name, expectedKey string, subnets []string) error {
+	if s.elevatedToken == 0 {
+		return windows.ERROR_ACCESS_DENIED
+	}
+	if !conf.TunnelNameIsValid(name) {
+		return errors.New("invalid tunnel name")
+	}
+	tunnelOperations.Lock()
+	defer tunnelOperations.Unlock()
+	cfg, err := conf.LoadFromName(name)
+	if err != nil {
+		return err
+	}
+	if expectedKey == "" || cfg.Interface.PrivateKey.Public().String() != expectedKey {
+		return ErrProfileIdentity
+	}
+	cfg.SharedSubnets, err = conf.NormalizeSharedSubnets(subnets)
+	if err != nil {
+		return err
+	}
+	return cfg.Save(true)
+}
+
+func (s *ManagerService) setAllowedIPs(name, expectedKey string, prefixes, subnets []string, replaceSubnets, allowRestart bool) (saved, restarted bool, err error) {
 	if s.elevatedToken == 0 {
 		return false, false, windows.ERROR_ACCESS_DENIED
 	}
@@ -386,6 +418,12 @@ func (s *ManagerService) setAllowedIPs(name, expectedKey string, prefixes []stri
 	if len(cfg.Peers) != 1 {
 		return false, false, fmt.Errorf("route editing requires a profile with one peer")
 	}
+	if replaceSubnets {
+		cfg.SharedSubnets, err = conf.NormalizeSharedSubnets(subnets)
+		if err != nil {
+			return false, false, err
+		}
+	}
 	allowed := make([]conf.IPCidr, 0, len(prefixes))
 	for _, text := range prefixes {
 		prefix, err := netip.ParsePrefix(text)
@@ -405,7 +443,7 @@ func (s *ManagerService) setAllowedIPs(name, expectedKey string, prefixes []stri
 		allowed = append(allowed, conf.IPCidr{IP: ip, Cidr: uint8(prefix.Bits())})
 	}
 	cfg.Peers[0].AllowedIPs = allowed
-	if err := cfg.ValidateAppExclusions(); err != nil {
+	if err := cfg.ValidateAppSelection(); err != nil {
 		return false, false, err
 	}
 	return s.changeConfig(name, name, allowRestart, func() error { return cfg.Save(true) })
@@ -591,26 +629,51 @@ func (s *ManagerService) ServeConn(reader io.Reader, writer io.Writer) {
 			if err != nil {
 				return
 			}
-		case SetAppExclusionsMethodType:
+		case SetAppExclusionsMethodType, SetAppSelectionMethodType, SetAppRoutingMethodType:
 			var name, key string
-			var apps []string
+			var apps, offApps []string
+			var vpnOnly, disabled bool
 			if decoder.Decode(&name) != nil || decoder.Decode(&key) != nil || decoder.Decode(&apps) != nil {
 				return
 			}
-			err = encoder.Encode(errToString(s.setAppExclusions(name, key, apps)))
+			if methodType == SetAppRoutingMethodType && decoder.Decode(&offApps) != nil {
+				return
+			}
+			if methodType != SetAppExclusionsMethodType && decoder.Decode(&vpnOnly) != nil {
+				return
+			}
+			if methodType == SetAppRoutingMethodType && decoder.Decode(&disabled) != nil {
+				return
+			}
+			err = encoder.Encode(errToString(s.setAppSelection(name, key, apps, offApps, vpnOnly, disabled)))
 			if err != nil {
 				return
 			}
-		case SetAllowedIPsMethodType:
+		case SetAllowedIPsMethodType, SetAllowedIPsAndSubnetsMethodType:
 			var name, expectedKey string
-			var prefixes []string
+			var prefixes, subnets []string
 			var allowRestart bool
-			if decoder.Decode(&name) != nil || decoder.Decode(&expectedKey) != nil ||
-				decoder.Decode(&prefixes) != nil || decoder.Decode(&allowRestart) != nil {
+			if decoder.Decode(&name) != nil || decoder.Decode(&expectedKey) != nil || decoder.Decode(&prefixes) != nil {
 				return
 			}
-			saved, restarted, retErr := s.setAllowedIPs(name, expectedKey, prefixes, allowRestart)
+			if methodType == SetAllowedIPsAndSubnetsMethodType && decoder.Decode(&subnets) != nil {
+				return
+			}
+			if decoder.Decode(&allowRestart) != nil {
+				return
+			}
+			saved, restarted, retErr := s.setAllowedIPs(name, expectedKey, prefixes, subnets, methodType == SetAllowedIPsAndSubnetsMethodType, allowRestart)
 			if encoder.Encode(saved) != nil || encoder.Encode(restarted) != nil || encoder.Encode(errToString(retErr)) != nil {
+				return
+			}
+		case SetSharedSubnetsMethodType:
+			var name, key string
+			var subnets []string
+			if decoder.Decode(&name) != nil || decoder.Decode(&key) != nil || decoder.Decode(&subnets) != nil {
+				return
+			}
+			err = encoder.Encode(errToString(s.setSharedSubnets(name, key, subnets)))
+			if err != nil {
 				return
 			}
 		case ReplaceConfigMethodType:

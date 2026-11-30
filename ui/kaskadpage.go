@@ -13,6 +13,7 @@ import (
 	"deepskaskad/windows/l18n"
 	"deepskaskad/windows/manager"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
+	"github.com/amnezia-vpn/amneziawg-windows/v3/services"
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
 )
@@ -63,6 +64,11 @@ type kaskadPage struct {
 	routeETag                                    string
 	routeIcons                                   map[string]string
 	routeRevision                                uint64
+	ownApps                                      []string
+	ownVPNOnly                                   bool
+	ownAppRoutingDisabled                        bool
+	onApps                                       bool
+	appsView                                     *kaskadAppsPage
 	homeView                                     *kaskadPageView
 	cabinet                                      *kaskadCabinet
 }
@@ -218,6 +224,7 @@ func (p *kaskadPage) updateControls() {
 	if p.deviceRefresh != nil {
 		p.deviceRefresh.SetEnabled(!p.busy && in)
 	}
+	p.appsView.refreshControls()
 	selected := in && !p.busy && p.selected().ID > 0
 	for _, button := range []*walk.PushButton{p.deviceSave, p.deviceExitsBtn, p.deviceSubnetsBtn, p.deviceTrafficBtn, p.deviceToggle, p.deviceDelete} {
 		if button != nil {
@@ -297,6 +304,30 @@ func kaskadErrorText(err error) string {
 		manager.ErrRestartApproval.Error(), "VPN подключился во время редактирования. Примените изменения ещё раз и подтвердите переподключение.",
 		manager.ErrTunnelChanging.Error(), "Дождитесь завершения подключения или отключения VPN.",
 		manager.ErrServiceStopTimeout.Error(), "Не удалось дождаться остановки службы VPN.",
+		manager.ErrAppRoutingActive.Error(), "Отключите VPN, прежде чем менять маршрутизацию приложений.",
+		"only one application routing mode may be configured", "Можно выбрать только один режим маршрутизации приложений.",
+		"VPN-only apps require the experimental x64 driver", "Для этого режима нужен экспериментальный драйвер x64.",
+		"VPN-only apps require a single-peer tunnel with automatic routes", "Для этого режима нужен туннель с одним узлом и автоматической настройкой маршрутов.",
+		"VPN-only apps require one tunnel IPv4 address and at most one IPv6 address", "Для этого режима нужен один адрес IPv4 и не более одного адреса IPv6 в туннеле.",
+		"VPN-only apps require 0.0.0.0/0 in AllowedIPs and ::/0 if the tunnel has an IPv6 address", "Добавьте 0.0.0.0/0 в AllowedIPs и ::/0, если у туннеля есть адрес IPv6.",
+	).Replace(text)
+}
+
+// tunnelErrorText localizes tunnel service errors shown outside the Kaskad
+// page. The service sends a fixed English string, so the text is matched.
+func tunnelErrorText(err error) string {
+	if err == nil {
+		return ""
+	}
+	text := err.Error()
+	if !kRussian() {
+		return text
+	}
+	return strings.NewReplacer(
+		services.ErrorSplitTunnelConflict.Error(),
+		"Раздельный туннель недоступен: установлен драйвер раздельного туннеля другого VPN-клиента. Удалите его и перезагрузите Windows.",
+		services.ErrorAppVPNDriver.Error(),
+		"Не удалось запустить экспериментальный драйвер режима «Только выбранные приложения через VPN».",
 	).Replace(text)
 }
 

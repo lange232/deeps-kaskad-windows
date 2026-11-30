@@ -1,0 +1,64 @@
+# Selected apps through VPN: driver prototype
+
+This is a separate, source-only Windows driver based on Mullvad win-split-tunnel
+1.3.0.0. The existing application exclusion mode still uses the upstream binary.
+The prototype has its own service, device and WFP object identifiers. Its device
+path is `\\.\DEEPSKASKADAPPVPN`.
+
+## Prepare and build
+
+On Linux, run `bash installer/prepare-app-vpn-driver.sh`. It verifies the pinned
+Mullvad source archive, applies the local patch and prints the prepared source
+directory. The original license texts are included in that directory.
+
+On a Windows build machine with Visual Studio and the Windows Driver Kit, build
+the prepared `src\mullvad-split-tunnel.sln` with configuration `Release` and
+platform `x64`. The resulting driver needs a valid test signature and a lab
+machine configured to accept it. The signed image is checked in at
+`installer/app-vpn-driver/mullvad-split-tunnel.sys`; `make msi` verifies its
+SHA-256, installs it as `DEEPSKASKADAppVPN.sys`, and the client creates the
+kernel service on first use. After rebuilding the driver, update that file and
+the hash in `installer/build-kaskad-msi.sh`. Test signing must still be enabled
+on the machine.
+
+## Experimental client mode
+
+On a Windows x64 test machine, install the MSI (it places the driver image;
+the client creates the kernel service on first use), open **Applications** in
+the sidebar, then select **Only selected
+apps use the VPN (experimental)** and add the executables. Each listed
+application has its own switch: switching one off keeps it in the list but
+removes its rule until it is switched on again. The page-wide switch turns all
+application routing off while keeping the list and the individual switches.
+Saved changes are used at the next connection. The setting is local to the encrypted
+profile. The tunnel requires one peer, one IPv4 address, and `0.0.0.0/0` in
+`AllowedIPs`. If it has an IPv6 address, `AllowedIPs` must also have `::/0`.
+
+- The process list and executable rules use the existing Mullvad control
+  protocol. The client starts the preinstalled service and uses dedicated
+  Windows Filtering Platform (WFP) sublayers. The driver selects the VPN
+  source for matching processes and children that inherit their policy.
+- Shared subnets are IPv4 only. Before connecting in VPN-only mode the client
+  refreshes the subnet list from the panel and saves only that list, without
+  touching AllowedIPs or restarting a running tunnel. If the panel is
+  unreachable, the previously saved list is used.
+- The address request has the existing 48-byte layout followed, when shared
+  subnets are present, by an extended IPv4 subnet table. The updated driver
+  accepts the old 48-byte request too. The client sends the extended request
+  only when there are subnets; an older driver rejects it rather than silently
+  starting without the required subnet policy. Retain the tunnel LUID with
+  zero tunnel addresses to keep the policy engaged during address loss.
+- The client arms the driver before installing tunnel routes. It uses host
+  prefixes for the tunnel addresses, high-metric default routes and specific
+  routes for panel-managed subnets. The driver permits traffic to those
+  subnets from any application only on the tunnel interface. These changes
+  have not yet been checked with live traffic; do not rely on them as a
+  verified network policy.
+- The client leaves the Windows system resolver on the regular network. DNS
+  queries made on behalf of apps by that shared resolver do not follow their
+  app-specific VPN policy.
+
+The combined mode still needs live checks for TCP and UDP, both IP families,
+existing connections, and interface or process metadata missing during
+reauthorization. The prototype is not a persistent kill switch if the driver
+is unloaded or fails to initialize.

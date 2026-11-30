@@ -1,69 +1,127 @@
 package ui
 
 import (
-	"path/filepath"
-	"strings"
+	"fmt"
+	"runtime"
 
-	"deepskaskad/windows/l18n"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 	"github.com/lxn/walk"
+	"golang.org/x/sys/windows/registry"
 )
 
-func pickExcludedApps(owner walk.Form, current []string) ([]string, error) {
+// splitTunnelConflict names a split tunnel driver installed by another VPN
+// client. Both drivers expose the same device, so the app exclusions cannot
+// run until the other driver is removed.
+func splitTunnelConflict() string {
+	for _, name := range []string{"MullvadVPN", "mullvad-split-tunnel", "AmneziaVPNSplitTunnel", "AmneziaWGAppSplit"} {
+		key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\`+name, registry.QUERY_VALUE)
+		if err == nil {
+			key.Close()
+			return name
+		}
+	}
+	return ""
+}
+
+func splitTunnelConflictText(name string) string {
+	return fmt.Sprintf(ktext("Split tunneling is unavailable: another VPN client's driver is installed (%s). Remove it and restart Windows, or clear the app exclusions.",
+		"Раздельный туннель недоступен: установлен драйвер другого VPN-клиента (%s). Удалите его и перезагрузите Windows либо очистите список приложений."), name)
+}
+
+func appVPNDriverInstalled() bool {
+	if runtime.GOARCH != "amd64" {
+		return false
+	}
+	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\DEEPSKASKADAppVPN`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	key.Close()
+	return true
+}
+
+func pickAppSelection(owner walk.Form, current []string, vpnOnly, disabled bool) (apps []string, only, off bool, err error) {
 	dlg, err := walk.NewDialog(owner)
 	if err != nil {
-		return nil, err
+		return nil, false, false, err
 	}
 	defer dlg.Dispose()
-	dlg.SetTitle(ktext("Apps outside the VPN", "Приложения мимо VPN"))
-	dlg.SetMinMaxSize(walk.Size{Width: 560, Height: 300}, walk.Size{})
-	dlg.SetLayout(walk.NewVBoxLayout())
+	dlg.SetTitle(ktext("Application routing", "Маршрутизация приложений"))
+	dlg.SetMinMaxSize(walk.Size{Width: 620, Height: 390}, walk.Size{})
+	styleKaskadDialog(dlg)
+	b := kaskadUI{}
+	b.surface(dlg, kBackground)
+	layout := walk.NewVBoxLayout()
+	layout.SetMargins(walk.Margins{HNear: 18, VNear: 16, HFar: 18, VFar: 16})
+	layout.SetSpacing(8)
+	dlg.SetLayout(layout)
 
-	hint, err := walk.NewTextLabel(dlg)
-	if err != nil {
-		return nil, err
+	enabled := !disabled
+	only = vpnOnly
+	b.label(dlg, ktext("APPLICATION ROUTING", "МАРШРУТИЗАЦИЯ ПРИЛОЖЕНИЙ"), kMuted, 9)
+	row := b.row(dlg)
+	b.label(row, ktext("Enable app routing", "Маршрутизация приложений"), kText, 0)
+	walk.NewHSpacer(row)
+	var enabledToggle, modeToggle *walk.PushButton
+	enabledToggle = b.button(row, "", false, func() { enabled = !enabled; enabledToggle.Invalidate() })
+	enabledToggle.SetMinMaxSize(walk.Size{Width: 50, Height: 24}, walk.Size{Width: 50, Height: 24})
+	modeRow := b.row(dlg)
+	b.label(modeRow, ktext("Only selected apps use VPN (experimental)", "Только выбранные приложения через VPN (эксперимент)"), kText, 0)
+	walk.NewHSpacer(modeRow)
+	modeToggle = b.button(modeRow, "", false, func() { only = !only; modeToggle.Invalidate() })
+	modeToggle.SetMinMaxSize(walk.Size{Width: 50, Height: 24}, walk.Size{Width: 50, Height: 24})
+	modeToggle.SetEnabled(vpnOnly || appVPNDriverInstalled())
+	hint := b.label(dlg, "", kMuted, 0)
+	setToggle := func(button *walk.PushButton, on bool) {
+		style, text := kButtonToggleOff, ktext("Off", "Выкл.")
+		if on {
+			style, text = kButtonToggleOn, ktext("On", "Вкл.")
+		}
+		button.SetText(text)
+		styleKaskadButtonMode(button.Parent(), button, style)
+		button.Invalidate()
 	}
-	hint.SetText(ktext("Listed apps connect directly.", "Приложения из этого списка подключаются напрямую."))
+	updateHint := func() {
+		setToggle(enabledToggle, enabled)
+		setToggle(modeToggle, only)
+		if !enabled {
+			hint.SetText(ktext("App routing is off. The list is saved.", "Маршрутизация выключена. Список приложений сохранится."))
+		} else if only {
+			hint.SetText(ktext("Other apps and system DNS connect directly. Individual switches are on the Applications page.", "Остальные приложения и системный DNS идут напрямую. Отдельные тумблеры находятся на странице «Приложения»."))
+		} else {
+			hint.SetText(ktext("Listed apps connect directly. Individual switches are on the Applications page.", "Приложения из этого списка подключаются напрямую. Отдельные тумблеры находятся на странице «Приложения»."))
+		}
+	}
+	updateHint()
+	enabledToggle.Clicked().Attach(updateHint)
+	modeToggle.Clicked().Attach(updateHint)
+	b.label(dlg, ktext("APPLICATIONS", "ПРИЛОЖЕНИЯ"), kMuted, 9)
 
 	list, err := walk.NewListBox(dlg)
 	if err != nil {
-		return nil, err
+		return nil, false, false, err
 	}
-	apps := append(make([]string, 0, len(current)), current...)
+	apps = append(make([]string, 0, len(current)), current...)
 	if err := list.SetModel(apps); err != nil {
-		return nil, err
+		return nil, false, false, err
 	}
 
-	buttons, err := walk.NewComposite(dlg)
-	if err != nil {
-		return nil, err
-	}
-	buttons.SetLayout(walk.NewHBoxLayout())
-	buttons.Layout().SetMargins(walk.Margins{})
-
-	add, err := walk.NewPushButton(buttons)
-	if err != nil {
-		return nil, err
-	}
-	add.SetText(ktext("&Add .exe…", "&Добавить .exe…"))
-	remove, err := walk.NewPushButton(buttons)
-	if err != nil {
-		return nil, err
-	}
-	remove.SetText(ktext("&Remove", "&Удалить"))
+	buttons := b.row(dlg)
+	add := b.button(buttons, ktext("Add apps…", "Добавить приложения…"), false, func() {})
+	remove := b.button(buttons, ktext("Remove", "Удалить"), false, func() {})
 	walk.NewHSpacer(buttons)
-	ok, err := walk.NewPushButton(buttons)
-	if err != nil {
-		return nil, err
+	cancel := b.button(buttons, ktext("Cancel", "Отмена"), false, dlg.Cancel)
+	ok := b.button(buttons, ktext("Save", "Сохранить"), true, func() {
+		if enabled && len(apps) == 0 {
+			showWarningCustom(dlg, ktext("No applications selected", "Приложения не выбраны"), ktext("Add an application or switch app routing off.", "Добавьте приложение или выключите маршрутизацию приложений."))
+			return
+		}
+		off = !enabled
+		dlg.Accept()
+	})
+	if b.err != nil {
+		return nil, false, false, b.err
 	}
-	ok.SetText(l18n.Sprintf("OK"))
-	ok.Clicked().Attach(dlg.Accept)
-	cancel, err := walk.NewPushButton(buttons)
-	if err != nil {
-		return nil, err
-	}
-	cancel.SetText(l18n.Sprintf("Cancel"))
-	cancel.Clicked().Attach(dlg.Cancel)
 	dlg.SetDefaultButton(ok)
 	dlg.SetCancelButton(cancel)
 
@@ -75,26 +133,17 @@ func pickExcludedApps(owner walk.Form, current []string) ([]string, error) {
 	list.CurrentIndexChanged().Attach(updateButtons)
 
 	add.Clicked().Attach(func() {
-		picker := walk.FileDialog{
-			Title:  ktext("Choose an executable", "Выберите исполняемый файл"),
-			Filter: ktext("Windows applications (*.exe)|*.exe", "Приложения Windows (*.exe)|*.exe"),
-		}
-		chosen, err := picker.ShowOpen(dlg)
-		if showError(err, dlg) || !chosen {
-			return
-		}
-		path := filepath.Clean(picker.FilePath)
-		if !filepath.IsAbs(path) || len(filepath.VolumeName(path)) != 2 || !strings.EqualFold(filepath.Ext(path), ".exe") {
-			showWarningCustom(dlg, ktext("Invalid executable", "Недопустимый файл"), ktext("Choose an .exe on a local drive.", "Выберите файл .exe на локальном диске."))
-			return
-		}
-		for i, existing := range apps {
-			if strings.EqualFold(existing, path) {
-				list.SetCurrentIndex(i)
+		if !only && enabled {
+			if name := splitTunnelConflict(); name != "" {
+				showWarningCustom(dlg, ktext("Split tunneling is unavailable", "Раздельный туннель недоступен"), splitTunnelConflictText(name))
 				return
 			}
 		}
-		apps = append(apps, path)
+		chosen, err := pickInstalledApps(dlg, apps)
+		if showError(err, dlg) || chosen == nil {
+			return
+		}
+		apps = append(apps, chosen...)
 		list.SetModel(apps)
 		list.SetCurrentIndex(len(apps) - 1)
 		updateButtons()
@@ -114,7 +163,7 @@ func pickExcludedApps(owner walk.Form, current []string) ([]string, error) {
 	})
 
 	if dlg.Run() == walk.DlgCmdOK {
-		return apps, nil
+		return apps, only, off, nil
 	}
-	return nil, nil
+	return nil, false, false, nil
 }

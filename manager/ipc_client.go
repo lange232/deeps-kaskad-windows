@@ -60,6 +60,10 @@ const (
 	SetAllowedIPsMethodType
 	ReplaceConfigMethodType
 	PublicKeyMethodType
+	SetAppSelectionMethodType
+	SetAppRoutingMethodType
+	SetAllowedIPsAndSubnetsMethodType
+	SetSharedSubnetsMethodType
 )
 
 var (
@@ -365,20 +369,13 @@ func IPCClientImportNewTunnel(conf *conf.Config) (tunnel Tunnel, err error) {
 	return ipcClientCreateTunnel(conf, CreateWithoutOverwriteMethodType)
 }
 
-func (t *Tunnel) SetAppExclusions(key string, apps []string) error {
+func (t *Tunnel) SetAppSelection(key string, apps []string, offApps []string, vpnOnly, disabled bool) error {
 	rpcMutex.Lock()
 	defer rpcMutex.Unlock()
-	if err := rpcEncoder.Encode(SetAppExclusionsMethodType); err != nil {
-		return err
-	}
-	if err := rpcEncoder.Encode(t.Name); err != nil {
-		return err
-	}
-	if err := rpcEncoder.Encode(key); err != nil {
-		return err
-	}
-	if err := rpcEncoder.Encode(apps); err != nil {
-		return err
+	for _, arg := range []any{SetAppRoutingMethodType, t.Name, key, apps, offApps, vpnOnly, disabled} {
+		if err := rpcEncoder.Encode(arg); err != nil {
+			return err
+		}
 	}
 	return rpcDecodeError()
 }
@@ -401,6 +398,23 @@ func (t *Tunnel) PublicKey() (key string, err error) {
 
 func (t *Tunnel) ApplyRoutes(key string, prefixes []string, allowRestart bool) (saved, restarted bool, err error) {
 	return t.updateConfig(SetAllowedIPsMethodType, key, prefixes, allowRestart)
+}
+
+func (t *Tunnel) ApplyRoutesAndSubnets(key string, prefixes, subnets []string, allowRestart bool) (saved, restarted bool, err error) {
+	return t.updateConfig(SetAllowedIPsAndSubnetsMethodType, key, prefixes, subnets, allowRestart)
+}
+
+// SetSharedSubnets saves the subnet policy without touching AllowedIPs or
+// restarting a running tunnel.
+func (t *Tunnel) SetSharedSubnets(key string, subnets []string) error {
+	rpcMutex.Lock()
+	defer rpcMutex.Unlock()
+	for _, arg := range []any{SetSharedSubnetsMethodType, t.Name, key, subnets} {
+		if err := rpcEncoder.Encode(arg); err != nil {
+			return err
+		}
+	}
+	return rpcDecodeError()
 }
 
 func (t *Tunnel) ReplaceConfig(key string, config *conf.Config) (saved, restarted bool, err error) {

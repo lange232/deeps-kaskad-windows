@@ -19,6 +19,7 @@ const (
 	kCabinetRouteText
 	kHomeSummary
 	kHomeSummaryText
+	kAppRow
 )
 
 // Keep using Walk's layout pipeline for child controls, but place these
@@ -99,17 +100,18 @@ func (l *kaskadLayoutItem) PerformLayout() []walk.LayoutResultItem {
 		for i := range children {
 			add(i, body)
 		}
-	case kDashboard: // Sign-in, home, devices, then optional status.
-		if len(children) > 3 && children[3].Visible() {
+	case kDashboard: // Sign-in, home, applications, devices, then optional status.
+		if len(children) > 4 && children[4].Visible() {
 			footer := min(px(36), size.Height)
 			body.Height -= footer
-			add(3, walk.Rectangle{X: px(24), Y: body.Height, Width: max(0, body.Width-px(48)), Height: footer})
+			add(4, walk.Rectangle{X: px(24), Y: body.Height, Width: max(0, body.Width-px(48)), Height: footer})
 		}
 		w := min(px(418), max(0, body.Width-px(24)))
 		h := min(px(360), body.Height)
 		add(0, walk.Rectangle{X: (body.Width - w) / 2, Y: (body.Height - h) / 2, Width: w, Height: h})
 		add(1, body)
 		add(2, body)
+		add(3, body)
 	case kCardInset:
 		inset := max(px(1), 1)
 		add(0, walk.Rectangle{X: inset, Y: inset, Width: max(0, size.Width-2*inset), Height: max(0, size.Height-2*inset)})
@@ -127,6 +129,12 @@ func (l *kaskadLayoutItem) PerformLayout() []walk.LayoutResultItem {
 		}
 	case kCabinetRouteRow:
 		icon, toggle, right := px(20), px(50), size.Width-px(12)
+		if len(children) > 3 {
+			// Application rows also have a Remove button before the switch.
+			remove := px(70)
+			add(3, walk.Rectangle{X: right - toggle - px(8) - remove, Y: (size.Height - px(24)) / 2, Width: remove, Height: px(24)})
+			right -= toggle + px(8) + remove + px(8)
+		}
 		left := px(44)
 		add(0, walk.Rectangle{X: px(16), Y: (size.Height - icon) / 2, Width: icon, Height: icon})
 		add(1, walk.Rectangle{X: left, Width: max(0, right-toggle-px(10)-left), Height: size.Height})
@@ -135,6 +143,22 @@ func (l *kaskadLayoutItem) PerformLayout() []walk.LayoutResultItem {
 		detail := min(px(192), size.Width*2/5)
 		add(0, walk.Rectangle{Width: max(0, detail-px(8)), Height: size.Height})
 		add(1, walk.Rectangle{X: detail, Width: size.Width - detail, Height: size.Height})
+	case kAppRow: // Icon, text, then edit, switch and remove at the right.
+		pad, icon := px(12), px(20)
+		left := px(44)
+		editW, toggleW, trashW, gap := px(28), px(50), px(28), px(8)
+		trashX := size.Width - pad - trashW
+		toggleX := trashX - gap - toggleW
+		editX := toggleX - gap - editW
+		add(0, walk.Rectangle{X: pad, Y: (size.Height - icon) / 2, Width: icon, Height: icon})
+		add(1, walk.Rectangle{X: left, Width: max(0, editX-px(10)-left), Height: size.Height})
+		for i, x := range []int{editX, toggleX, trashX} {
+			width := editW
+			if i == 1 {
+				width = toggleW
+			}
+			add(2+i, walk.Rectangle{X: x, Y: (size.Height - px(24)) / 2, Width: width, Height: px(24)})
+		}
 	case kInputText:
 		height := min(px(18), size.Height)
 		add(0, walk.Rectangle{X: px(9), Y: (size.Height - height) / 2, Width: max(0, size.Width-px(18)), Height: height})

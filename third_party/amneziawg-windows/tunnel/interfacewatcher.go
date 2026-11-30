@@ -16,7 +16,6 @@ import (
 
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/services"
-	"github.com/amnezia-vpn/amneziawg-windows/v3/tunnel/firewall"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/tunnel/winipcfg"
 )
 
@@ -185,7 +184,6 @@ func (iw *interfaceWatcher) Destroy() {
 		iw.changeCallbacks6 = iw.changeCallbacks6[1:]
 		changeCallbacks6 = changeCallbacks6[1:]
 	}
-	firewall.DisableFirewall()
 	if tun != nil && iw.tun == tun {
 		// It seems that the Windows networking stack doesn't like it when we destroy interfaces that have active
 		// routes, so to be certain, just remove everything before destroying.

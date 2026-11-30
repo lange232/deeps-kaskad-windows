@@ -7,7 +7,9 @@ package firewall
 
 import (
 	"errors"
+	"fmt"
 	"net"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -25,8 +27,19 @@ var wfpSession uintptr
 
 var sharedSublayerSession uintptr
 
-var splitBaseline = windows.GUID{Data1: 0xc78056ff, Data2: 0x2bc1, Data3: 0x4211, Data4: [8]byte{0xaa, 0xdd, 0x7f, 0x35, 0x8d, 0xef, 0x20, 0x2d}}
-var splitDNS = windows.GUID{Data1: 0x60090787, Data2: 0xcca1, Data3: 0x4937, Data4: [8]byte{0xaa, 0xce, 0x51, 0x25, 0x6e, 0xf4, 0x81, 0xf3}}
+var splitBaseline = windows.GUID{Data1: 0x2e0eaf54, Data2: 0x9695, Data3: 0x4bbc, Data4: [8]byte{0x80, 0x91, 0x8d, 0xf7, 0xa9, 0x42, 0x39, 0x04}}
+var splitDNS = windows.GUID{Data1: 0x757fe5aa, Data2: 0x9168, Data3: 0x4e81, Data4: [8]byte{0x80, 0x17, 0x1f, 0x74, 0xc6, 0xb1, 0x7a, 0x33}}
+var appVPNBaseline = windows.GUID{Data1: 0x1cc21d88, Data2: 0xab55, Data3: 0x4207, Data4: [8]byte{0x87, 0x8c, 0x80, 0xc8, 0xe2, 0x39, 0xc7, 0x91}}
+var appVPNDNS = windows.GUID{Data1: 0x45c6c7ae, Data2: 0x2128, Data3: 0x46fa, Data4: [8]byte{0xa6, 0x91, 0x34, 0xee, 0x30, 0x06, 0xf2, 0x7b}}
+
+// SplitTunnelSublayers returns the baseline and DNS GUIDs in the order
+// expected by the split tunnel driver's initialization request.
+func SplitTunnelSublayers(vpnOnly bool) [2]windows.GUID {
+	if vpnOnly {
+		return [2]windows.GUID{appVPNBaseline, appVPNDNS}
+	}
+	return [2]windows.GUID{splitBaseline, splitDNS}
+}
 
 func createWfpSession() (uintptr, error) {
 	return createWfpSessionWithFlags(cFWPM_SESSION_FLAG_DYNAMIC)
@@ -90,7 +103,7 @@ func registerBaseObjects(session uintptr, splitTunnel bool) (*baseObjects, error
 
 	//
 	if !splitTunnel {
-		if err := registerSublayer(session, &bo.provider, bo.filters, "WireGuard filters", ^uint16(0)); err != nil {
+		if err := registerSublayer(session, &bo.provider, bo.filters, "WireGuard filters", "Permissive and blocking filters", ^uint16(0)); err != nil {
 			return nil, err
 		}
 	}
@@ -98,8 +111,8 @@ func registerBaseObjects(session uintptr, splitTunnel bool) (*baseObjects, error
 	return bo, nil
 }
 
-func registerSublayer(session uintptr, provider *windows.GUID, key windows.GUID, name string, weight uint16) error {
-	displayData, err := createWtFwpmDisplayData0(name, "")
+func registerSublayer(session uintptr, provider *windows.GUID, key windows.GUID, name, description string, weight uint16) error {
+	displayData, err := createWtFwpmDisplayData0(name, description)
 	if err != nil {
 		return wrapErr(err)
 	}
@@ -109,7 +122,23 @@ func registerSublayer(session uintptr, provider *windows.GUID, key windows.GUID,
 		providerKey: provider,
 		weight:      weight,
 	}
-	return wrapErr(fwpmSubLayerAdd0(session, &layer, 0))
+	// Read the returned code directly: WFP does not always set last error, and
+	// the generated wrapper then reports a misleading EINVAL.
+	code, _, _ := syscall.SyscallN(procFwpmSubLayerAdd0.Addr(), session, uintptr(unsafe.Pointer(&layer)), 0)
+	if code != 0 {
+		return &wfpCodeError{call: "FwpmSubLayerAdd0", name: name, code: uint32(code)}
+	}
+	return nil
+}
+
+// wfpCodeError keeps the real WFP status instead of a stale last error.
+type wfpCodeError struct {
+	call, name string
+	code       uint32
+}
+
+func (e *wfpCodeError) Error() string {
+	return fmt.Sprintf("%s(%q) failed: %#x", e.call, e.name, e.code)
 }
 
 func EnableFirewall(luid uint64, doNotRestrict bool, restrictToDNSServers []net.IP) error {
@@ -130,7 +159,7 @@ func enableFirewall(luid uint64, doNotRestrict bool, restrictToDNSServers []net.
 		return wrapErr(err)
 	}
 	if splitTunnel {
-		err = openSharedSublayers()
+		err = openSharedSublayers(false)
 		if err != nil {
 			fwpmEngineClose0(session)
 			return err

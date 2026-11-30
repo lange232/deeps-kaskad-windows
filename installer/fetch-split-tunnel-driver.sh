@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-revision=ff0e3746c89a04314377cffeb52faaa976413a69
+revision=48ee0bab6ca6f12ca7ab745cd7af1ac22cabe6fd
 case "${1:-}" in
     amd64)
         target=x86_64-pc-windows-msvc
         hashes=(
-            9bbd10b95a2cf2226b266a52077300c280f7782def69ebbeb892bb60505d9a5f
-            4ec3c2bdefc2a1df9e4e19cd4301b5774624ea07e61add588067b16f8925f5d7
-            4056b22d08115c1a83bc2cafa17de0bb17db3705eac382de77fd7935eeff7edb
+            c599926a0327d7ae06b534f4cd039db30392e1897bb9d03e4fec3631744a4e6d
+            3dd5905e5fb98d61a942a33e8c9a5ba07c3a2de1e4f319e1fec3e54df6591608
+            10cf25bbcfe51fd663a1fec88a98e9b858f3a579589bb2ec496b66e4fdd1b201
         )
         ;;
     arm64)
         target=aarch64-pc-windows-msvc
         hashes=(
-            d6c27e43b6aaca989d59ca63c5b53f1876d3dbe9a189d654ee0f49c5b37b8a44
-            acd2e65ea51ad2c76725c3a8f3afd65f0e5b2a7e1c5410371db67a3fb0f3cb72
-            dd5befd1537e6f1e90fe2a0139c8d91deda41faaef84a234b780ffc49037b9be
+            c3d27636739ebaa7dde369d113347de83e3e2173b8a512bb8863d11b148de7ce
+            0bfdb044e40535dabbeb3620b655c1563714b3a6f3231d3492c972c6e8dea6f1
+            6af8b3bfe5aa095d5276187558c7c7d3a3e0c174b34406cd6c4b3f8e6ffa6534
         )
         ;;
     *)

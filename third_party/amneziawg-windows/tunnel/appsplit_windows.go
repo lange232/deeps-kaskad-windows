@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,6 +15,7 @@ import (
 	"unsafe"
 
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
+	"github.com/amnezia-vpn/amneziawg-windows/v3/tunnel/firewall"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/tunnel/winipcfg"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
@@ -23,8 +25,10 @@ import (
 const (
 	splitDriverService = "AmneziaWGSplitTunnelTest"
 	splitDevice        = `\\.\MULLVADSPLITTUNNEL`
+	appVPNService      = "DEEPSKASKADAppVPN"
+	appVPNDevice       = `\\.\DEEPSKASKADAPPVPN`
 
-	splitInitialize       = 0x80000007
+	splitInitialize       = 0x80000004 // Buffered ST_SUBLAYER_GUIDS input in win-split-tunnel 1.3.
 	splitRegisterProcs    = 0x8000000c
 	splitRegisterIPs      = 0x80000010
 	splitSetConfiguration = 0x80000018
@@ -34,23 +38,33 @@ const (
 )
 
 var errSplitAddressesUnavailable = errors.New("tunnel and uplink IPv4 addresses are not ready")
+var errAppVPNAddressesUnavailable = errors.New("the VPN interface addresses or routes are not ready")
 
 type appSplit struct {
-	handle windows.Handle
-	rules  []byte
-	tun4   net.IP
-	tun6   net.IP
-	last   [40]byte
-	active bool
+	handle  windows.Handle
+	rules   []byte
+	tun4    net.IP
+	tun6    net.IP
+	last    [312]byte
+	subnets []netip.Prefix
+	vpnOnly bool
+	active  bool
 }
 
 func readSplitPaths(path string, cfg *conf.Config) ([][]uint16, error) {
 	if conf.PathIsEncrypted(path) {
-		if err := cfg.ValidateAppExclusions(); err != nil {
+		if err := cfg.ValidateAppSelection(); err != nil {
 			return nil, err
 		}
-		paths := make([][]uint16, 0, len(cfg.ExcludedApps))
-		for _, path := range cfg.ExcludedApps {
+		if cfg.AppRoutingDisabled {
+			return nil, nil
+		}
+		// All selected applications may be switched off. The VPN-only mode
+		// then has no image rules; shared subnets, if any, still engage the
+		// driver with an empty image set.
+		apps := cfg.ActiveApps()
+		paths := make([][]uint16, 0, len(apps))
+		for _, path := range apps {
 			image, err := splitImagePath(path)
 			if err != nil {
 				return nil, fmt.Errorf("read executable path %q: %w", path, err)
@@ -137,6 +151,14 @@ func splitImagePath(path string) ([]uint16, error) {
 	return buf[:n], nil
 }
 
+// splitDriverConflictError marks a split tunnel driver installed by another
+// VPN client, which keeps the service from using the shared device.
+type splitDriverConflictError struct{ service string }
+
+func (e *splitDriverConflictError) Error() string {
+	return "conflicting service exists: " + e.service
+}
+
 func splitDriverRunning(installed bool) error {
 	m, err := mgr.Connect()
 	if err != nil {
@@ -147,7 +169,7 @@ func splitDriverRunning(installed bool) error {
 		h, err := windows.OpenService(m.Handle, windows.StringToUTF16Ptr(name), windows.SERVICE_QUERY_STATUS)
 		if err == nil {
 			windows.CloseServiceHandle(h)
-			return fmt.Errorf("conflicting service exists: %s", name)
+			return &splitDriverConflictError{service: name}
 		}
 		if !errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 			return err
@@ -194,11 +216,60 @@ func splitDriverRunning(installed bool) error {
 	return nil
 }
 
-func openAppSplit(paths [][]uint16, config *conf.Config, installed bool) (*appSplit, error) {
+func appVPNDriverRunning() error {
+	m, err := mgr.Connect()
+	if err != nil {
+		return err
+	}
+	defer m.Disconnect()
+	access := uint32(windows.SERVICE_QUERY_STATUS | windows.SERVICE_START)
+	h, err := windows.OpenService(m.Handle, windows.StringToUTF16Ptr(appVPNService), access)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		// The MSI installs the image; the service is created on first use.
+		const image = `\SystemRoot\System32\drivers\DEEPSKASKADAppVPN.sys`
+		sys, e := windows.GetSystemDirectory()
+		if e != nil {
+			return e
+		}
+		if _, e = os.Stat(filepath.Join(sys, "drivers", "DEEPSKASKADAppVPN.sys")); e != nil {
+			return fmt.Errorf("locate installed experimental VPN-only driver: %w", e)
+		}
+		h, err = windows.CreateService(m.Handle, windows.StringToUTF16Ptr(appVPNService), nil, access,
+			windows.SERVICE_KERNEL_DRIVER, windows.SERVICE_DEMAND_START, windows.SERVICE_ERROR_NORMAL,
+			windows.StringToUTF16Ptr(image), nil, nil, nil, nil, nil)
+	}
+	if err != nil {
+		return fmt.Errorf("open experimental VPN-only driver %s: %w", appVPNService, err)
+	}
+	s := mgr.Service{Name: appVPNService, Handle: h}
+	defer s.Close()
+	status, err := s.Query()
+	if err != nil || status.State == svc.Running {
+		return err
+	}
+	if err := s.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
+		return fmt.Errorf("start experimental VPN-only driver: %w", err)
+	}
+	return nil
+}
+
+func openAppSplit(paths [][]uint16, config *conf.Config, installed, vpnOnly bool) (*appSplit, error) {
 	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		return nil, errors.New("application exclusions require a 64-bit client")
 	}
-	d := &appSplit{rules: splitConfigBlob(paths)}
+	d := &appSplit{rules: splitConfigBlob(paths), vpnOnly: vpnOnly}
+	if vpnOnly {
+		if len(config.SharedSubnets) > 32 {
+			return nil, errors.New("experimental app VPN driver supports at most 32 shared subnets")
+		}
+		for _, value := range config.SharedSubnets {
+			prefix, err := netip.ParsePrefix(value)
+			if err != nil || !prefix.Addr().Is4() || prefix.Bits() == 0 {
+				return nil, fmt.Errorf("experimental app VPN requires an IPv4 subnet: %q", value)
+			}
+			d.subnets = append(d.subnets, prefix.Masked())
+		}
+	}
 	for _, addr := range config.Interface.Addresses {
 		target := &d.tun6
 		if addr.IP.To4() != nil {
@@ -212,10 +283,18 @@ func openAppSplit(paths [][]uint16, config *conf.Config, installed bool) (*appSp
 	if d.tun4 == nil {
 		return nil, errors.New("the test requires a tunnel IPv4 address")
 	}
-	if err := splitDriverRunning(installed); err != nil {
+	devicePath := splitDevice
+	var err error
+	if vpnOnly {
+		devicePath = appVPNDevice
+		err = appVPNDriverRunning()
+	} else {
+		err = splitDriverRunning(installed)
+	}
+	if err != nil {
 		return nil, err
 	}
-	h, err := windows.CreateFile(windows.StringToUTF16Ptr(splitDevice), windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, 0, 0)
+	h, err := windows.CreateFile(windows.StringToUTF16Ptr(devicePath), windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, 0, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -228,9 +307,13 @@ func openAppSplit(paths [][]uint16, config *conf.Config, installed bool) (*appSp
 		windows.CloseHandle(h)
 		return nil, err
 	}
-	if err = d.command(splitInitialize, nil); err != nil {
+	sublayers, err := binary.Append(nil, binary.LittleEndian, firewall.SplitTunnelSublayers(vpnOnly))
+	if err == nil {
+		err = d.command(splitInitialize, sublayers)
+	}
+	if err != nil {
 		windows.CloseHandle(h)
-		return nil, err
+		return nil, fmt.Errorf("initialize split tunnel driver (requires 1.3.0.0): %w", err)
 	}
 	procs, err := splitProcessSnapshot()
 	if err == nil {
@@ -291,14 +374,30 @@ func (d *appSplit) suspend() error {
 }
 
 func (d *appSplit) refresh(luid winipcfg.LUID) error {
-	addresses, err := d.ipConfiguration(luid)
+	if d.vpnOnly {
+		return d.refreshAppVPN(luid)
+	}
+	ipConfig, err := d.ipConfiguration(luid)
 	if err != nil {
 		return err
 	}
+	var addresses [312]byte
+	copy(addresses[:], ipConfig[:])
+	return d.applyAddresses(addresses)
+}
+
+func (d *appSplit) applyAddresses(addresses [312]byte) error {
 	if d.active && d.last == addresses {
 		return nil
 	}
-	if err = d.command(splitRegisterIPs, addresses[:]); err != nil {
+	n := 40
+	if d.vpnOnly {
+		n = 48
+		if len(d.subnets) != 0 {
+			n = len(addresses)
+		}
+	}
+	if err := d.command(splitRegisterIPs, addresses[:n]); err != nil {
 		return err
 	}
 	if !d.active {
@@ -316,6 +415,41 @@ func (d *appSplit) refresh(luid winipcfg.LUID) error {
 	}
 	d.last = addresses
 	return nil
+}
+
+func (d *appSplit) refreshAppVPN(luid winipcfg.LUID) error {
+	addresses := appVPNAddressRequest(luid, d.subnets)
+	v4, err4 := preferredAppVPNAddress(luid, windows.AF_INET, d.tun4)
+	v6, err6 := preferredAppVPNAddress(luid, windows.AF_INET6, d.tun6)
+	copy(addresses[:4], v4)
+	copy(addresses[8:24], v6)
+	if err := d.applyAddresses(addresses); err != nil {
+		return err
+	}
+	if err4 != nil || err6 != nil {
+		return errors.Join(errAppVPNAddressesUnavailable, err4, err6)
+	}
+	return nil
+}
+
+func preferredAppVPNAddress(luid winipcfg.LUID, family winipcfg.AddressFamily, ip net.IP) ([]byte, error) {
+	if ip == nil {
+		return nil, nil
+	}
+	route := appVPNDefaultRoute(family)
+	if _, err := luid.Route(route.Destination, route.NextHop); err != nil {
+		return nil, fmt.Errorf("VPN default route for %s: %w", ip, err)
+	}
+	rows, err := winipcfg.GetUnicastIPAddressTable(family)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if row.InterfaceLUID == luid && row.DadState == winipcfg.DadStatePreferred && row.Address.IP().Equal(ip) {
+			return splitIPBytes(ip, family), nil
+		}
+	}
+	return nil, fmt.Errorf("VPN address %s is not preferred", ip)
 }
 
 func (d *appSplit) ipConfiguration(luid winipcfg.LUID) ([40]byte, error) {

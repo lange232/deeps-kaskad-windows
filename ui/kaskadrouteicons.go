@@ -202,6 +202,26 @@ func routeGlyphImage(id string, size int) image.Image {
 		line(cx-radius*0.1, cy-radius*0.4, cx+radius*0.7, cy+radius*0.2)
 		dot(cx-radius, cy+radius*0.6, stroke*0.8)
 		dot(cx+radius*0.7, cy+radius*0.2, stroke*0.8)
+	case "pencil":
+		line(cx-radius*0.7, cy+radius*0.8, cx+radius*0.45, cy-radius*0.45)
+		line(cx+radius*0.45, cy-radius*0.45, cx+radius*0.8, cy-radius*0.1)
+		line(cx+radius*0.8, cy-radius*0.1, cx-radius*0.35, cy+radius)
+		line(cx-radius*0.35, cy+radius, cx-radius*0.7, cy+radius*0.8)
+	case "app":
+		line(cx-radius, cy-radius, cx+radius, cy-radius)
+		line(cx+radius, cy-radius, cx+radius, cy+radius)
+		line(cx+radius, cy+radius, cx-radius, cy+radius)
+		line(cx-radius, cy+radius, cx-radius, cy-radius)
+		line(cx-radius, cy-radius*0.2, cx+radius, cy-radius*0.2)
+	case "trash":
+		line(cx-radius, cy-radius*0.55, cx+radius, cy-radius*0.55)
+		line(cx-radius*0.45, cy-radius*0.55, cx-radius*0.45, cy-radius*0.9)
+		line(cx-radius*0.45, cy-radius*0.9, cx+radius*0.45, cy-radius*0.9)
+		line(cx+radius*0.45, cy-radius*0.9, cx+radius*0.45, cy-radius*0.55)
+		line(cx-radius*0.6, cy-radius*0.55, cx-radius*0.42, cy+radius)
+		line(cx-radius*0.42, cy+radius, cx+radius*0.42, cy+radius)
+		line(cx+radius*0.42, cy+radius, cx+radius*0.6, cy-radius*0.55)
+		line(0, cy-radius*0.35, 0, cy+radius*0.65)
 	default: // globe
 		ring(radius, radius)
 		ring(radius*0.5, radius)
@@ -281,6 +301,23 @@ func kRouteGlyph(dc win.HDC, icon string, cx, cy, r int32, color walk.Color) {
 		win.Ellipse(dc, cx-r-2, cy+r-2, cx-r+2, cy+r+2)
 		win.Ellipse(dc, cx-r/4-2, cy-r/3-2, cx-r/4+2, cy-r/3+2)
 		win.Ellipse(dc, cx+r*3/4-2, cy+r/3-2, cx+r*3/4+2, cy+r/3+2)
+	case "pencil":
+		line(-r*7/10, r*8/10, r*45/100, -r*45/100)
+		line(r*45/100, -r*45/100, r*8/10, -r/10)
+		line(r*8/10, -r/10, -r*35/100, r)
+		line(-r*35/100, r, -r*7/10, r*8/10)
+	case "app":
+		win.Rectangle_(dc, cx-r, cy-r, cx+r, cy+r)
+		line(-r, -r*2/10, r, -r*2/10)
+	case "trash":
+		line(-r, -r*55/100, r, -r*55/100)
+		line(-r*45/100, -r*55/100, -r*45/100, -r*9/10)
+		line(-r*45/100, -r*9/10, r*45/100, -r*9/10)
+		line(r*45/100, -r*9/10, r*45/100, -r*55/100)
+		line(-r*6/10, -r*55/100, -r*42/100, r)
+		line(-r*42/100, r, r*42/100, r)
+		line(r*42/100, r, r*6/10, -r*55/100)
+		line(0, -r*35/100, 0, r*65/100)
 	default: // globe
 		win.Ellipse(dc, cx-r, cy-r, cx+r, cy+r)
 		win.Ellipse(dc, cx-r/2, cy-r, cx+r/2, cy+r)

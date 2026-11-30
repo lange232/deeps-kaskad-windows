@@ -11,9 +11,10 @@ identifies it even after a rename. **Connect / Disconnect** on that page control
 signing in does not connect automatically, and **Edit** opens the profile
 editor.
 
-Use **Apps outside the VPN** on the local configuration page to update local
-app exclusions while disconnected. Use **Devices** for the other server
-configurations and traffic history. Use **Advanced** for manual tunnel
+Use **Applications** between this PC and **Devices** to choose applications
+for split or VPN-only routing, switch each application on or off, and add
+several applications from the running list or the Start menu. Use **Devices**
+for the other server configurations and traffic history. Use **Advanced** for manual tunnel
 imports, the original tunnel editor, logs, and every other tunnel; this PC's
 configuration is not repeated there.
 

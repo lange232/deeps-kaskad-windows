@@ -27,6 +27,7 @@ import (
 	"github.com/amnezia-vpn/amneziawg-windows/v3/elevate"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/ringlogger"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/services"
+	"github.com/amnezia-vpn/amneziawg-windows/v3/tunnel/firewall"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/tunnel/winipcfg"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/version"
 )
@@ -43,6 +44,7 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 	var watcher *interfaceWatcher
 	var nativeTun *tun.NativeTun
 	var split *appSplit
+	var vpnOnly, appRules bool
 	var config *conf.Config
 	var err error
 	serviceError := services.ErrorSuccess
@@ -90,12 +92,17 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 		if logErr == nil && dev != nil && config != nil {
 			logErr = runScriptCommand(config.Interface.PreDown, config.Name)
 		}
+		if vpnOnly && watcher != nil {
+			// Remove the tunnel routes before releasing the per-app filters.
+			watcher.Destroy()
+		}
 		if split != nil {
 			if closeErr := split.close(); closeErr != nil {
 				log.Printf("App split tunnel cleanup failed: %v", closeErr)
 			}
 		}
-		if watcher != nil {
+		firewall.DisableFirewall()
+		if !vpnOnly && watcher != nil {
 			watcher.Destroy()
 		}
 		if uapi != nil {
@@ -125,13 +132,17 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 		return
 	}
 	config.DeduplicateNetworkEntries()
-	exclusions, err := readSplitPaths(service.Path, config)
+	vpnOnly = config.VPNOnlyRouting()
+	if !config.AppRoutingDisabled {
+		appRules = len(config.ActiveApps()) != 0 || (vpnOnly && len(config.SharedSubnets) != 0)
+	}
+	splitPaths, err := readSplitPaths(service.Path, config)
 	if err != nil {
 		serviceError = services.ErrorLoadConfiguration
 		return
 	}
 	var managementIP net.IP
-	if len(exclusions) != 0 {
+	if len(splitPaths) != 0 && !vpnOnly {
 		managementIP, err = readSplitManagementIP(service.Path)
 		if err != nil {
 			serviceError = services.ErrorLoadConfiguration
@@ -205,16 +216,37 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 		return
 	}
 
-	err = enableFirewall(config, nativeTun, len(exclusions) != 0, managementIP)
+	if vpnOnly {
+		if appRules {
+			err = firewall.PrepareAppVPNSublayers()
+		}
+	} else {
+		err = enableFirewall(config, nativeTun, len(splitPaths) != 0, managementIP)
+	}
 	if err != nil {
 		serviceError = services.ErrorFirewall
 		return
 	}
-	if len(exclusions) != 0 {
-		split, err = openAppSplit(exclusions, config, conf.PathIsEncrypted(service.Path))
+	if len(splitPaths) != 0 || (vpnOnly && appRules) {
+		split, err = openAppSplit(splitPaths, config, conf.PathIsEncrypted(service.Path), vpnOnly)
 		if err != nil {
-			serviceError = services.ErrorFirewall
+			var conflict *splitDriverConflictError
+			if vpnOnly {
+				serviceError = services.ErrorAppVPNDriver
+			} else if errors.As(err, &conflict) {
+				serviceError = services.ErrorSplitTunnelConflict
+			} else {
+				serviceError = services.ErrorFirewall
+			}
 			return
+		}
+		if vpnOnly {
+			// Install the blocking policy before Windows can route through Wintun.
+			err = split.applyAddresses(appVPNAddressRequest(winipcfg.LUID(nativeTun.LUID()), split.subnets))
+			if err != nil {
+				serviceError = services.ErrorAppVPNDriver
+				return
+			}
 		}
 	}
 
@@ -250,14 +282,24 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 	var splitSuspended bool
 	if split != nil {
 		luid := winipcfg.LUID(nativeTun.LUID())
+		unavailable := errSplitAddressesUnavailable
+		if vpnOnly {
+			unavailable = errAppVPNAddressesUnavailable
+		}
 		ticker := time.NewTicker(250 * time.Millisecond)
 		deadline := time.Now().Add(8 * time.Second)
 		for {
 			err = split.refresh(luid)
-			if !errors.Is(err, errSplitAddressesUnavailable) || time.Now().After(deadline) {
+			if !errors.Is(err, unavailable) || time.Now().After(deadline) {
 				break
 			}
-			<-ticker.C
+			select {
+			case <-ticker.C:
+			case e := <-watcher.errors:
+				ticker.Stop()
+				serviceError, err = e.serviceError, e.err
+				return
+			}
 		}
 		ticker.Stop()
 		if err != nil {
@@ -267,7 +309,11 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 		ticker = time.NewTicker(time.Second)
 		defer ticker.Stop()
 		splitRefresh = ticker.C
-		log.Printf("App split tunnel engaged for %d executable(s)", len(exclusions))
+		if split.vpnOnly {
+			log.Printf("VPN-only app routing engaged for %d executable(s)", len(splitPaths))
+		} else {
+			log.Printf("App split tunnel engaged for %d executable(s)", len(splitPaths))
+		}
 	}
 
 	log.Println("Listening for UAPI requests")
@@ -307,7 +353,21 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 			serviceError, err = e.serviceError, e.err
 			return
 		case <-splitRefresh:
-			if refreshErr := split.refresh(winipcfg.LUID(nativeTun.LUID())); refreshErr != nil {
+			refreshErr := split.refresh(winipcfg.LUID(nativeTun.LUID()))
+			if split.vpnOnly {
+				if refreshErr != nil && !errors.Is(refreshErr, errAppVPNAddressesUnavailable) {
+					serviceError, err = services.ErrorFirewall, refreshErr
+					return
+				}
+				if refreshErr != nil && !splitSuspended {
+					log.Printf("VPN-only app traffic blocked for unavailable addresses: %v", refreshErr)
+				} else if refreshErr == nil && splitSuspended {
+					log.Println("VPN-only app addresses recovered")
+				}
+				splitSuspended = refreshErr != nil
+				continue
+			}
+			if refreshErr != nil {
 				if clearErr := split.suspend(); clearErr != nil {
 					serviceError, err = services.ErrorFirewall, errors.Join(refreshErr, clearErr)
 					return

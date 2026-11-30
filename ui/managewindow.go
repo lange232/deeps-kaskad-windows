@@ -32,7 +32,7 @@ type ManageTunnelsWindow struct {
 	sidebarTunnels                 map[string]*walk.PushButton
 	sidebarOrder                   []string
 	sidebarJournal                 *walk.PushButton
-	nav                            [3]*walk.PushButton
+	nav                            [4]*walk.PushButton
 	sidebar, accountPanel, content *walk.Composite
 	navPanel                       *walk.ScrollView
 	accountLabel, accountExpiry    *walk.TextLabel
@@ -149,8 +149,9 @@ func newKaskadShell() (*ManageTunnelsWindow, error) {
 	mtw.sidebar = b.frame(mtw, kBackground)
 	mtw.navPanel = b.scroll(mtw.sidebar, kBackground)
 	mtw.nav[0] = b.button(mtw.navPanel, ktext("This PC", "Этот ПК"), false, func() { mtw.showKaskad(false) })
-	mtw.nav[1] = b.button(mtw.navPanel, ktext("Devices", "Устройства"), false, func() { mtw.showKaskad(true) })
-	mtw.nav[2] = b.button(mtw.navPanel, ktext("Advanced   ▾", "Дополнительно   ▾"), false, mtw.toggleAdvanced)
+	mtw.nav[1] = b.button(mtw.navPanel, ktext("Applications", "Приложения"), false, mtw.showKaskadApps)
+	mtw.nav[2] = b.button(mtw.navPanel, ktext("Devices", "Устройства"), false, func() { mtw.showKaskad(true) })
+	mtw.nav[3] = b.button(mtw.navPanel, ktext("Advanced   ▾", "Дополнительно   ▾"), false, mtw.toggleAdvanced)
 	mtw.advancedMenu = b.column(mtw.navPanel, 0, kBackground)
 	if b.err == nil {
 		mtw.advancedMenu.Layout().SetMargins(walk.Margins{})
@@ -222,6 +223,7 @@ func newKaskadShell() (*ManageTunnelsWindow, error) {
 func (mtw *ManageTunnelsWindow) renderAccount(email, server string, expiresAt int64) {
 	signedIn := email != ""
 	mtw.nav[1].SetEnabled(signedIn)
+	mtw.nav[2].SetEnabled(signedIn)
 	text := ktext("Session expiry unknown", "Срок сеанса неизвестен")
 	if expiresAt > 0 {
 		text = ktext("Session until ", "Сеанс до ") + time.Unix(expiresAt, 0).Format("02.01 15:04")
@@ -244,17 +246,32 @@ func (mtw *ManageTunnelsWindow) renderAccount(email, server string, expiresAt in
 }
 
 func (mtw *ManageTunnelsWindow) showKaskad(devices bool) {
-	if mtw.kaskadPage.client == nil {
-		devices = false
+	view := kaskadViewHome
+	if devices && mtw.kaskadPage.client != nil {
+		view = kaskadViewDevices
 	}
+	mtw.showKaskadView(view)
+}
+
+func (mtw *ManageTunnelsWindow) showKaskadApps() {
+	view := kaskadViewApps
+	if mtw.kaskadPage.client == nil {
+		view = kaskadViewHome
+	}
+	mtw.showKaskadView(view)
+}
+
+func (mtw *ManageTunnelsWindow) showKaskadView(view int) {
 	mtw.tabs.SetVisible(false)
 	if mtw.advanced != nil {
 		mtw.advanced.SetVisible(false)
 	}
 	mtw.kaskadPage.SetVisible(true)
-	mtw.kaskadPage.showDashboard(devices)
-	index := 0
-	if devices {
+	mtw.kaskadPage.showDashboard(view)
+	index := view
+	if view == kaskadViewDevices {
+		index = 2
+	} else if view == kaskadViewApps {
 		index = 1
 	}
 	mtw.selectNavigation(index)
@@ -281,7 +298,7 @@ func (mtw *ManageTunnelsWindow) showAdvanced(section int) {
 	mtw.tabs.SetVisible(false)
 	mtw.advanced.SetVisible(true)
 	mtw.advanced.show(section)
-	mtw.selectNavigation(2)
+	mtw.selectNavigation(3)
 	mtw.refreshSidebar()
 }
 
@@ -292,7 +309,7 @@ func (mtw *ManageTunnelsWindow) showAdvancedTunnel(name string) {
 	mtw.tabs.SetVisible(false)
 	mtw.advanced.SetVisible(true)
 	mtw.advanced.showTunnel(name)
-	mtw.selectNavigation(2)
+	mtw.selectNavigation(3)
 	mtw.refreshSidebar()
 }
 
@@ -303,7 +320,7 @@ func (mtw *ManageTunnelsWindow) showAdvancedLog() {
 	mtw.tabs.SetVisible(false)
 	mtw.advanced.SetVisible(true)
 	mtw.advanced.showLog()
-	mtw.selectNavigation(2)
+	mtw.selectNavigation(3)
 	mtw.refreshSidebar()
 }
 
@@ -428,7 +445,7 @@ func (mtw *ManageTunnelsWindow) onTunnelChange(tunnel *manager.Tunnel, state, gl
 		}
 
 		if err != nil && mtw.Visible() {
-			errMsg := err.Error()
+			errMsg := tunnelErrorText(err)
 			if len(errMsg) > 0 && errMsg[len(errMsg)-1] != '.' {
 				errMsg += "."
 			}
