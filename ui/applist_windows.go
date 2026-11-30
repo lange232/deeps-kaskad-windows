@@ -21,6 +21,11 @@ type appList struct {
 	onEdit func(int)
 	onFlip func(int)
 	onDrop func(int)
+
+	actionBitmap *walk.Bitmap
+	actionCanvas *walk.Canvas
+	actionSize   int32
+	actionColor  walk.Color
 }
 
 type appListRow struct {
@@ -73,6 +78,7 @@ func newAppList(parent walk.Container, onEdit, onFlip, onDrop func(int)) (*appLi
 		if d.brush != 0 {
 			win.DeleteObject(win.HGDIOBJ(d.brush))
 		}
+		d.disposeActionIcons()
 	})
 	return d, nil
 }
@@ -224,9 +230,7 @@ func (d *appList) draw(dis *win.DRAWITEMSTRUCT) {
 	pathRect := win.RECT{Left: r.Left + dp(244), Top: r.Top, Right: textRight, Bottom: r.Bottom}
 	win.DrawTextEx(dc, windows.StringToUTF16Ptr(row.path), -1, &pathRect,
 		win.DT_VCENTER|win.DT_SINGLELINE|win.DT_END_ELLIPSIS|win.DT_NOPREFIX, nil)
-	glyphRadius := dp(9)
-	kRouteGlyph(dc, "pencil", int32(editX)+dp(12), cy, glyphRadius, muted)
-	kRouteGlyph(dc, "trash", int32(dropX)+dp(12), cy, glyphRadius, muted)
+	d.drawActionIcons(dc, int32(editX)+dp(12), int32(dropX)+dp(12), cy, dp(20), fg)
 	track := win.RECT{
 		Left:   int32(flipX) + dp(2),
 		Right:  int32(flipX) + dp(44),
@@ -234,6 +238,43 @@ func (d *appList) draw(dis *win.DRAWITEMSTRUCT) {
 		Bottom: cy + dp(9),
 	}
 	drawKaskadToggle(dc, track, row.on, false, dp)
+}
+
+func (d *appList) drawActionIcons(dc win.HDC, editX, dropX, cy, size int32, fg walk.Color) {
+	if d.actionCanvas == nil || d.actionSize != size || d.actionColor != fg {
+		d.disposeActionIcons()
+		// Windows stores colors in BGR order; SVG expects RGB.
+		foreground := fmt.Sprintf("#%02x%02x%02x", byte(fg), byte(fg>>8), byte(fg>>16))
+		img, err := appActionImage(int(size), foreground)
+		if err != nil {
+			return
+		}
+		bitmap, err := walk.NewBitmapFromImageForDPI(img, d.DPI())
+		if err != nil {
+			return
+		}
+		canvas, err := walk.NewCanvasFromImage(bitmap)
+		if err != nil {
+			bitmap.Dispose()
+			return
+		}
+		d.actionBitmap, d.actionCanvas = bitmap, canvas
+		d.actionSize, d.actionColor = size, fg
+	}
+
+	src := d.actionCanvas.HDC()
+	y := cy - size/2
+	blend := win.BLENDFUNCTION{SourceConstantAlpha: 255, AlphaFormat: win.AC_SRC_ALPHA}
+	win.AlphaBlend(dc, editX-size/2, y, size, size, src, 0, 0, size, size, blend)
+	win.AlphaBlend(dc, dropX-size/2, y, size, size, src, size, 0, size, size, blend)
+}
+
+func (d *appList) disposeActionIcons() {
+	if d.actionCanvas != nil {
+		d.actionCanvas.Dispose()
+		d.actionBitmap.Dispose()
+		d.actionCanvas, d.actionBitmap = nil, nil
+	}
 }
 
 func appName(path string) string {
