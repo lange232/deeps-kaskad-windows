@@ -3,17 +3,20 @@
 package uiwails
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"deepskaskad/windows/installer/app-vpn-driver"
+	"deepskaskad/windows/kaskad"
 	"deepskaskad/windows/manager"
 	"deepskaskad/windows/ringlogger"
 	"deepskaskad/windows/tunnelfiles"
@@ -453,6 +456,46 @@ func (host *dashboardHost) handleLogSave(w http.ResponseWriter, r *http.Request)
 			ktext("The log has been saved.", "Журнал сохранён."))
 	}
 	writeState(w, host)
+}
+
+// handleRouteIcon serves a panel preset icon from the shared cache. The native
+// interface downloads and rasterizes the same artwork through
+// Client.PresetIconPath.
+func (host *dashboardHost) handleRouteIcon(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	id := r.URL.Query().Get("id")
+	host.mu.Lock()
+	client := host.client
+	presets := slices.Clone(host.catalog.Presets)
+	host.mu.Unlock()
+	if client == nil || id == "" {
+		http.NotFound(w, r)
+		return
+	}
+	var preset *kaskad.RoutePreset
+	for index := range presets {
+		if presets[index].ID == id {
+			copy := presets[index]
+			preset = &copy
+			break
+		}
+	}
+	if preset == nil {
+		http.NotFound(w, r)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	file, err := client.PresetIconPath(ctx, *preset)
+	if err != nil || file == "" {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	http.ServeFile(w, r, file)
 }
 
 func (host *dashboardHost) handleDriverRefresh(w http.ResponseWriter, r *http.Request) {

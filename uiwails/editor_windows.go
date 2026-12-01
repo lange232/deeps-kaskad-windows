@@ -9,16 +9,31 @@ import (
 	"net/http"
 	"strings"
 
+	"deepskaskad/windows/confedit"
 	"deepskaskad/windows/manager"
 	"deepskaskad/windows/uiwails/dashboard"
 
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
+	wgservices "github.com/amnezia-vpn/amneziawg-windows/v3/services"
 )
 
 type tunnelEditorView struct {
-	Name      string `json:"name"`
-	PublicKey string `json:"publicKey"`
-	Config    string `json:"config"`
+	Name               string   `json:"name"`
+	PublicKey          string   `json:"publicKey"`
+	Config             string   `json:"config"`
+	BlockAvailable     bool     `json:"blockAvailable"`
+	BlockChecked       bool     `json:"blockChecked"`
+	Apps               []string `json:"apps"`
+	VPNOnly            bool     `json:"vpnOnly"`
+	AppRoutingDisabled bool     `json:"appRoutingDisabled"`
+	VPNOnlyAvailable   bool     `json:"vpnOnlyAvailable"`
+}
+
+// editorAppRouting fills the application-routing fields shared by the
+// existing and new-tunnel editor views.
+func editorAppRouting(config conf.Config) (apps []string, vpnOnly, routingDisabled bool) {
+	apps, vpnOnly = config.AppSelection()
+	return apps, vpnOnly, config.AppRoutingDisabled
 }
 
 func writeProblem(w http.ResponseWriter, err error, status int) {
@@ -49,10 +64,18 @@ func (host *dashboardHost) handleAdvancedEditLoad(w http.ResponseWriter, r *http
 			return
 		}
 		config := conf.Config{Interface: conf.Interface{PrivateKey: *key}}
+		state := confedit.UntunneledBlockState(config)
+		apps, vpnOnly, routingDisabled := editorAppRouting(config)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(tunnelEditorView{
-			PublicKey: key.Public().String(),
-			Config:    config.ToWgQuick(),
+			PublicKey:          key.Public().String(),
+			Config:             config.ToWgQuick(),
+			BlockAvailable:     state != confedit.BlockUnknown,
+			BlockChecked:       state == confedit.Blocking,
+			Apps:               apps,
+			VPNOnly:            vpnOnly,
+			AppRoutingDisabled: routingDisabled,
+			VPNOnlyAvailable:   vpnOnlyAvailable(),
 		})
 		return
 	}
@@ -68,20 +91,71 @@ func (host *dashboardHost) handleAdvancedEditLoad(w http.ResponseWriter, r *http
 		writeProblem(w, err, http.StatusBadRequest)
 		return
 	}
+	state := confedit.UntunneledBlockState(stored)
+	apps, vpnOnly, routingDisabled := editorAppRouting(stored)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(tunnelEditorView{
-		Name:      stored.Name,
-		PublicKey: stored.Interface.PrivateKey.Public().String(),
-		Config:    stored.ToWgQuick(),
+		Name:               stored.Name,
+		PublicKey:          stored.Interface.PrivateKey.Public().String(),
+		Config:             stored.ToWgQuick(),
+		BlockAvailable:     state != confedit.BlockUnknown,
+		BlockChecked:       state == confedit.Blocking,
+		Apps:               apps,
+		VPNOnly:            vpnOnly,
+		AppRoutingDisabled: routingDisabled,
+		VPNOnlyAvailable:   vpnOnlyAvailable(),
 	})
+}
+
+// handleAdvancedAppsPick opens the same native multi-select dialog as the
+// Applications page and returns the chosen executables. The editor keeps its
+// draft until Save, so picking apps never writes a profile directly.
+func (host *dashboardHost) handleAdvancedAppsPick(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		VPNOnly            bool `json:"vpnOnly"`
+		AppRoutingDisabled bool `json:"appRoutingDisabled"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	host.mu.Lock()
+	isAdmin := host.isAdmin
+	host.mu.Unlock()
+	if !isAdmin {
+		writeProblem(w, errAdminRequired, http.StatusForbidden)
+		return
+	}
+	// Match the native picker: exclusions cannot be added while another VPN
+	// client's split-tunnel driver is installed.
+	if !body.AppRoutingDisabled && !body.VPNOnly {
+		if name := splitTunnelConflict(); name != "" {
+			problem := splitTunnelConflictProblem(name)
+			writeProblem(w, errors.New(problem.Message), http.StatusConflict)
+			return
+		}
+	}
+	paths, err := host.pickExecutables()
+	if err != nil {
+		writeProblem(w, err, http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(struct {
+		Apps []string `json:"apps"`
+	}{Apps: paths})
 }
 
 func (host *dashboardHost) handleAdvancedEditSave(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Name        string `json:"name"`
-		NewName     string `json:"newName"`
-		Config      string `json:"config"`
-		ExpectedKey string `json:"expectedKey"`
+		Name               string   `json:"name"`
+		NewName            string   `json:"newName"`
+		Config             string   `json:"config"`
+		ExpectedKey        string   `json:"expectedKey"`
+		BlockUntunneled    bool     `json:"blockUntunneled"`
+		BlockTouched       bool     `json:"blockTouched"`
+		Apps               []string `json:"apps"`
+		VPNOnly            bool     `json:"vpnOnly"`
+		AppRoutingDisabled bool     `json:"appRoutingDisabled"`
 	}
 	if !decodeBody(w, r, &body) {
 		return
@@ -135,6 +209,13 @@ func (host *dashboardHost) handleAdvancedEditSave(w http.ResponseWriter, r *http
 	}
 
 	if body.Name == "" {
+		if body.BlockTouched {
+			applyBlockChoice(config, body.BlockUntunneled)
+		}
+		if err := applyAppRouting(config, body.Apps, body.VPNOnly, body.AppRoutingDisabled); err != nil {
+			writeProblem(w, err, http.StatusBadRequest)
+			return
+		}
 		if err := config.ValidateAppSelection(); err != nil {
 			writeProblem(w, err, http.StatusBadRequest)
 			return
@@ -166,12 +247,17 @@ func (host *dashboardHost) handleAdvancedEditSave(w http.ResponseWriter, r *http
 		return
 	}
 	// Keep the local routing choices, exactly like the native edit dialog.
-	config.SetAppSelection(stored.AppSelection())
 	config.DisabledApps = append([]string(nil), stored.DisabledApps...)
 	config.SharedSubnets = append([]string(nil), stored.SharedSubnets...)
 	config.LocalSharedSubnets = append([]string(nil), stored.LocalSharedSubnets...)
+	if err := applyAppRouting(config, body.Apps, body.VPNOnly, body.AppRoutingDisabled); err != nil {
+		writeProblem(w, err, http.StatusBadRequest)
+		return
+	}
 	config.PruneDisabledApps()
-	config.AppRoutingDisabled = stored.AppRoutingDisabled
+	if body.BlockTouched {
+		applyBlockChoice(config, body.BlockUntunneled)
+	}
 	if err := config.ValidateAppSelection(); err != nil {
 		writeProblem(w, err, http.StatusBadRequest)
 		return
@@ -196,6 +282,29 @@ func (host *dashboardHost) handleAdvancedEditSave(w http.ResponseWriter, r *http
 	}
 	host.finishTunnelEdit(config.Name, ktext("Tunnel saved.", "Туннель сохранён."))
 	writeState(w, host)
+}
+
+// applyAppRouting stores the editor's application selection. Individual app
+// switches stay on the Dashboard, exactly like the native editor.
+func applyAppRouting(config *conf.Config, apps []string, vpnOnly, routingDisabled bool) error {
+	if vpnOnly && !vpnOnlyAvailable() {
+		return wgservices.ErrorAppVPNDriver
+	}
+	config.AppRoutingDisabled = routingDisabled
+	config.SetAppSelection(apps, vpnOnly)
+	return nil
+}
+
+// applyBlockChoice applies the editor's kill-switch only when the parsed
+// configuration can express it; otherwise the text itself wins.
+func applyBlockChoice(config *conf.Config, block bool) {
+	state := confedit.UntunneledBlockState(*config)
+	if state == confedit.BlockUnknown {
+		return
+	}
+	if (state == confedit.Blocking) != block {
+		confedit.SetUntunneledBlock(config, block)
+	}
 }
 
 // finishTunnelEdit selects the saved profile and refreshes its details.

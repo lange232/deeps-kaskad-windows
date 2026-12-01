@@ -89,6 +89,10 @@
   .row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row-meta { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
   .row-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+  .app-list { border: 1px solid var(--line); margin: 6px 0; max-height: 180px; overflow: auto; }
+  .app-list .row { padding: 6px 10px; min-height: 0; }
+  .app-list .row:last-child { border-bottom: none; }
+  .route-icon { width: 20px; height: 20px; object-fit: contain; flex: none; }
   .empty { color: var(--muted); padding: 14px; }
   .error { color: var(--accent); font-size: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
   .empty:last-child, .error:last-child { border-bottom: none; }
@@ -969,12 +973,14 @@ function renderAccount() {
 
 function renderExits() {
   $('exitsTitle').textContent = t('INTERNET EXITS', 'ИНТЕРНЕТ-ВЫХОДЫ');
-  $('exitsHint').textContent = '';
+  $('exitsHint').textContent = t('↑/↓ reorder · Pin selects',
+    '↑/↓ — порядок · «Закрепить» — выбор');
   $('exitsApply').textContent = t('Apply', 'Применить');
   $('exitsApply').disabled = !state.exits.canApply || busy();
   const body = $('exitsBody');
   if (!sectionShell(body, state.exits, t('No exits are available.', 'Выходы недоступны.'))) return;
-  for (const row of state.exits.rows) {
+  state.exits.rows.forEach((row, index) => {
+    const last = index === state.exits.rows.length - 1;
     const item = el('div', 'row');
     const main = el('div', 'row-main');
     const nameLine = el('div', 'row-name');
@@ -993,17 +999,21 @@ function renderExits() {
     up.dataset.action = 'move-exit';
     up.dataset.id = String(row.id);
     up.dataset.delta = '-1';
-    up.disabled = busy() || !state.exits.editable;
+    up.title = t('Move up', 'Выше');
+    up.setAttribute('aria-label', t('Move up', 'Выше'));
+    up.disabled = busy() || !state.exits.editable || index === 0;
     const down = el('button', 'small', '↓');
     down.dataset.action = 'move-exit';
     down.dataset.id = String(row.id);
     down.dataset.delta = '1';
-    down.disabled = busy() || !state.exits.editable;
+    down.title = t('Move down', 'Ниже');
+    down.setAttribute('aria-label', t('Move down', 'Ниже'));
+    down.disabled = busy() || !state.exits.editable || last;
     actions.appendChild(up);
     actions.appendChild(down);
     item.appendChild(actions);
     body.appendChild(item);
-  }
+  });
 }
 
 function renderSubnets() {
@@ -1040,6 +1050,14 @@ function renderRoutes() {
   if (!sectionShell(body, state.routes, t('No routes are configured.', 'Маршруты не настроены.'))) return;
   for (const row of state.routes.rows) {
     const item = el('div', 'row');
+    if (row.kind === 'preset') {
+      const image = document.createElement('img');
+      image.className = 'route-icon';
+      image.alt = '';
+      image.src = '/api/routes/icon?id=' + encodeURIComponent(row.presetId);
+      image.onerror = () => { image.style.visibility = 'hidden'; };
+      item.appendChild(image);
+    }
     const main = el('div', 'row-main');
     main.appendChild(el('div', 'row-name', routeName(row)));
     main.appendChild(el('div', 'row-meta', routeMeta(row)));
@@ -1205,6 +1223,12 @@ function renderEditor(force) {
   }
   for (const preset of presets) {
     const row = el('label', 'check');
+    const image = document.createElement('img');
+    image.className = 'route-icon';
+    image.alt = '';
+    image.src = '/api/routes/icon?id=' + encodeURIComponent(preset.id);
+    image.onerror = () => { image.style.visibility = 'hidden'; };
+    row.appendChild(image);
     const box = document.createElement('input');
     box.type = 'checkbox';
     box.checked = editor.presets.has(preset.id);
@@ -1345,10 +1369,23 @@ function collectSelection(apply) {
 function saveEditor() {
   if (!editor) return;
   $('routeApply').disabled = true;
+  uiError = '';
   const body = collectSelection(true);
   run(async () => {
     try {
-      await post('/api/routes/selection', body);
+      const response = await fetch('/api/routes/selection', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body),
+      });
+      if (response.status === 409 && response.headers.get('X-Kaskad-Cancel') === 'reconnect') {
+        // The user canceled the native reconnect prompt; keep the editor and
+        // its draft open, exactly like the native route dialog.
+        $('routeApply').disabled = false;
+        return;
+      }
+      if (!response.ok) throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
+      apply(await response.json());
     } catch (err) {
       $('routeApply').disabled = false;
       editor.error = err.message;
@@ -1382,6 +1419,13 @@ async function openTunnelEditor(name) {
     newName: view.name || '',
     publicKey: view.publicKey || '',
     config: view.config || '',
+    blockAvailable: !!view.blockAvailable,
+    blockChecked: !!view.blockChecked,
+    blockTouched: false,
+    apps: Array.isArray(view.apps) ? view.apps.slice() : [],
+    vpnOnly: !!view.vpnOnly,
+    routingEnabled: !view.appRoutingDisabled,
+    vpnOnlyAvailable: !!view.vpnOnlyAvailable,
     error: '',
     saving: false,
   };
@@ -1437,11 +1481,113 @@ function renderTunnelEditor() {
   configField.appendChild(config);
   body.appendChild(configField);
 
-  if (tunnelEditor.name) {
-    body.appendChild(el('div', 'row-meta', t(
-      'Application routing and local subnet choices are kept from the existing profile.',
-      'Маршрутизация приложений и локальные подсети сохраняются из текущего профиля.')));
+  if (tunnelEditor.blockAvailable) {
+    const block = el('label', 'check');
+    const blockBox = document.createElement('input');
+    blockBox.type = 'checkbox';
+    blockBox.checked = tunnelEditor.blockChecked;
+    blockBox.onchange = () => {
+      tunnelEditor.blockChecked = blockBox.checked;
+      tunnelEditor.blockTouched = true;
+    };
+    block.appendChild(blockBox);
+    block.appendChild(document.createTextNode(t('Block untunneled traffic (kill-switch)',
+      'Блокировать трафик вне туннеля (kill-switch)')));
+    body.appendChild(block);
   }
+
+  body.appendChild(renderEditorApps());
+
+  body.appendChild(el('div', 'row-meta', t(
+    'Local subnet choices are kept from the existing profile; shared subnets are managed on the Dashboard.',
+    'Локальные подсети сохраняются из текущего профиля; общие подсети настраиваются на панели управления.')));
+}
+
+function editorAppName(path) {
+  const parts = String(path || '').split(/[\\/]/);
+  return parts[parts.length - 1] || path;
+}
+
+function renderEditorApps() {
+  const section = el('div', 'field');
+  section.appendChild(el('span', null, t('Application routing', 'Маршрутизация приложений')));
+
+  const routing = el('label', 'check');
+  const routingBox = document.createElement('input');
+  routingBox.type = 'checkbox';
+  routingBox.checked = tunnelEditor.routingEnabled;
+  routingBox.onchange = () => { tunnelEditor.routingEnabled = routingBox.checked; renderTunnelEditor(); };
+  routing.appendChild(routingBox);
+  routing.appendChild(document.createTextNode(t('Enable app routing', 'Маршрутизация приложений')));
+  section.appendChild(routing);
+
+  const only = el('label', 'check');
+  const onlyBox = document.createElement('input');
+  onlyBox.type = 'checkbox';
+  onlyBox.checked = tunnelEditor.vpnOnly;
+  onlyBox.disabled = !tunnelEditor.vpnOnlyAvailable && !tunnelEditor.vpnOnly;
+  onlyBox.onchange = () => { tunnelEditor.vpnOnly = onlyBox.checked; };
+  only.appendChild(onlyBox);
+  only.appendChild(document.createTextNode(t('Only selected apps use VPN (experimental)',
+    'Только выбранные приложения через VPN (эксперимент)')));
+  section.appendChild(only);
+
+  const list = el('div', 'app-list');
+  if (tunnelEditor.apps.length === 0) {
+    list.appendChild(el('div', 'row-meta', t('No applications selected.', 'Приложения не выбраны.')));
+  }
+  tunnelEditor.apps.forEach((path, index) => {
+    const row = el('div', 'row');
+    const main = el('div', 'row-main');
+    main.appendChild(el('div', 'row-name', editorAppName(path)));
+    main.appendChild(el('div', 'row-meta', path));
+    row.appendChild(main);
+    const remove = el('button', 'small', t('Remove', 'Удалить'));
+    remove.onclick = () => {
+      tunnelEditor.apps.splice(index, 1);
+      renderTunnelEditor();
+    };
+    row.appendChild(remove);
+    list.appendChild(row);
+  });
+  section.appendChild(list);
+
+  const add = el('button', 'small', t('Add apps…', 'Добавить приложения…'));
+  add.onclick = pickEditorApps;
+  section.appendChild(add);
+
+  section.appendChild(el('div', 'row-meta', tunnelEditor.routingEnabled
+    ? (tunnelEditor.vpnOnly
+      ? t('Listed apps use the VPN; everything else connects directly. Individual app switches and shared subnets are managed on the Dashboard.',
+        'Приложения из списка идут через VPN, остальные — напрямую. Отдельные переключатели приложений и общие подсети настраиваются на панели управления.')
+      : t('Listed apps connect directly; everything else uses the VPN. Individual app switches and shared subnets are managed on the Dashboard.',
+        'Приложения из списка идут напрямую, остальные — через VPN. Отдельные переключатели приложений и общие подсети настраиваются на панели управления.'))
+    : t('App routing is off. The list is saved with this tunnel.',
+      'Маршрутизация приложений выключена. Список сохраняется вместе с туннелем.')));
+  return section;
+}
+
+async function pickEditorApps() {
+  if (!tunnelEditor) return;
+  tunnelEditor.error = '';
+  try {
+    const response = await fetch('/api/advanced/apps/pick', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        vpnOnly: tunnelEditor.vpnOnly,
+        appRoutingDisabled: !tunnelEditor.routingEnabled,
+      }),
+    });
+    if (!response.ok) throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
+    const data = await response.json();
+    for (const path of data.apps || []) {
+      if (!tunnelEditor.apps.includes(path)) tunnelEditor.apps.push(path);
+    }
+  } catch (err) {
+    tunnelEditor.error = err.message;
+  }
+  renderTunnelEditor();
 }
 
 async function saveTunnelEditor() {
@@ -1458,6 +1604,11 @@ async function saveTunnelEditor() {
         newName: tunnelEditor.newName,
         config: tunnelEditor.config,
         expectedKey: tunnelEditor.publicKey,
+        blockUntunneled: tunnelEditor.blockChecked,
+        blockTouched: tunnelEditor.blockTouched,
+        apps: tunnelEditor.apps,
+        vpnOnly: tunnelEditor.vpnOnly,
+        appRoutingDisabled: !tunnelEditor.routingEnabled,
       }),
     });
     if (!response.ok) throw new Error((await response.text()).trim() || ('HTTP ' + response.status));

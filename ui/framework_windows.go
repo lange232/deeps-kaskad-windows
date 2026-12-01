@@ -6,14 +6,24 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// WailsUIEnabled selects the experimental Wails interface. It is opt-in so the
-// native interface stays available while the new one reaches parity.
+// WailsUIEnabled reports whether the Wails interface should be used. Wails is
+// the default interface; HKCU\Software\DEEPS KASKAD\UI = walk (or native)
+// selects the classic interface for one release. A missing value or any other
+// value keeps Wails selected.
 func WailsUIEnabled() bool {
 	key, err := registry.OpenKey(registry.CURRENT_USER, `Software\DEEPS KASKAD`, registry.QUERY_VALUE)
 	if err != nil {
-		return false
+		return true
 	}
 	defer key.Close()
 	value, _, err := key.GetStringValue("UI")
-	return err == nil && strings.EqualFold(value, "wails")
+	if err != nil {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "walk", "native":
+		return false
+	default:
+		return true
+	}
 }

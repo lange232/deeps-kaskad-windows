@@ -92,30 +92,11 @@ func Run(isAdmin bool) error {
 	}
 
 	stopRaise := startRaiseServer(func() {
-		if !webView2RuntimeInstalled() {
-			// A second launch can arrive while this process waits; repeat the
-			// explanation rather than raising a window that does not exist.
-			reportMissingWebView2()
-			return
-		}
 		if window := holder.waitCurrent(3 * time.Second); window != nil {
 			raiseWindow(window)
 		}
 	}, logger)
 	defer stopRaise()
-
-	if !webView2RuntimeInstalled() {
-		// Wails renders through WebView2 and cannot create its window without
-		// it. Tell the user where to get the runtime and keep this UI process
-		// alive: exiting here would make the manager relaunch it every second.
-		// The wait also picks the runtime up as soon as it is installed.
-		reportMissingWebView2()
-		logger.Warn("Microsoft Edge WebView2 Runtime is missing; waiting for installation")
-		for !webView2RuntimeInstalled() {
-			time.Sleep(5 * time.Second)
-		}
-		logger.Info("Microsoft Edge WebView2 Runtime detected; starting the Wails interface")
-	}
 
 	var api atomic.Value // http.Handler, set once the dashboard host exists
 

@@ -7,8 +7,10 @@ package ui
 
 import (
 	"fmt"
+	"log"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"time"
 
 	"github.com/lxn/walk"
@@ -27,10 +29,12 @@ var (
 )
 
 func RunUI() {
+	log.Printf("Native UI: starting")
 	runtime.LockOSThread()
 	windows.SetProcessPriorityBoost(windows.CurrentProcess(), false)
 	defer func() {
 		if err := recover(); err != nil {
+			log.Printf("Native UI: panic: %v\n%s", err, debug.Stack())
 			showErrorCustom(nil, "Panic", fmt.Sprint(err, "\n\n", string(debug.Stack())))
 			panic(err)
 		}
@@ -42,12 +46,37 @@ func RunUI() {
 		tray *Tray
 	)
 
+	startupDone := make(chan struct{})
+	go func() {
+		select {
+		case <-startupDone:
+			return
+		case <-time.After(15 * time.Second):
+			buf := make([]byte, 1<<20)
+			n := runtime.Stack(buf, true)
+			log.Printf("Native UI: startup is still blocked after 15s; goroutine dump follows")
+			for i, line := range strings.Split(string(buf[:n]), "\n") {
+				if i >= 200 {
+					log.Printf("Native UI: goroutine dump truncated")
+					break
+				}
+				log.Printf("Native UI: %s", line)
+			}
+		}
+	}()
+
+	attempts := 0
 	for mtw == nil {
+		attempts++
 		mtw, err = NewManageTunnelsWindow()
 		if err != nil {
+			if attempts == 1 || attempts%10 == 0 {
+				log.Printf("Native UI: window creation attempt %d failed: %v", attempts, err)
+			}
 			time.Sleep(time.Millisecond * 400)
 		}
 	}
+	log.Printf("Native UI: window is ready")
 
 	for tray == nil {
 		tray, err = NewTray(mtw)
@@ -67,9 +96,14 @@ func RunUI() {
 	})
 
 	if tray == nil {
+		log.Printf("Native UI: tray is unavailable; starting minimized")
 		win.ShowWindow(mtw.Handle(), win.SW_MINIMIZE)
+	} else {
+		log.Printf("Native UI: tray is ready")
 	}
 
+	close(startupDone)
+	log.Printf("Native UI: entering the message loop")
 	mtw.Run()
 	if tray != nil {
 		tray.Dispose()

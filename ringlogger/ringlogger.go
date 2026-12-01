@@ -75,6 +75,14 @@ func NewRingloggerFromInheritedMappingHandle(handleStr, tag string) (*Ringlogger
 	if err != nil {
 		return nil, err
 	}
+	// The UI process writes its own diagnostic lines into the shared ring.
+	// An older manager may still export a read-only mapping; fall back to it
+	// so the client keeps working (the write errors are then discarded by
+	// log).
+	rl, err := newRingloggerFromMappingHandle(windows.Handle(handle), tag, windows.FILE_MAP_READ|windows.FILE_MAP_WRITE)
+	if err == nil {
+		return rl, nil
+	}
 	return newRingloggerFromMappingHandle(windows.Handle(handle), tag, windows.FILE_MAP_READ)
 }
 
@@ -236,7 +244,8 @@ func (rl *Ringlogger) Close() error {
 }
 
 func (rl *Ringlogger) ExportInheritableMappingHandle() (handleToClose windows.Handle, err error) {
-	handleToClose, err = windows.CreateFileMapping(windows.Handle(rl.file.Fd()), nil, windows.PAGE_READONLY, 0, 0, nil)
+	// PAGE_READWRITE lets the UI process append its startup diagnostics.
+	handleToClose, err = windows.CreateFileMapping(windows.Handle(rl.file.Fd()), nil, windows.PAGE_READWRITE, 0, 0, nil)
 	if err != nil && err != windows.ERROR_ALREADY_EXISTS {
 		return
 	}

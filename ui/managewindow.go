@@ -6,7 +6,7 @@
 package ui
 
 import (
-	"sync"
+	"log"
 	"time"
 	"unsafe"
 
@@ -49,22 +49,34 @@ const (
 
 var taskbarButtonCreatedMsg uint32
 
-var initedManageTunnels sync.Once
+// Register the window class before any walk window can be created. Walk runs
+// these callbacks only once, when its first window is initialized; doing this
+// from init avoids depending on the order in which the UI happens to build its
+// first window.
+func init() {
+	walk.AppendToWalkInit(func() {
+		walk.MustRegisterWindowClass(manageWindowWindowClass)
+		taskbarButtonCreatedMsg = win.RegisterWindowMessage(windows.StringToUTF16Ptr("TaskbarButtonCreated"))
+	})
+}
 
 func NewManageTunnelsWindow() (*ManageTunnelsWindow, error) {
 	mtw, err := newKaskadShell()
 	if err != nil {
 		return nil, err
 	}
+	log.Printf("Native UI: shell is ready")
 	var disposables walk.Disposables
 	defer disposables.Treat()
 	disposables.Add(mtw)
 	mtw.kaskadPage.loadSettings()
+	log.Printf("Native UI: settings are loaded")
 
 	if mtw.tunnelsPage, err = NewTunnelsPage(); err != nil {
 		return nil, err
 	}
 	mtw.tabs.Pages().Add(mtw.tunnelsPage.TabPage)
+	log.Printf("Native UI: tunnels page is ready")
 	if mtw.logPage, err = NewLogPage(); err != nil {
 		return nil, err
 	}
@@ -72,6 +84,7 @@ func NewManageTunnelsWindow() (*ManageTunnelsWindow, error) {
 	if mtw.advanced, err = newAdvancedPage(mtw.content, mtw.tunnelsPage, mtw.logPage); err != nil {
 		return nil, err
 	}
+	log.Printf("Native UI: advanced page is ready")
 	mtw.advanced.onTunnelsChanged = func() {
 		mtw.kaskadPage.refreshMainTunnel()
 		mtw.refreshSidebar()
@@ -91,8 +104,10 @@ func NewManageTunnelsWindow() (*ManageTunnelsWindow, error) {
 	mtw.advanced.SetVisible(false)
 	mtw.showKaskad(false)
 	mtw.refreshSidebar()
+	log.Printf("Native UI: sidebar is ready")
 	mtw.tunnelChangedCB = manager.IPCClientRegisterTunnelChange(mtw.onTunnelChange)
 	globalState, _ := manager.IPCClientGlobalState()
+	log.Printf("Native UI: global state is ready")
 	mtw.onTunnelChange(nil, manager.TunnelUnknown, globalState, nil)
 	disposables.Spare()
 	if mtw.kaskadPage.client != nil {
@@ -102,13 +117,6 @@ func NewManageTunnelsWindow() (*ManageTunnelsWindow, error) {
 }
 
 func newKaskadShell() (*ManageTunnelsWindow, error) {
-	initedManageTunnels.Do(func() {
-		walk.AppendToWalkInit(func() {
-			walk.MustRegisterWindowClass(manageWindowWindowClass)
-			taskbarButtonCreatedMsg = win.RegisterWindowMessage(windows.StringToUTF16Ptr("TaskbarButtonCreated"))
-		})
-	})
-
 	var err error
 	var disposables walk.Disposables
 	defer disposables.Treat()
@@ -121,10 +129,13 @@ func newKaskadShell() (*ManageTunnelsWindow, error) {
 	mtw := new(ManageTunnelsWindow)
 	mtw.SetName("DEEPS KASKAD")
 
+	log.Printf("Native UI: creating the main window")
 	err = walk.InitWindow(mtw, nil, manageWindowWindowClass, win.WS_OVERLAPPEDWINDOW, win.WS_EX_CONTROLPARENT)
 	if err != nil {
+		log.Printf("Native UI: main window creation failed: %v", err)
 		return nil, err
 	}
+	log.Printf("Native UI: main window created")
 	disposables.Add(mtw)
 	win.ChangeWindowMessageFilterEx(mtw.Handle(), raiseMsg, win.MSGFLT_ALLOW, nil)
 	mtw.SetPersistent(true)

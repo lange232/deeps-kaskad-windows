@@ -40,6 +40,7 @@ import (
 //	POST /api/routes/custom/toggle   {index}                           -> State
 //	POST /api/routes/selection       RouteSelectionInput                -> State (replaces the draft; apply:true applies it)
 //	POST /api/routes/apply           {restart:bool}                    -> State
+//	GET  /api/routes/icon?id=ID        -> preset icon bytes (PNG)
 //	POST /api/apps/add               {} (opens the native file picker) -> State
 //	POST /api/apps/edit              {index} (opens the native picker) -> State
 //	POST /api/apps/remove            {path}                            -> State
@@ -58,7 +59,8 @@ import (
 //	POST /api/advanced/driver        {enable:bool}                     -> State
 //	POST /api/advanced/driver/refresh {}                               -> State
 //	POST /api/advanced/edit/load     {name}                            -> {name, publicKey, config}
-//	POST /api/advanced/edit/save     {name, newName, config, expectedKey} -> State
+//	POST /api/advanced/edit/save     {name, newName, config, expectedKey, blockUntunneled, blockTouched, apps, vpnOnly, appRoutingDisabled} -> State
+//	POST /api/advanced/apps/pick     {}                                -> {apps}
 //	POST /api/panel/signin           {server, email, password}         -> State
 //	POST /api/panel/signout          {}                                -> State
 //	POST /api/panel/setup            {}                                -> State
@@ -88,6 +90,7 @@ func (host *dashboardHost) handler() http.Handler {
 	mux.HandleFunc("/api/routes/custom/toggle", host.handleRouteCustomToggle)
 	mux.HandleFunc("/api/routes/selection", host.handleRouteSelection)
 	mux.HandleFunc("/api/routes/apply", host.handleRouteApply)
+	mux.HandleFunc("/api/routes/icon", host.handleRouteIcon)
 
 	mux.HandleFunc("/api/apps/add", host.handleAppAdd)
 	mux.HandleFunc("/api/apps/edit", host.handleAppEdit)
@@ -109,6 +112,7 @@ func (host *dashboardHost) handler() http.Handler {
 	mux.HandleFunc("/api/advanced/driver/refresh", host.handleDriverRefresh)
 	mux.HandleFunc("/api/advanced/edit/load", host.handleAdvancedEditLoad)
 	mux.HandleFunc("/api/advanced/edit/save", host.handleAdvancedEditSave)
+	mux.HandleFunc("/api/advanced/apps/pick", host.handleAdvancedAppsPick)
 	mux.HandleFunc("/api/panel/signin", host.handlePanelSignIn)
 	mux.HandleFunc("/api/panel/signout", host.handlePanelSignOut)
 	mux.HandleFunc("/api/panel/setup", host.handlePanelSetup)
@@ -749,6 +753,8 @@ func (host *dashboardHost) handleRouteSelection(w http.ResponseWriter, r *http.R
 		writeState(w, host)
 		return
 	}
+	previousDraft := dashboard.CopySelection(host.routes.Draft)
+	previousErr := host.routeErr
 	host.routes.Draft = dashboard.CopySelection(selection)
 	host.routeErr = nil
 	if !body.Apply {
@@ -756,7 +762,17 @@ func (host *dashboardHost) handleRouteSelection(w http.ResponseWriter, r *http.R
 		writeState(w, host)
 		return
 	}
-	host.startRouteApplyLocked(body.Restart)
+	if host.startRouteApplyLocked(body.Restart) {
+		// The user canceled the native reconnect prompt. Keep the editor
+		// open with its draft and leave no pending edit on the server.
+		host.mu.Lock()
+		host.routes.Draft = previousDraft
+		host.routeErr = previousErr
+		host.mu.Unlock()
+		w.Header().Set("X-Kaskad-Cancel", "reconnect")
+		http.Error(w, "canceled", http.StatusConflict)
+		return
+	}
 	writeState(w, host)
 }
 
@@ -773,17 +789,18 @@ func (host *dashboardHost) handleRouteApply(w http.ResponseWriter, r *http.Reque
 }
 
 // startRouteApplyLocked validates the current draft and starts the apply. It
-// must be called with the mutex held and always releases it.
-func (host *dashboardHost) startRouteApplyLocked(restart bool) {
+// must be called with the mutex held and always releases it. It returns true
+// when the user canceled the reconnect confirmation.
+func (host *dashboardHost) startRouteApplyLocked(restart bool) bool {
 	if host.busy != "" || host.client == nil || !host.panelMode() || host.local == nil || host.profile == nil ||
 		host.own.ID <= 0 || host.primaryKey() == "" || !host.routes.Loaded() || !host.routes.Dirty() {
 		host.mu.Unlock()
-		return
+		return false
 	}
 	if !host.isAdmin {
 		host.routeErr = errAdminRequired
 		host.mu.Unlock()
-		return
+		return false
 	}
 
 	selection := dashboard.CopySelection(host.routes.Draft)
@@ -799,13 +816,13 @@ func (host *dashboardHost) startRouteApplyLocked(restart bool) {
 			ktext("The VPN will reconnect and current connections will drop. Continue?",
 				"VPN будет переподключён, текущие соединения оборвутся. Продолжить?"),
 			ktext("Reconnect", "Переподключить"), ktext("Cancel", "Отмена")) {
-			return
+			return true
 		}
 		host.mu.Lock()
 		if host.busy != "" || host.client != client || host.local == nil ||
 			host.primaryKey() != key || !host.routes.Loaded() || !host.routes.Dirty() {
 			host.mu.Unlock()
-			return
+			return false
 		}
 		started = host.localState == manager.TunnelStarted
 	}
@@ -886,6 +903,7 @@ func (host *dashboardHost) startRouteApplyLocked(restart bool) {
 		host.refreshLocal()
 		host.requestPanelRefresh()
 	}()
+	return false
 }
 func (host *dashboardHost) failRoutes(err error) {
 	host.mu.Lock()

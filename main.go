@@ -170,8 +170,8 @@ func main() {
 		if ui.RaiseUI() {
 			return
 		}
-		// A running Wails instance answers this even when the opt-in flag has
-		// been cleared since it started; without one the call returns at once.
+		// Wails is the default; the native fallback (UI=walk) is handled by
+		// RaiseUI above. Without a running Wails instance this returns at once.
 		if uiwails.Raise() {
 			return
 		}
@@ -226,11 +226,10 @@ func main() {
 		if len(os.Args) != 2 {
 			usage()
 		}
-		if ui.WailsUIEnabled() {
-			go uiwails.WaitForWindowThenQuit()
-		} else {
-			go ui.WaitForRaiseUIThenQuit()
-		}
+		// The manager may start either interface, including the native
+		// fallback when WebView2 is missing. Wait for whichever appears first.
+		go ui.WaitForRaiseUIThenQuit()
+		go uiwails.WaitForWindowThenQuit()
 		err := manager.InstallManager()
 		if err != nil {
 			if err == manager.ErrManagerAlreadyRunning {
@@ -320,13 +319,30 @@ func main() {
 		if err != nil {
 			fatal(err)
 		}
+		// The UI process has no console; send its log lines to the shared
+		// ring so startup failures are visible in /dumplog.
+		log.SetOutput(ringlogger.Global)
+		log.SetFlags(0)
+		log.Printf("UI: log mapping ready")
 		manager.InitializeIPCClient(readPipe, writePipe, eventPipe)
 		ui.IsAdmin = isAdmin
-		if ui.WailsUIEnabled() {
-			if err := uiwails.Run(ui.IsAdmin); err != nil {
-				log.Printf("Wails interface failed: %v", err)
+		log.Printf("UI: manager IPC initialized")
+		wailsSelected := ui.WailsUIEnabled()
+		if wailsSelected {
+			log.Printf("UI: interface Wails selected")
+			if uiwails.WebView2Available() {
+				uiwails.ClearWebView2Notice()
+				if err := uiwails.Run(ui.IsAdmin); err != nil {
+					log.Printf("Wails interface failed: %v", err)
+				}
+				return
 			}
-			return
+			// The native interface has no WebView2 prerequisite. Keep the
+			// client usable and explain the one-time fallback.
+			log.Printf("UI: WebView2 runtime missing; falling back to native")
+			uiwails.NotifyWebView2Fallback()
+		} else {
+			log.Printf("UI: interface native selected")
 		}
 		ui.RunUI()
 		return
