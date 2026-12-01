@@ -7,6 +7,7 @@ package ui
 
 import (
 	"sort"
+	"strings"
 	"sync/atomic"
 
 	"github.com/lxn/win"
@@ -24,6 +25,7 @@ type ListModel struct {
 
 	tunnels           []manager.Tunnel
 	lastObservedState map[manager.Tunnel]manager.TunnelState
+	panelName         string
 }
 
 var cachedListViewIconsForWidthAndState = make(map[widthAndState]*walk.Bitmap)
@@ -36,7 +38,11 @@ func (t *ListModel) Value(row, col int) any {
 	if col != 0 || row < 0 || row >= len(t.tunnels) {
 		return ""
 	}
-	return t.tunnels[row].Name
+	name := t.tunnels[row].Name
+	if t.panelName != "" && strings.EqualFold(name, t.panelName) {
+		return name + "  ·  " + ktext("panel profile", "профиль панели")
+	}
+	return name
 }
 
 func (t *ListModel) Sort(col int, order walk.SortOrder) error {

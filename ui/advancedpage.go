@@ -33,6 +33,9 @@ type advancedPage struct {
 	name, state, crumb *walk.TextLabel
 	connect, edit      *walk.PushButton
 	delete, add        *walk.PushButton
+	makePrimary        *walk.PushButton
+	onMakePrimary      func(name string, panel bool)
+	primaryTunnel      func() string
 	importBtn          *walk.PushButton
 	exportBtn          *walk.PushButton
 	details            map[string]*walk.TextLabel
@@ -181,11 +184,15 @@ func (p *advancedPage) buildTunnels(parent walk.Container, b kaskadUI) (*walk.Co
 	p.add = b.button(actions, ktext("Add", "Добавить"), false, func() { p.tunnels.onAddTunnel() })
 	p.importBtn = b.button(actions, ktext("Import", "Импорт"), false, func() { p.tunnels.onImport() })
 	p.exportBtn = b.button(actions, ktext("Export", "Экспорт"), false, func() { p.tunnels.onExportTunnels() })
+	p.makePrimary = b.button(actions, ktext("Make primary", "Сделать основным"), false, p.makeSelectedPrimary)
 	for _, button := range []*walk.PushButton{p.edit, p.delete, p.add, p.importBtn, p.exportBtn} {
 		if button != nil {
 			button.SetMinMaxSize(walk.Size{Width: 82, Height: 32}, walk.Size{Width: 82, Height: 32})
 			button.SetVisible(IsAdmin)
 		}
+	}
+	if p.makePrimary != nil {
+		p.makePrimary.SetMinMaxSize(walk.Size{Width: 150, Height: 32}, walk.Size{Width: 150, Height: 32})
 	}
 	return box, b.err
 }
@@ -258,17 +265,14 @@ func (p *advancedPage) refreshTunnels() {
 	if p.ctx.Err() != nil {
 		return
 	}
+	if p.ownTunnel != nil {
+		p.tunnels.listView.model.panelName = p.ownTunnel()
+	}
 	p.tunnels.listView.Load(false)
 	tunnels := p.tunnels.listView.model.tunnels
 	selected := p.selectedName()
-	if selected == "" || p.isOwn(selected) {
-		selected = ""
-		for i := range tunnels {
-			if !p.isOwn(tunnels[i].Name) {
-				selected = tunnels[i].Name
-				break
-			}
-		}
+	if selected == "" && len(tunnels) > 0 {
+		selected = tunnels[0].Name
 	}
 	if selected != "" {
 		p.selectTunnel(selected)
@@ -278,6 +282,25 @@ func (p *advancedPage) refreshTunnels() {
 	if p.onTunnelsChanged != nil {
 		p.onTunnelsChanged()
 	}
+}
+
+func (p *advancedPage) tunnelCrumb(name string) string {
+	if p.isOwn(name) {
+		return ktext("Advanced · Tunnels · panel profile", "Дополнительно · Туннели · профиль панели")
+	}
+	return ktext("Advanced · Tunnels", "Дополнительно · Туннели")
+}
+
+func (p *advancedPage) isPrimary(name string) bool {
+	return p.primaryTunnel != nil && strings.EqualFold(name, p.primaryTunnel())
+}
+
+func (p *advancedPage) makeSelectedPrimary() {
+	tunnel := p.tunnels.listView.CurrentTunnel()
+	if tunnel == nil || p.onMakePrimary == nil {
+		return
+	}
+	p.onMakePrimary(tunnel.Name, p.isOwn(tunnel.Name))
 }
 
 func (p *advancedPage) selectedName() string {
@@ -365,7 +388,7 @@ func (p *advancedPage) refreshDetails(tunnel *manager.Tunnel) {
 	state, _ := tunnel.State()
 	label, color, _ := stateBadge(state)
 	p.name.SetText(tunnel.Name)
-	p.crumb.SetText(ktext("Advanced · Tunnels", "Дополнительно · Туннели"))
+	p.crumb.SetText(p.tunnelCrumb(tunnel.Name))
 	p.state.SetText(label)
 	kLabelColor(p.state, color)
 	p.connect.SetText(ktext("Connect", "Подключить"))
@@ -373,8 +396,12 @@ func (p *advancedPage) refreshDetails(tunnel *manager.Tunnel) {
 		p.connect.SetText(ktext("Disconnect", "Отключить"))
 	}
 	p.connect.SetEnabled(state == manager.TunnelStarted || state == manager.TunnelStopped)
-	p.edit.SetEnabled(IsAdmin)
-	p.delete.SetEnabled(IsAdmin)
+	own := p.isOwn(tunnel.Name)
+	p.edit.SetEnabled(IsAdmin && !own)
+	p.delete.SetEnabled(IsAdmin && !own)
+	if p.makePrimary != nil {
+		p.makePrimary.SetEnabled(p.onMakePrimary != nil && (own || !p.isPrimary(tunnel.Name)))
+	}
 	p.setDetail("endpoint", "—")
 	p.setDetail("addresses", joinAddresses(config.Interface.Addresses))
 	p.setDetail("dns", joinIPs(config.Interface.DNS))
@@ -417,6 +444,9 @@ func (p *advancedPage) showEmptyDetails() {
 	p.connect.SetEnabled(false)
 	p.edit.SetEnabled(false)
 	p.delete.SetEnabled(false)
+	if p.makePrimary != nil {
+		p.makePrimary.SetEnabled(false)
+	}
 	for _, label := range p.details {
 		label.SetText("—")
 	}

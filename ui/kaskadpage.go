@@ -39,6 +39,7 @@ type kaskadPage struct {
 	homeBox                                      *walk.Composite
 	onDevices                                    bool
 	vpnStatus, exitStatus, handshakeStatus       *walk.TextLabel
+	homeTitle                                    *walk.TextLabel
 	deviceList                                   *deviceList
 	deviceCount, deviceName, deviceThisPC        *walk.TextLabel
 	deviceState, deviceRemote                    *walk.TextLabel
@@ -50,9 +51,7 @@ type kaskadPage struct {
 	devicesBusy                                  bool
 	connect                                      *walk.PushButton
 	editTunnelBtn                                *walk.PushButton
-	mainTunnelPicker                             *walk.PushButton
 	localModeBtn                                 *walk.PushButton
-	importTunnel                                 func()
 	panelCtx                                     context.Context
 	cancelPanel                                  context.CancelFunc
 	local                                        *manager.Tunnel
@@ -71,8 +70,7 @@ type kaskadPage struct {
 	ownApps                                      []string
 	ownVPNOnly                                   bool
 	ownAppRoutingDisabled                        bool
-	onApps                                       bool
-	appsView                                     *kaskadAppsPage
+	appsBlock                                    *kaskadAppsPage
 	homeView                                     *kaskadPageView
 	cabinet                                      *kaskadCabinet
 }
@@ -166,14 +164,24 @@ func (p *kaskadPage) localName() string {
 }
 
 func (p *kaskadPage) updateTitle() {
-	name := p.localName()
-	if name == "" || !p.panelMode() {
-		name = ktext("This PC", "Этот ПК")
+	name := p.settings.MainTunnelName
+	if p.panelMode() {
+		name = p.settings.OwnTunnelName
+		if name == "" && p.local != nil {
+			name = p.local.Name
+		}
+	}
+	if name == "" {
+		name = ktext("No tunnel selected", "Туннель не выбран")
 	}
 	if name == p.titleText {
 		return
 	}
 	p.titleText = name
+	if p.homeTitle != nil {
+		p.homeTitle.SetText(name)
+		p.homeTitle.SetToolTipText(name)
+	}
 	if p.renderTitle != nil {
 		p.renderTitle(name)
 	}
@@ -237,7 +245,7 @@ func (p *kaskadPage) updateControls() {
 	if p.deviceRefresh != nil {
 		p.deviceRefresh.SetEnabled(!p.busy && in)
 	}
-	p.appsView.refreshControls()
+	p.appsBlock.refreshControls()
 	selected := in && !p.busy && p.selected().ID > 0
 	for _, button := range []*walk.PushButton{p.deviceSave, p.deviceExitsBtn, p.deviceSubnetsBtn, p.deviceTrafficBtn, p.deviceToggle, p.deviceDelete} {
 		if button != nil {

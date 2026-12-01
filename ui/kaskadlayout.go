@@ -100,18 +100,17 @@ func (l *kaskadLayoutItem) PerformLayout() []walk.LayoutResultItem {
 		for i := range children {
 			add(i, body)
 		}
-	case kDashboard: // Sign-in, home, applications, devices, then optional status.
-		if len(children) > 4 && children[4].Visible() {
+	case kDashboard: // Sign-in, home, devices, then optional status.
+		if len(children) > 3 && children[3].Visible() {
 			footer := min(px(36), size.Height)
 			body.Height -= footer
-			add(4, walk.Rectangle{X: px(24), Y: body.Height, Width: max(0, body.Width-px(48)), Height: footer})
+			add(3, walk.Rectangle{X: px(24), Y: body.Height, Width: max(0, body.Width-px(48)), Height: footer})
 		}
 		w := min(px(418), max(0, body.Width-px(24)))
 		h := min(px(400), body.Height)
 		add(0, walk.Rectangle{X: (body.Width - w) / 2, Y: (body.Height - h) / 2, Width: w, Height: h})
 		add(1, body)
 		add(2, body)
-		add(3, body)
 	case kCardInset:
 		inset := max(px(1), 1)
 		add(0, walk.Rectangle{X: inset, Y: inset, Width: max(0, size.Width-2*inset), Height: max(0, size.Height-2*inset)})
@@ -121,7 +120,7 @@ func (l *kaskadLayoutItem) PerformLayout() []walk.LayoutResultItem {
 		add(0, walk.Rectangle{X: pad, Width: max(0, right-pad-px(8)), Height: size.Height})
 		add(1, walk.Rectangle{X: right, Y: (size.Height - height) / 2, Width: width, Height: height})
 	case kHomeSummaryText:
-		heights := [...]int{px(24), px(17), px(16), px(16)}
+		heights := [...]int{px(30), px(17), px(16), px(16)}
 		y := (size.Height - heights[0] - heights[1] - heights[2] - heights[3]) / 2
 		for i, height := range heights {
 			add(i, walk.Rectangle{Y: y, Width: size.Width, Height: height})

@@ -11,14 +11,12 @@ import (
 
 const (
 	kaskadViewHome = iota
-	kaskadViewApps
 	kaskadViewDevices
 )
 
 // kaskadAppsPage keeps application routing on its own menu page. Rows change
 // the draft; Apply saves the whole selection to the local profile.
 type kaskadAppsPage struct {
-	view *kaskadPageView
 	page *kaskadPage
 	body *walk.Composite
 	note *walk.TextLabel
@@ -45,13 +43,10 @@ type kaskadAppsPage struct {
 
 func newKaskadAppsPage(p *kaskadPage, parent walk.Container, b *kaskadUI) (*kaskadAppsPage, error) {
 	a := &kaskadAppsPage{page: p}
-	a.view = b.page(parent)
+	a.body = b.column(parent, 6, kSurface)
 	if b.err != nil {
 		return nil, b.err
 	}
-	a.body = a.view.content
-	a.body.Layout().SetMargins(walk.Margins{HNear: 16, VNear: 10, HFar: 16, VFar: 10})
-	a.body.Layout().SetSpacing(6)
 
 	title := b.label(a.body, ktext("APPLICATION ROUTING", "МАРШРУТИЗАЦИЯ ПРИЛОЖЕНИЙ"), kMuted, 9)
 	if title != nil {
@@ -193,9 +188,10 @@ func (a *kaskadAppsPage) render() {
 	a.listCard.SetVisible(true)
 	a.empty.SetVisible(count == 0)
 	a.list.SetVisible(count > 0)
+	// Keep the list compact on the dashboard: it scrolls beyond six rows.
 	height := cabinetEmptyHeight + 2
 	if count > 0 {
-		height = count*appListRowHeight + 2
+		height = min(count, 6)*appListRowHeight + 2
 		rows := make([]appListRow, count)
 		for i, path := range a.draft {
 			rows[i] = appListRow{path: path, name: appName(path), on: !a.off[appRowKey(path)]}
@@ -376,7 +372,12 @@ func editApplication(owner walk.Form, path string, enabled bool, used func(strin
 		exeInput.SetReadOnly(true)
 		exeInput.SetText(path)
 	}
-	choose := b.button(dlg, ktext("Choose .exe…", "Выбрать .exe…"), false, func() {})
+	chooseRow := b.row(dlg)
+	walk.NewHSpacer(chooseRow)
+	choose := b.button(chooseRow, ktext("Choose .exe…", "Выбрать .exe…"), false, func() {})
+	if b.err == nil {
+		choose.SetMinMaxSize(walk.Size{Width: 150, Height: 30}, walk.Size{Width: 150, Height: 30})
+	}
 	note := b.label(dlg, "", kAccent, 0)
 	enabledRow := b.row(dlg)
 	b.label(enabledRow, ktext("Use this application", "Использовать приложение"), kText, 0)
@@ -451,7 +452,7 @@ func editApplication(owner walk.Form, path string, enabled bool, used func(strin
 }
 
 func (a *kaskadAppsPage) SetVisible(visible bool) {
-	if a != nil && a.view != nil {
-		a.view.SetVisible(visible)
+	if a != nil && a.body != nil {
+		a.body.SetVisible(visible)
 	}
 }

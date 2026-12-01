@@ -116,8 +116,8 @@ func TestKaskadCabinetPreview(t *testing.T) {
 			`C:\Windows\System32\mspaint.exe`,
 		}, true)
 		preview.DisabledApps = []string{`C:\Windows\System32\mspaint.exe`}
-		p.appsView.setConfig(preview, p.settings.OwnTunnelKey)
-		w.showKaskadApps()
+		p.appsBlock.setConfig(preview, p.settings.OwnTunnelKey)
+		w.showKaskad(false)
 	}
 
 	timer := time.AfterFunc(10*time.Minute, func() {

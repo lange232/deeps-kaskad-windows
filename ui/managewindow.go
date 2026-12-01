@@ -32,7 +32,7 @@ type ManageTunnelsWindow struct {
 	sidebarOrder                   []string
 	sidebarJournal                 *walk.PushButton
 	sidebarTestDriver              *walk.PushButton
-	nav                            [4]*walk.PushButton
+	nav                            [3]*walk.PushButton
 	sidebar, accountPanel, content *walk.Composite
 	navPanel                       *walk.ScrollView
 	accountLabel, accountExpiry    *walk.TextLabel
@@ -64,7 +64,6 @@ func NewManageTunnelsWindow() (*ManageTunnelsWindow, error) {
 	if mtw.tunnelsPage, err = NewTunnelsPage(); err != nil {
 		return nil, err
 	}
-	mtw.kaskadPage.importTunnel = mtw.tunnelsPage.onImport
 	mtw.tabs.Pages().Add(mtw.tunnelsPage.TabPage)
 	if mtw.logPage, err = NewLogPage(); err != nil {
 		return nil, err
@@ -77,11 +76,16 @@ func NewManageTunnelsWindow() (*ManageTunnelsWindow, error) {
 		mtw.kaskadPage.refreshMainTunnel()
 		mtw.refreshSidebar()
 	}
-	mtw.advanced.ownTunnel = func() string {
-		if mtw.kaskadPage.panelMode() {
-			return mtw.kaskadPage.localName()
+	mtw.advanced.ownTunnel = mtw.kaskadPage.panelTunnelName
+	mtw.advanced.primaryTunnel = mtw.kaskadPage.primaryTunnelName
+	mtw.advanced.onMakePrimary = func(name string, panel bool) {
+		if panel {
+			mtw.kaskadPage.selectMainTunnel(mainTunnelPanel, "")
+		} else {
+			mtw.kaskadPage.selectMainTunnel(mainTunnelLocal, name)
 		}
-		return ""
+		mtw.kaskadPage.updateTitle()
+		mtw.showKaskad(false)
 	}
 	mtw.tabs.SetVisible(false)
 	mtw.advanced.SetVisible(false)
@@ -159,9 +163,8 @@ func newKaskadShell() (*ManageTunnelsWindow, error) {
 	mtw.sidebar = b.frame(mtw, kBackground)
 	mtw.navPanel = b.scroll(mtw.sidebar, kBackground)
 	mtw.nav[0] = b.button(mtw.navPanel, ktext("This PC", "Этот ПК"), false, func() { mtw.showKaskad(false) })
-	mtw.nav[1] = b.button(mtw.navPanel, ktext("Applications", "Приложения"), false, mtw.showKaskadApps)
-	mtw.nav[2] = b.button(mtw.navPanel, ktext("Devices", "Устройства"), false, func() { mtw.showKaskad(true) })
-	mtw.nav[3] = b.button(mtw.navPanel, ktext("Advanced   ▾", "Дополнительно   ▾"), false, mtw.toggleAdvanced)
+	mtw.nav[1] = b.button(mtw.navPanel, ktext("Devices", "Устройства"), false, func() { mtw.showKaskad(true) })
+	mtw.nav[2] = b.button(mtw.navPanel, ktext("Advanced   ▾", "Дополнительно   ▾"), false, mtw.toggleAdvanced)
 	mtw.advancedMenu = b.column(mtw.navPanel, 0, kBackground)
 	if b.err == nil {
 		mtw.advancedMenu.Layout().SetMargins(walk.Margins{})
@@ -242,8 +245,7 @@ func newKaskadShell() (*ManageTunnelsWindow, error) {
 func (mtw *ManageTunnelsWindow) renderAccount(email, server string, expiresAt int64) {
 	signedIn := email != ""
 	panel := mtw.kaskadPage.panelMode()
-	mtw.nav[1].SetEnabled(!panel || signedIn)
-	mtw.nav[2].SetEnabled(panel && signedIn)
+	mtw.nav[1].SetEnabled(panel && signedIn)
 	text := ktext("Session expiry unknown", "Срок сеанса неизвестен")
 	if expiresAt > 0 {
 		text = ktext("Session until ", "Сеанс до ") + time.Unix(expiresAt, 0).Format("02.01 15:04")
@@ -276,14 +278,6 @@ func (mtw *ManageTunnelsWindow) showKaskad(devices bool) {
 	mtw.showKaskadView(view)
 }
 
-func (mtw *ManageTunnelsWindow) showKaskadApps() {
-	view := kaskadViewApps
-	if mtw.kaskadPage.panelMode() && mtw.kaskadPage.client == nil {
-		view = kaskadViewHome
-	}
-	mtw.showKaskadView(view)
-}
-
 func (mtw *ManageTunnelsWindow) showKaskadView(view int) {
 	mtw.tabs.SetVisible(false)
 	if mtw.advanced != nil {
@@ -293,8 +287,6 @@ func (mtw *ManageTunnelsWindow) showKaskadView(view int) {
 	mtw.kaskadPage.showDashboard(view)
 	index := view
 	if view == kaskadViewDevices {
-		index = 2
-	} else if view == kaskadViewApps {
 		index = 1
 	}
 	mtw.selectNavigation(index)
@@ -321,7 +313,7 @@ func (mtw *ManageTunnelsWindow) showAdvanced(section int) {
 	mtw.tabs.SetVisible(false)
 	mtw.advanced.SetVisible(true)
 	mtw.advanced.show(section)
-	mtw.selectNavigation(3)
+	mtw.selectNavigation(2)
 	mtw.refreshSidebar()
 }
 
@@ -332,7 +324,7 @@ func (mtw *ManageTunnelsWindow) showAdvancedTunnel(name string) {
 	mtw.tabs.SetVisible(false)
 	mtw.advanced.SetVisible(true)
 	mtw.advanced.showTunnel(name)
-	mtw.selectNavigation(3)
+	mtw.selectNavigation(2)
 	mtw.refreshSidebar()
 }
 

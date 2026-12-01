@@ -75,15 +75,7 @@ func (p *kaskadPage) buildDashboard() error {
 		info.SetLayout(newKaskadLayout(kHomeSummaryText))
 	}
 	const line = win.SS_ENDELLIPSIS | win.SS_NOPREFIX
-	p.mainTunnelPicker = b.button(info, ktext("This PC  ▾", "Этот ПК  ▾"), false, p.chooseMainTunnel)
-	if b.err == nil {
-		p.mainTunnelPicker.SetMinMaxSize(walk.Size{}, walk.Size{})
-		styleKaskadButtonMode(info, p.mainTunnelPicker, kButtonHomeTitle)
-		if font, err := walk.NewFont("Segoe UI", 15, walk.FontBold); err == nil {
-			p.mainTunnelPicker.SetFont(font)
-			p.mainTunnelPicker.Disposing().Attach(font.Dispose)
-		}
-	}
+	p.homeTitle = b.textLabel(info, ktext("No tunnel selected", "Туннель не выбран"), kText, 15, line)
 	p.vpnStatus = b.textLabel(info, "", kGreen, 10, line)
 	p.exitStatus = b.textLabel(info, "", kText, 0, line)
 	p.handshakeStatus = b.textLabel(info, "", kMuted, 0, line)
@@ -114,10 +106,9 @@ func (p *kaskadPage) buildDashboard() error {
 		// Absorb spare height at the bottom so section headers stay at the top.
 		walk.NewVSpacer(p.homeBox)
 	}
-	if p.appsView, b.err = newKaskadAppsPage(p, p, &b); b.err != nil {
+	if p.appsBlock, b.err = newKaskadAppsPage(p, p.homeBox, &b); b.err != nil {
 		return b.err
 	}
-	p.appsView.SetVisible(false)
 	if p.devicesBox, b.err = p.buildDevices(p, b); b.err != nil {
 		return b.err
 	}
@@ -127,7 +118,6 @@ func (p *kaskadPage) buildDashboard() error {
 
 func (p *kaskadPage) showDashboard(view int) {
 	p.onDevices = view == kaskadViewDevices
-	p.onApps = view == kaskadViewApps
 	p.updateControls()
 }
 
@@ -136,10 +126,7 @@ func (p *kaskadPage) updateDashboard() {
 	panel := p.panelMode()
 	homeAvailable := !panel || signedIn
 	p.signInBox.SetVisible(panel && !signedIn)
-	p.homeView.SetVisible(homeAvailable && !p.onDevices && !p.onApps)
-	if p.appsView != nil {
-		p.appsView.SetVisible(homeAvailable && p.onApps)
-	}
+	p.homeView.SetVisible(homeAvailable && !p.onDevices)
 	p.devicesBox.SetVisible(panel && signedIn && p.onDevices)
 	if p.renderAccount != nil {
 		if signedIn {
@@ -154,14 +141,6 @@ func (p *kaskadPage) updateDashboard() {
 	if panel {
 		p.renderCabinet()
 	}
-	pickerText := ktext("Choose a local tunnel", "Выберите локальный туннель")
-	if panel {
-		pickerText = ktext("Panel profile", "Профиль от панели")
-	} else if p.local != nil {
-		pickerText = p.local.Name
-	}
-	p.mainTunnelPicker.SetToolTipText(pickerText)
-	p.mainTunnelPicker.SetEnabled(!p.busy && !p.localBusy)
 	p.localModeBtn.SetEnabled(!p.busy)
 	p.refresh.SetVisible(panel)
 	p.handshakeStatus.SetVisible(panel)
@@ -284,12 +263,10 @@ func (p *kaskadPage) loadDashboardDetails() {
 				}
 				if p.local == tunnel && p.settings.OwnTunnelKey == key {
 					p.setOwnApps(apps, appsKnown, vpnOnly, disabled)
-					if p.appsView != nil {
-						if appsKnown {
-							p.appsView.setConfig(localConfig, key)
-						} else {
-							p.appsView.reset()
-						}
+					if appsKnown {
+						p.appsBlock.setConfig(localConfig, key)
+					} else {
+						p.appsBlock.reset()
 					}
 					routes := p.cabinet.routes
 					if routes.key != key {

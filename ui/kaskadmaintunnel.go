@@ -4,12 +4,9 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"unsafe"
 
 	"deepskaskad/windows/kaskad"
 	"deepskaskad/windows/manager"
-	"github.com/lxn/win"
-	"golang.org/x/sys/windows"
 )
 
 const (
@@ -26,6 +23,17 @@ func (p *kaskadPage) panelMode() bool {
 	default:
 		return p.client != nil
 	}
+}
+
+func (p *kaskadPage) panelTunnelName() string {
+	return p.settings.OwnTunnelName
+}
+
+func (p *kaskadPage) primaryTunnelName() string {
+	if p.panelMode() {
+		return p.settings.OwnTunnelName
+	}
+	return p.settings.MainTunnelName
 }
 
 func (p *kaskadPage) mainTunnelKey() string {
@@ -78,7 +86,7 @@ func (p *kaskadPage) refreshMainTunnel() {
 func (p *kaskadPage) loadManualAppRules(tunnel *manager.Tunnel, key string, revision uint64) {
 	if tunnel == nil || !IsAdmin {
 		p.setOwnApps(nil, false, false, false)
-		p.appsView.reset()
+		p.appsBlock.reset()
 		return
 	}
 	go func() {
@@ -92,81 +100,15 @@ func (p *kaskadPage) loadManualAppRules(tunnel *manager.Tunnel, key string, revi
 			}
 			if err != nil || cfg.Interface.PrivateKey.Public().String() != key {
 				p.setOwnApps(nil, false, false, false)
-				p.appsView.reset()
+				p.appsBlock.reset()
 				return
 			}
 			apps, vpnOnly := cfg.AppSelection()
 			p.setOwnApps(apps, true, vpnOnly, cfg.AppRoutingDisabled)
-			p.appsView.setConfig(cfg, key)
+			p.appsBlock.setConfig(cfg, key)
 			p.updateControls()
 		})
 	}()
-}
-
-func (p *kaskadPage) chooseMainTunnel() {
-	if p.busy || p.localBusy {
-		return
-	}
-	tunnels, err := manager.IPCClientTunnels()
-	if err != nil {
-		p.showError(err)
-		return
-	}
-
-	menu := win.CreatePopupMenu()
-	if menu == 0 {
-		return
-	}
-	defer win.DestroyMenu(menu)
-	var actions []func()
-	var position uint32
-	add := func(label string, action func(), selected bool) {
-		info := win.MENUITEMINFO{
-			FMask:      win.MIIM_ID | win.MIIM_STRING | win.MIIM_STATE,
-			DwTypeData: windows.StringToUTF16Ptr(strings.ReplaceAll(label, "&", "&&")),
-			WID:        uint32(len(actions) + 1),
-		}
-		info.CbSize = uint32(unsafe.Sizeof(info))
-		if selected {
-			info.FState = win.MFS_CHECKED
-		}
-		if win.InsertMenuItem(menu, position, true, &info) {
-			actions = append(actions, action)
-			position++
-		}
-	}
-	for _, tunnel := range tunnels {
-		label := tunnel.Name
-		if strings.EqualFold(tunnel.Name, p.settings.OwnTunnelName) {
-			label += ktext(" — use as a local tunnel", " — использовать без панели")
-		}
-		selected := !p.panelMode() && p.local != nil && strings.EqualFold(tunnel.Name, p.local.Name)
-		add(label, func() { p.selectMainTunnel(mainTunnelLocal, tunnel.Name) }, selected)
-	}
-	if p.panelMode() {
-		add(ktext("Use without the panel", "Работать без панели"), func() { p.selectMainTunnel(mainTunnelLocal, "") }, false)
-	}
-	panelLabel := ktext("Panel profile", "Профиль от панели")
-	if p.client == nil {
-		panelLabel = ktext("Panel profile — sign in…", "Профиль от панели — войти…")
-	}
-	add(panelLabel, func() { p.selectMainTunnel(mainTunnelPanel, "") }, p.panelMode())
-	if IsAdmin && p.importTunnel != nil {
-		separator := win.MENUITEMINFO{FMask: win.MIIM_FTYPE, FType: win.MFT_SEPARATOR}
-		separator.CbSize = uint32(unsafe.Sizeof(separator))
-		if win.InsertMenuItem(menu, position, true, &separator) {
-			position++
-		}
-		add(ktext("Import .conf…", "Импорт .conf…"), p.importTunnel, false)
-	}
-	var rect win.RECT
-	if !win.GetWindowRect(p.mainTunnelPicker.Handle(), &rect) {
-		return
-	}
-	id := win.TrackPopupMenu(menu, win.TPM_RETURNCMD|win.TPM_NONOTIFY, rect.Left, rect.Bottom, 0, p.Form().Handle(), nil)
-	if id > 0 && int(id) <= len(actions) && !p.busy && !p.localBusy {
-		actions[id-1]()
-	}
 }
 
 func (p *kaskadPage) selectMainTunnel(source, name string) {
@@ -192,7 +134,7 @@ func (p *kaskadPage) selectMainTunnel(source, name string) {
 	if panel == p.panelMode() && (panel || (strings.EqualFold(name, p.settings.MainTunnelName) && key == p.settings.MainTunnelKey)) {
 		return
 	}
-	if p.appsView.dirty && !p.confirm(ktext("Discard unsaved application routing changes and switch tunnels?",
+	if p.appsBlock.dirty && !p.confirm(ktext("Discard unsaved application routing changes and switch tunnels?",
 		"Сменить основной туннель и сбросить неприменённые изменения маршрутизации приложений?")) {
 		return
 	}
@@ -212,9 +154,9 @@ func (p *kaskadPage) selectMainTunnel(source, name string) {
 	p.routeRevision++
 	p.local, p.localState, p.exitSummary = nil, manager.TunnelUnknown, ""
 	p.setOwnApps(nil, false, false, false)
-	p.appsView.reset()
+	p.appsBlock.reset()
 	p.status.SetText("")
-	p.onApps, p.onDevices = false, false
+	p.onDevices = false
 	p.updateControls()
 	if panel && p.client != nil {
 		if p.account.Email == "" && settings.OwnConfig.ID > 0 {
