@@ -6,9 +6,8 @@
 package uiwails
 
 import (
+	"context"
 	"embed"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -20,7 +19,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"deepskaskad/windows/kaskad"
 	"deepskaskad/windows/manager"
 	"deepskaskad/windows/ui/icon"
 	"deepskaskad/windows/version"
@@ -31,53 +29,8 @@ import (
 //go:embed assets
 var assets embed.FS
 
-type tunnelView struct {
-	Name  string `json:"name"`
-	State string `json:"state"`
-}
-
-type stateView struct {
-	Tunnels []tunnelView `json:"tunnels"`
-	Primary string       `json:"primary"`
-	Error   string       `json:"error,omitempty"`
-}
-
-func stateName(state manager.TunnelState) string {
-	switch state {
-	case manager.TunnelStarted:
-		return "connected"
-	case manager.TunnelStarting:
-		return "connecting"
-	case manager.TunnelStopping:
-		return "disconnecting"
-	case manager.TunnelStopped:
-		return "disconnected"
-	default:
-		return "unknown"
-	}
-}
-
-func collectState() stateView {
-	var view stateView
-	settings, err := kaskad.LoadSettings()
-	if err == nil {
-		view.Primary = settings.MainTunnelName
-	}
-	tunnels, err := manager.IPCClientTunnels()
-	if err != nil {
-		view.Error = err.Error()
-		return view
-	}
-	for i := range tunnels {
-		state, err := tunnels[i].State()
-		if err != nil {
-			state = manager.TunnelUnknown
-		}
-		view.Tunnels = append(view.Tunnels, tunnelView{Name: tunnels[i].Name, State: stateName(state)})
-	}
-	return view
-}
-
+// toggleTunnel starts or stops one named tunnel. It is shared by the tray menu
+// and the dashboard's primary-tunnel action.
 func toggleTunnel(name string) error {
 	tunnels, err := manager.IPCClientTunnels()
 	if err != nil {
@@ -96,79 +49,12 @@ func toggleTunnel(name string) error {
 		}
 		return tunnels[i].Start()
 	}
-	return errors.New("tunnel not found")
-}
-
-func selectPrimary(name string) error {
-	tunnels, err := manager.IPCClientTunnels()
-	if err != nil {
-		return err
-	}
-	for i := range tunnels {
-		if !strings.EqualFold(tunnels[i].Name, name) {
-			continue
-		}
-		key, err := tunnels[i].PublicKey()
-		if err != nil {
-			return err
-		}
-		settings, err := kaskad.LoadSettings()
-		if err != nil {
-			return err
-		}
-		settings.MainTunnelSource = "local"
-		settings.MainTunnelName, settings.MainTunnelKey = tunnels[i].Name, key
-		return settings.Save()
-	}
-	return errors.New("tunnel not found")
-}
-
-func apiHandler(quit func()) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/api/state", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(collectState())
-	})
-	mux.HandleFunc("/api/toggle", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Name string `json:"name"`
-		}
-		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&body) != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if err := toggleTunnel(body.Name); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(collectState())
-	})
-	mux.HandleFunc("/api/primary", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Name string `json:"name"`
-		}
-		if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&body) != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if err := selectPrimary(body.Name); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(collectState())
-	})
-	mux.HandleFunc("/api/quit", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-		go quit()
-	})
-	return mux
+	return fmt.Errorf("tunnel %q not found", name)
 }
 
 // Run starts the Wails application. It must be called on the UI goroutine after
 // manager.InitializeIPCClient.
-func Run() error {
+func Run(isAdmin bool) error {
 	instance, alreadyRunning, err := acquireInstance()
 	if err != nil {
 		return err
@@ -212,6 +98,8 @@ func Run() error {
 	}, logger)
 	defer stopRaise()
 
+	var api atomic.Value // http.Handler, set once the dashboard host exists
+
 	app = application.New(application.Options{
 		Name:        version.ProductName,
 		Description: "DEEPS KASKAD VPN client",
@@ -219,12 +107,19 @@ func Run() error {
 		Logger:      logger,
 		LogLevel:    slog.LevelInfo,
 		Assets: application.AssetOptions{
-			Handler: assetHandler(apiHandler(requestQuit)),
+			Handler: assetHandler(&api),
 		},
 		OnShutdown: func() {
 			holder.saveGeometry()
 		},
 	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	host := newDashboardHost(app, logger, isAdmin, requestQuit, holder.current)
+	api.Store(host.handler())
+	host.start(ctx)
 
 	tray := newTrayController(app, holder, logger, requestQuit)
 	tray.start()
@@ -249,16 +144,21 @@ func Run() error {
 }
 
 // assetHandler serves the embedded frontend and routes API calls to the
-// in-process manager client.
-func assetHandler(api http.Handler) http.Handler {
+// dashboard handler once it is registered.
+func assetHandler(api *atomic.Value) http.Handler {
 	static, err := fs.Sub(assets, "assets")
 	if err != nil {
-		return api
+		return http.NotFoundHandler()
 	}
 	files := http.FileServer(http.FS(static))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
-			api.ServeHTTP(w, r)
+			handler, _ := api.Load().(http.Handler)
+			if handler == nil {
+				http.Error(w, ktext("The dashboard is starting.", "Панель управления запускается."), http.StatusServiceUnavailable)
+				return
+			}
+			handler.ServeHTTP(w, r)
 			return
 		}
 		files.ServeHTTP(w, r)
@@ -266,8 +166,8 @@ func assetHandler(api http.Handler) http.Handler {
 }
 
 // newLogger writes one log file per UI process. Nothing secret is logged: the
-// records describe window and tray events, never account data or tunnel
-// configuration.
+// records describe window, tray and dashboard events, never account data,
+// tokens or tunnel configuration.
 func newLogger() (*slog.Logger, func()) {
 	path, file := openLogFile()
 	if file == nil {

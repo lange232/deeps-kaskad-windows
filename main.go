@@ -323,7 +323,7 @@ func main() {
 		manager.InitializeIPCClient(readPipe, writePipe, eventPipe)
 		ui.IsAdmin = isAdmin
 		if ui.WailsUIEnabled() {
-			if err := uiwails.Run(); err != nil {
+			if err := uiwails.Run(ui.IsAdmin); err != nil {
 				log.Printf("Wails interface failed: %v", err)
 			}
 			return

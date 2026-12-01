@@ -5,162 +5,934 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DEEPS KASKAD</title>
 <style>
-  :root { --bg:#242424; --card:#2e2e2e; --stroke:#464646; --text:#f2f2f2; --muted:#b8b8b8; --accent:#fab283; --green:#9bd298; }
+  :root {
+    --bg:#242424; --panel:#161616; --card:#2e2e2e; --stroke:#464646; --line:#393939;
+    --text:#f2f2f2; --muted:#b8b8b8; --accent:#fab283; --accent-ink:#211911;
+    --green:#9bd298; --warn:#ffa478; --down:#cf6679; --blue:#7db8f7;
+  }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
-  body { background: var(--bg); color: var(--text); font: 14px "Segoe UI", "Noto Sans", sans-serif; overflow: hidden; }
-  .shell { display: flex; height: 100%; }
-  .sidebar { width: 220px; flex: none; background: #161616; border-right: 1px solid #393939; display: flex; flex-direction: column; padding: 18px 12px; gap: 6px; overflow-y: auto; }
-  .nav-item { padding: 10px 12px; color: var(--muted); border-left: 2px solid transparent; cursor: default; }
-  .nav-item.active { background: #303030; color: var(--text); border-left-color: var(--accent); }
-  .nav-item .state { float: right; color: var(--muted); font-size: 12px; }
-  .account { margin-top: auto; padding-top: 14px; border-top: 1px solid #393939; }
-  .account-label { color: var(--accent); font-size: 11px; letter-spacing: 1.1px; font-weight: 600; }
-  .account-mail { color: var(--muted); font-size: 13px; margin-top: 6px; }
-  .content { flex: 1; overflow-y: auto; padding: 18px 24px 28px; }
-  h1 { font-size: 25px; margin: 0 0 4px; font-weight: 600; }
-  h2 { font-size: 11px; letter-spacing: 1.1px; color: var(--muted); font-weight: 600; margin: 18px 0 6px; }
-  .status { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
-  .dot { font-size: 16px; line-height: 1; color: var(--muted); }
-  .status-main { font-size: 16px; font-weight: 600; color: var(--muted); }
-  .status-main.on { color: var(--green); }
-  .hero { display: flex; justify-content: space-between; align-items: center; gap: 16px; background: var(--card); border: 1px solid var(--stroke); padding: 14px 16px; margin: 12px 0 18px; }
-  button { font: inherit; color: var(--text); background: #343434; border: 1px solid #505050; padding: 8px 12px; cursor: default; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #211911; font-weight: 600; }
-  button.quiet { background: transparent; border-color: transparent; color: var(--text); }
-  button:disabled { color: #969696; }
-  .card { background: var(--card); border: 1px solid var(--stroke); }
-  .list-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--stroke); }
-  .list-row:last-child { border-bottom: none; }
-  .list-row .name { flex: 1; }
-  .list-row .meta { color: var(--muted); font-size: 13px; }
-  .error { color: var(--accent); font-size: 13px; margin-top: 12px; min-height: 16px; }
-  .empty { color: var(--muted); padding: 16px; }
+  body { background: var(--bg); color: var(--text); font: 14px "Segoe UI", "Noto Sans", sans-serif; }
+  button, select, input, textarea { font: inherit; }
+  .shell { display: flex; min-height: 100%; }
+  .sidebar { width: 236px; flex: none; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 18px 12px; gap: 10px; }
+  .brand { font-size: 15px; font-weight: 600; letter-spacing: .4px; }
+  .brand-sub { color: var(--muted); font-size: 11px; letter-spacing: 1.1px; }
+  .side-block { border: 1px solid var(--stroke); background: var(--card); padding: 10px 12px; }
+  .side-label { color: var(--muted); font-size: 11px; letter-spacing: 1.1px; }
+  .side-value { margin-top: 6px; word-break: break-word; }
+  .side-muted { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .spacer { flex: 1; }
+  .content { flex: 1; min-width: 0; padding: 20px 26px 32px; display: flex; flex-direction: column; gap: 14px; }
+  .hero { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; border: 1px solid var(--stroke); background: var(--card); padding: 16px 18px; }
+  h1 { font-size: 24px; margin: 0 0 6px; font-weight: 600; }
+  .status { display: flex; align-items: baseline; gap: 8px; }
+  .dot { display: inline-block; vertical-align: middle; width: 9px; height: 9px; background: var(--muted); flex: none; }
+  .dot.on { background: var(--green); }
+  .dot.warn { background: var(--warn); }
+  .dot.down { background: var(--down); }
+  .status-main { font-size: 15px; font-weight: 600; }
+  .meta { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .note { color: var(--accent); font-size: 13px; margin-top: 6px; }
+  .hero-actions { display: flex; flex-direction: column; gap: 8px; min-width: 180px; }
+  button { color: var(--text); background: #343434; border: 1px solid #505050; padding: 8px 12px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { color: #8f8f8f; border-color: #3c3c3c; background: #2b2b2b; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  button.quiet { background: transparent; border-color: transparent; color: var(--muted); padding: 4px 6px; }
+  button.quiet:hover:not(:disabled) { color: var(--text); }
+  button.small { padding: 4px 9px; font-size: 12px; }
+  button.toggle { min-width: 56px; }
+  button.toggle.on { border-color: var(--green); color: var(--green); }
+  button.pin.on { border-color: var(--blue); color: var(--blue); }
+  .banner { border: 1px solid var(--accent); background: #3a2b22; color: #ffd8bf; padding: 10px 12px; }
+  .banner button { margin-left: 10px; }
+  .section { border: 1px solid var(--stroke); background: var(--card); }
+  .section-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--stroke); }
+  .section-title { font-size: 11px; letter-spacing: 1.1px; color: var(--muted); font-weight: 600; flex: 1; }
+  .section-body { display: flex; flex-direction: column; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); min-height: 44px; }
+  .row:last-child { border-bottom: none; }
+  .row-main { flex: 1; min-width: 0; }
+  .row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row-meta { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+  .row-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+  .empty { color: var(--muted); padding: 14px; }
+  .error { color: var(--accent); font-size: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+  .empty:last-child, .error:last-child { border-bottom: none; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+  .tag { border: 1px solid var(--stroke); color: var(--muted); font-size: 11px; padding: 2px 6px; }
+  .tag.green { color: var(--green); border-color: var(--green); }
+  .tag.blue { color: var(--blue); border-color: var(--blue); }
+  .tag.warn { color: var(--warn); border-color: var(--warn); }
+  .tag.down { color: var(--down); border-color: var(--down); }
+  .inline-select { display: flex; gap: 8px; padding: 10px 14px; align-items: center; flex-wrap: wrap; }
+  select, input[type=text], textarea { color: var(--text); background: #1c1c1c; border: 1px solid #505050; padding: 7px 9px; }
+  select { min-width: 220px; }
+  textarea { width: 100%; min-height: 86px; resize: vertical; }
+  label.field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
+  label.field span { color: var(--muted); font-size: 12px; }
+  label.check { display: flex; gap: 8px; align-items: center; padding: 4px 0; }
+  dialog { border: 1px solid var(--stroke); background: var(--bg); color: var(--text); padding: 0; width: min(760px, 94vw); }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  .dialog-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--stroke); }
+  .dialog-title { font-size: 16px; font-weight: 600; flex: 1; }
+  .dialog-body { padding: 14px 18px; max-height: 68vh; overflow: auto; }
+  .dialog-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--stroke); }
+  .subhead { color: var(--muted); font-size: 11px; letter-spacing: 1.1px; margin: 16px 0 6px; }
+  .compact-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .compact-row:last-child { border-bottom: none; }
+  .compact-main { flex: 1; min-width: 0; }
+  .route-form { border: 1px solid var(--stroke); padding: 10px 12px; margin-top: 10px; }
+  .icon-pick { display: flex; gap: 6px; flex-wrap: wrap; }
+  .icon-pick button { min-width: 34px; padding: 5px 8px; }
+  .icon-pick button.sel { border-color: var(--accent); color: var(--accent); }
+  .muted { color: var(--muted); }
+  .accent { color: var(--accent); }
+  .busy { color: var(--accent); font-size: 12px; }
+  @media (max-width: 860px) {
+    .shell { flex-direction: column; }
+    .sidebar { width: auto; flex-direction: row; align-items: center; flex-wrap: wrap; }
+    .spacer, .side-block { display: none; }
+    .content { padding: 14px; }
+  }
 </style>
 </head>
 <body>
 <div class="shell">
   <aside class="sidebar">
-    <div id="tunnels"></div>
-    <div class="account">
-      <div class="account-label">TUNNELS</div>
-      <div class="account-mail" id="count">—</div>
+    <div>
+      <div class="brand">DEEPS KASKAD</div>
+      <div class="brand-sub" id="modeLabel">—</div>
     </div>
+    <div class="side-block">
+      <div class="side-label" id="accountLabel">ACCOUNT</div>
+      <div class="side-value" id="accountEmail">—</div>
+      <div class="side-muted" id="accountSession"></div>
+    </div>
+    <div class="spacer"></div>
+    <div class="side-muted" id="versionLine">Wails UI</div>
   </aside>
 
   <main class="content">
-    <h1 id="title">No tunnel selected</h1>
-    <div class="status">
-      <span class="dot" id="dot">●</span>
-      <span class="status-main" id="status">Loading…</span>
-    </div>
+    <section class="hero">
+      <div style="min-width:0">
+        <h1 id="tunnelTitle">—</h1>
+        <div class="status"><span class="dot" id="statusDot"></span><span class="status-main" id="statusText">—</span></div>
+        <div class="meta" id="exitSummary"></div>
+        <div class="meta" id="handshake"></div>
+        <div class="note" id="primaryNote"></div>
+      </div>
+      <div class="hero-actions">
+        <button class="primary" id="connectBtn">—</button>
+        <button id="refreshBtn">—</button>
+        <div class="busy" id="busyLabel"></div>
+      </div>
+    </section>
 
-    <div class="hero">
-      <div class="meta" id="hero">Local tunnel</div>
-      <button class="primary" id="connect" disabled>Connect</button>
-    </div>
+    <div id="banners"></div>
 
-    <h2>TUNNELS</h2>
-    <div class="card" id="list"></div>
+    <section class="section">
+      <div class="section-head">
+        <div class="section-title" id="primaryTitle">PRIMARY TUNNEL</div>
+      </div>
+      <div class="inline-select">
+        <select id="tunnelSelect"></select>
+        <button data-action="apply-primary" id="primaryBtn">—</button>
+      </div>
+    </section>
 
-    <div class="error" id="error"></div>
+    <section class="section" id="exitsSection">
+      <div class="section-head">
+        <div class="section-title" id="exitsTitle">INTERNET EXITS</div>
+        <span class="muted" id="exitsHint"></span>
+        <button data-action="apply-exits" id="exitsApply">—</button>
+      </div>
+      <div class="section-body" id="exitsBody"></div>
+    </section>
+
+    <section class="section" id="subnetsSection">
+      <div class="section-head">
+        <div class="section-title" id="subnetsTitle">SUBNETS</div>
+        <span class="muted" id="subnetsHint"></span>
+        <button data-action="apply-subnets" id="subnetsApply">—</button>
+      </div>
+      <div class="section-body" id="subnetsBody"></div>
+    </section>
+
+    <section class="section" id="routesSection">
+      <div class="section-head">
+        <div class="section-title" id="routesTitle">ROUTES THROUGH VPN</div>
+        <span class="muted" id="routesHint"></span>
+        <button data-action="edit-routes" id="routesEdit">—</button>
+        <button data-action="apply-routes" id="routesApply">—</button>
+      </div>
+      <div class="section-body" id="routesBody"></div>
+    </section>
+
+    <section class="section" id="appsSection">
+      <div class="section-head">
+        <div class="section-title" id="appsTitle">APPLICATIONS</div>
+        <span class="muted" id="appsHint"></span>
+        <button data-action="add-app" id="appsAdd">—</button>
+        <button data-action="apply-apps" id="appsApply">—</button>
+      </div>
+      <div class="section-body" id="appsBody"></div>
+    </section>
   </main>
 </div>
 
+<dialog id="routeDialog">
+  <div class="dialog-head">
+    <div class="dialog-title" id="routeDialogTitle">—</div>
+    <button class="quiet" data-action="close-routes">×</button>
+  </div>
+  <div class="dialog-body" id="routeDialogBody"></div>
+  <div class="dialog-foot">
+    <button data-action="close-routes" id="routeCancel">—</button>
+    <button class="primary" data-action="save-routes" id="routeApply">—</button>
+  </div>
+</dialog>
+
 <script>
-const el = (id) => document.getElementById(id);
-const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+'use strict';
 
-let state = {tunnels: [], primary: '', error: ''};
-let primary = '';
+const $ = (id) => document.getElementById(id);
+let state = null;
+let uiError = '';
+let editor = null; // {split, presets:Set, custom:[{name,icon,prefixes,disabled,shareApps}], editing}
+let pendingRender = false;
+let confirmBusy = false;
 
-function render() {
-  const tunnels = state.tunnels || [];
-  const current = tunnels.find((t) => t.name.toLowerCase() === (state.primary || '').toLowerCase());
-  primary = current ? current.name : '';
+function editingControl() {
+  const active = document.activeElement;
+  return !!active && ['SELECT', 'INPUT', 'TEXTAREA'].includes(active.tagName);
+}
 
-  el('title').textContent = primary || (tunnels.length ? 'Select a tunnel' : 'No local tunnels');
-  el('status').textContent = current ? stateText(current.state) : (tunnels.length ? 'Choose a primary tunnel' : 'Import a configuration in Advanced');
-  el('status').classList.toggle('on', current && current.state === 'connected');
-  el('dot').style.color = current && current.state === 'connected' ? 'var(--green)' : 'var(--muted)';
-  el('hero').textContent = current ? 'Primary local tunnel' : 'Local tunnel';
-  el('connect').disabled = !current || current.state === 'connecting' || current.state === 'disconnecting';
-  el('connect').textContent = current && current.state === 'connected' ? 'Disconnect' : 'Connect';
-  el('count').textContent = tunnels.length + ' profile(s)';
-  el('error').textContent = state.error || '';
+function t(en, ru) {
+  return state && state.language === 'ru' ? ru : en;
+}
 
-  const side = el('tunnels');
-  side.replaceChildren(...tunnels.map((t) => {
-    const div = document.createElement('div');
-    div.className = 'nav-item' + (t.name === primary ? ' active' : '');
-    div.innerHTML = esc(t.name) + '<span class="state">' + esc(shortState(t.state)) + '</span>';
-    div.addEventListener('click', () => makePrimary(t.name));
-    return div;
-  }));
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = text;
+  return node;
+}
 
-  const list = el('list');
-  if (!tunnels.length) {
-    list.innerHTML = '<div class="empty">No local tunnels yet.</div>';
-  } else {
-    list.replaceChildren(...tunnels.map((t) => {
-      const row = document.createElement('div');
-      row.className = 'list-row';
-      row.innerHTML = '<span class="name">' + esc(t.name) + '</span>' +
-        '<span class="meta">' + esc(stateText(t.state)) + '</span>';
-      if (t.name === primary) {
-        const tag = document.createElement('span');
-        tag.className = 'meta';
-        tag.textContent = 'primary';
-        row.appendChild(tag);
-      } else {
-        const use = document.createElement('button');
-        use.className = 'quiet';
-        use.textContent = 'Make primary';
-        use.addEventListener('click', () => makePrimary(t.name));
-        row.appendChild(use);
-      }
-      return row;
-    }));
+function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+
+async function post(path, body) {
+  uiError = '';
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: body ? JSON.stringify(body) : '',
+  });
+  if (response.status === 204) return;
+  if (!response.ok) {
+    throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
+  }
+  apply(await response.json());
+}
+
+function run(action) {
+  if (confirmBusy) return;
+  try {
+    const result = action();
+    if (result && typeof result.catch === 'function') {
+      result.catch((err) => {
+        uiError = err.message;
+        renderBanners();
+      });
+    }
+  } catch (err) {
+    uiError = err.message;
+    renderBanners();
   }
 }
 
-function stateText(value) {
-  return ({connected: 'VPN connected', connecting: 'Connecting…', disconnecting: 'Disconnecting…', disconnected: 'VPN disconnected'})[value] || 'Unknown';
+function statusText(token) {
+  switch (token) {
+    case 'connected': return t('VPN connected', 'VPN подключён');
+    case 'connecting': return t('Connecting…', 'Подключение…');
+    case 'disconnecting': return t('Disconnecting…', 'Отключение…');
+    case 'disconnected': return t('VPN disconnected', 'VPN отключён');
+    default: return t('VPN status unavailable', 'Статус VPN недоступен');
+  }
 }
-function shortState(value) {
-  return ({connected: 'on', connecting: '…', disconnecting: '…', disconnected: 'off'})[value] || '?';
+
+function sessionText() {
+  if (!state.signedIn) return t('Not signed in', 'Вход не выполнен');
+  if (!state.expiresAt) return t('Session expiry unknown', 'Срок сеанса неизвестен');
+  const when = new Date(state.expiresAt * 1000);
+  return t('Session until ', 'Сеанс до ') + when.toLocaleString(state.language === 'ru' ? 'ru-RU' : 'en-GB', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'});
 }
+
+function handshakeText() {
+  const value = state.primary.handshake || 0;
+  if (value <= 0) return t('Last handshake: —', 'Последний обмен: —');
+  const when = new Date(value * 1000);
+  return t('Last handshake: ', 'Последний обмен: ') + when.toLocaleString(state.language === 'ru' ? 'ru-RU' : 'en-GB');
+}
+
+function exitStatusLabel(status) {
+  switch (status) {
+    case 'alive': return t('available', 'доступен');
+    case 'degraded': return t('degraded', 'нестабильный');
+    case 'down': return t('offline', 'недоступен');
+    default: return t('status unavailable', 'статус неизвестен');
+  }
+}
+
+function exitMeta(row) {
+  const parts = [];
+  if (row.country) parts.push(row.country);
+  if (row.status === 'alive' && typeof row.rttMs === 'number') {
+    parts.push(Math.round(row.rttMs) + t(' ms', ' мс'));
+  } else {
+    parts.push(exitStatusLabel(row.status));
+  }
+  if (row.current) parts.push(t('Active', 'Активный'));
+  if (row.pin === 'pinned') parts.push(t('Pinned', 'Закреплён'));
+  if (row.pin === 'willPin') parts.push(t('Will be pinned', 'Будет закреплён'));
+  if (row.pin === 'willUnpin') parts.push(t('Will be unpinned', 'Будет откреплён'));
+  return parts.join(' · ');
+}
+
+function busy() { return !!state.busy; }
+
+function render() {
+  if (!state) return;
+  document.documentElement.lang = state.language === 'ru' ? 'ru' : 'en';
+  $('modeLabel').textContent = state.mode === 'panel'
+    ? t('Panel profile', 'Профиль панели')
+    : t('Local tunnel', 'Локальный туннель');
+  $('accountLabel').textContent = t('ACCOUNT', 'АККАУНТ');
+  $('accountEmail').textContent = state.signedIn ? (state.email || '—') : t('Not signed in', 'Вход не выполнен');
+  $('accountSession').textContent = sessionText();
+
+  const primary = state.primary;
+  $('tunnelTitle').textContent = primary.name || primary.selected || t('No tunnel selected', 'Туннель не выбран');
+  $('statusText').textContent = statusText(primary.state);
+  const dot = $('statusDot');
+  dot.className = 'dot';
+  if (primary.state === 'connected') dot.classList.add('on');
+  if (primary.state === 'connecting' || primary.state === 'disconnecting') dot.classList.add('warn');
+  $('exitSummary').textContent = primary.exitSummary
+    ? t('Current exit: ', 'Текущий выход: ') + primary.exitSummary
+    : (state.mode === 'panel' ? t('No active exit', 'Нет активного выхода') : '');
+  $('handshake').textContent = primary.available && state.mode === 'panel' ? handshakeText() : '';
+  $('primaryNote').textContent = primary.note || '';
+
+  const connect = $('connectBtn');
+  const connected = primary.state === 'connected';
+  const changing = primary.state === 'connecting' || primary.state === 'disconnecting';
+  connect.textContent = connected ? t('Disconnect', 'Отключить') : t('Connect', 'Подключить');
+  connect.disabled = busy() || !primary.available || changing || (state.mode === 'panel' && !state.signedIn) ||
+    (state.mode === 'panel' && !primary.enabled && primary.state !== 'connected');
+  $('refreshBtn').textContent = t('Refresh', 'Обновить');
+  $('refreshBtn').disabled = busy();
+  $('busyLabel').textContent = state.busy ? t('Working…', 'Выполняется…') : '';
+
+  renderPrimary();
+  renderExits();
+  renderSubnets();
+  renderRoutes();
+  renderApps();
+  renderBanners();
+}
+
+function renderBanners() {
+  const host = $('banners');
+  clear(host);
+  const problems = (state && state.problems) || [];
+  for (const problem of problems) {
+    host.appendChild(el('div', 'banner', problem.message));
+  }
+  if (state && state.confirm) {
+    const bar = el('div', 'banner');
+    bar.appendChild(document.createTextNode(state.confirm.message + ' '));
+    const ok = el('button', 'primary small', t('Reconnect', 'Переподключить'));
+    ok.dataset.action = 'confirm-restart';
+    ok.dataset.section = state.confirm.section;
+    const cancel = el('button', 'small', t('Cancel', 'Отмена'));
+    cancel.dataset.action = 'cancel-confirm';
+    bar.appendChild(ok);
+    bar.appendChild(cancel);
+    host.appendChild(bar);
+  }
+  if (uiError) {
+    host.appendChild(el('div', 'banner', uiError));
+  }
+}
+
+function renderPrimary() {
+  $('primaryTitle').textContent = t('PRIMARY TUNNEL', 'ОСНОВНОЙ ТУННЕЛЬ');
+  const select = $('tunnelSelect');
+  const desired = state.mode === 'panel' ? 'panel' : (state.primary.selected ? 'local:' + state.primary.selected : 'none');
+  clear(select);
+  if (state.signedIn) {
+    const option = el('option', null, t('Panel profile (this PC)', 'Профиль панели (этот ПК)'));
+    option.value = 'panel';
+    select.appendChild(option);
+  }
+  const none = el('option', null, t('Local — no tunnel', 'Локальный — без туннеля'));
+  none.value = 'none';
+  select.appendChild(none);
+  for (const tunnel of state.tunnels || []) {
+    const option = el('option', null, tunnel.name);
+    option.value = 'local:' + tunnel.name;
+    select.appendChild(option);
+  }
+  // Preserve the user's in-progress choice when it is still available.
+  const values = Array.from(select.options).map((option) => option.value);
+  select.value = values.includes(desired) ? desired : (values.includes(select.dataset.choice || '') ? select.dataset.choice : values[0] || '');
+  select.onchange = () => { select.dataset.choice = select.value; };
+  $('primaryBtn').textContent = t('Use selected tunnel', 'Выбрать туннель');
+  $('primaryBtn').disabled = busy();
+}
+
+function sectionShell(body, section, emptyText) {
+  clear(body);
+  if (section.error) {
+    body.appendChild(el('div', 'error', section.error.message));
+  }
+  if (!section.available) {
+    const text = state.mode === 'panel' && !state.signedIn
+      ? t('Sign in with the panel account in the native interface.', 'Войдите с аккаунтом панели в нативном интерфейсе.')
+      : t('Not available for this profile.', 'Недоступно для этого профиля.');
+    body.appendChild(el('div', 'empty', text));
+    return false;
+  }
+  if (!section.loaded) {
+    body.appendChild(el('div', 'empty', t('Loading…', 'Загрузка…')));
+    return false;
+  }
+  if (!section.rows || section.rows.length === 0) {
+    body.appendChild(el('div', 'empty', emptyText));
+  }
+  return true;
+}
+
+function renderExits() {
+  $('exitsTitle').textContent = t('INTERNET EXITS', 'ИНТЕРНЕТ-ВЫХОДЫ');
+  $('exitsHint').textContent = '';
+  $('exitsApply').textContent = t('Apply', 'Применить');
+  $('exitsApply').disabled = !state.exits.canApply || busy();
+  const body = $('exitsBody');
+  if (!sectionShell(body, state.exits, t('No exits are available.', 'Выходы недоступны.'))) return;
+  for (const row of state.exits.rows) {
+    const item = el('div', 'row');
+    const main = el('div', 'row-main');
+    const nameLine = el('div', 'row-name');
+    nameLine.appendChild(el('span', 'dot ' + (row.status === 'alive' ? 'on' : row.status === 'degraded' ? 'warn' : row.status === 'down' ? 'down' : '')));
+    nameLine.appendChild(document.createTextNode(' ' + (row.name || '—')));
+    main.appendChild(nameLine);
+    main.appendChild(el('div', 'row-meta', exitMeta(row)));
+    item.appendChild(main);
+    const actions = el('div', 'row-actions');
+    const pin = el('button', 'small pin' + (row.pin === 'pinned' || row.pin === 'willPin' ? ' on' : ''), row.pin === 'pinned' || row.pin === 'willPin' ? t('Unpin', 'Открепить') : t('Pin', 'Закрепить'));
+    pin.dataset.action = 'pin-exit';
+    pin.dataset.id = String(row.id);
+    pin.disabled = busy() || !state.exits.editable;
+    actions.appendChild(pin);
+    const up = el('button', 'small', '↑');
+    up.dataset.action = 'move-exit';
+    up.dataset.id = String(row.id);
+    up.dataset.delta = '-1';
+    up.disabled = busy() || !state.exits.editable;
+    const down = el('button', 'small', '↓');
+    down.dataset.action = 'move-exit';
+    down.dataset.id = String(row.id);
+    down.dataset.delta = '1';
+    down.disabled = busy() || !state.exits.editable;
+    actions.appendChild(up);
+    actions.appendChild(down);
+    item.appendChild(actions);
+    body.appendChild(item);
+  }
+}
+
+function renderSubnets() {
+  $('subnetsTitle').textContent = t('SUBNETS', 'ПОДСЕТИ');
+  $('subnetsHint').textContent = t('Apply saves subnets and updates local VPN routes.', '«Применить» сохраняет подсети и обновляет локальные маршруты VPN.');
+  $('subnetsApply').textContent = t('Apply', 'Применить');
+  $('subnetsApply').disabled = !state.subnets.canApply || busy();
+  const body = $('subnetsBody');
+  if (!sectionShell(body, state.subnets, t('No subnets are granted.', 'Подсети не выданы.'))) return;
+  for (const row of state.subnets.rows) {
+    const item = el('div', 'row');
+    const main = el('div', 'row-main');
+    main.appendChild(el('div', 'row-name', row.name));
+    main.appendChild(el('div', 'row-meta', row.routes));
+    item.appendChild(main);
+    if (row.changed) item.appendChild(el('span', 'tag warn', t('Pending', 'Будет изменено')));
+    const toggle = el('button', 'small toggle' + (row.enabled ? ' on' : ''), row.enabled ? t('On', 'Вкл.') : t('Off', 'Выкл.'));
+    toggle.dataset.action = 'toggle-subnet';
+    toggle.dataset.id = String(row.id);
+    toggle.disabled = busy() || !state.subnets.editable;
+    item.appendChild(toggle);
+    body.appendChild(item);
+  }
+}
+
+function renderRoutes() {
+  $('routesTitle').textContent = t('ROUTES THROUGH VPN', 'МАРШРУТЫ ЧЕРЕЗ VPN');
+  $('routesHint').textContent = t('Changes take effect after Apply.', 'Изменения вступят в силу после «Применить».');
+  $('routesEdit').textContent = t('Edit…', 'Изменить…');
+  $('routesEdit').disabled = !state.routes.editable || busy();
+  $('routesApply').textContent = t('Apply', 'Применить');
+  $('routesApply').disabled = !state.routes.canApply || busy();
+  const body = $('routesBody');
+  if (!sectionShell(body, state.routes, t('No routes are configured.', 'Маршруты не настроены.'))) return;
+  for (const row of state.routes.rows) {
+    const item = el('div', 'row');
+    const main = el('div', 'row-main');
+    main.appendChild(el('div', 'row-name', routeName(row)));
+    main.appendChild(el('div', 'row-meta', routeMeta(row)));
+    item.appendChild(main);
+    if (row.shareApps) item.appendChild(el('span', 'tag blue', t('All apps', 'Все приложения')));
+    if (row.unavailable) item.appendChild(el('span', 'tag warn', t('Unavailable', 'Недоступен')));
+    const toggle = el('button', 'small toggle' + (row.enabled ? ' on' : ''), row.enabled ? t('On', 'Вкл.') : t('Off', 'Выкл.'));
+    toggle.dataset.action = row.kind === 'full' ? 'toggle-split' : row.kind === 'preset' ? 'toggle-preset' : 'toggle-custom';
+    if (row.kind === 'preset') toggle.dataset.id = row.presetId;
+    if (row.kind === 'custom') toggle.dataset.index = String(row.index);
+    toggle.disabled = busy() || !state.routes.editable;
+    item.appendChild(toggle);
+    body.appendChild(item);
+  }
+}
+
+function routeName(row) {
+  if (row.kind === 'full') return t('Full tunnel', 'Полный туннель');
+  return row.name || '—';
+}
+
+function routeMeta(row) {
+  if (row.kind === 'full') return t('Send all traffic through the VPN', 'Весь трафик через VPN');
+  if (row.kind === 'custom') return (row.cidrs || []).join(', ');
+  return prefixCount(row.prefixCount || 0);
+}
+
+function prefixCount(n) {
+  if (state && state.language === 'ru') {
+    const mod10 = n % 10, mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return n + ' префикс';
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return n + ' префикса';
+    return n + ' префиксов';
+  }
+  return n === 1 ? '1 prefix' : n + ' prefixes';
+}
+
+function renderApps() {
+  $('appsTitle').textContent = t('APPLICATIONS', 'ПРИЛОЖЕНИЯ');
+  $('appsHint').textContent = t('Changes take effect at the next connection.', 'Изменения вступят в силу при следующем подключении.');
+  $('appsAdd').textContent = t('Add apps…', 'Добавить приложения…');
+  $('appsAdd').disabled = !state.apps.canAdd || busy();
+  $('appsApply').textContent = t('Apply', 'Применить');
+  $('appsApply').disabled = !state.apps.canApply || busy();
+  const body = $('appsBody');
+  clear(body);
+  if (state.apps.error) body.appendChild(el('div', 'error', state.apps.error.message));
+
+  const controls = el('div', 'row');
+  const routing = el('div', 'row-main');
+  routing.appendChild(el('div', 'row-name', t('Enable app routing', 'Маршрутизация приложений')));
+  controls.appendChild(routing);
+  const routingToggle = el('button', 'small toggle' + (state.apps.routingEnabled ? ' on' : ''), state.apps.routingEnabled ? t('On', 'Вкл.') : t('Off', 'Выкл.'));
+  routingToggle.dataset.action = 'toggle-app-routing';
+  routingToggle.disabled = busy() || !state.apps.editable;
+  controls.appendChild(routingToggle);
+  body.appendChild(controls);
+
+  const mode = el('div', 'row');
+  const modeMain = el('div', 'row-main');
+  modeMain.appendChild(el('div', 'row-name', t('Only selected apps use VPN (experimental)', 'Только выбранные приложения через VPN (эксперимент)')));
+  if (!state.apps.vpnOnlyAvailable && !state.apps.vpnOnly) {
+    modeMain.appendChild(el('div', 'row-meta', t('The experimental driver is not available.', 'Экспериментальный драйвер недоступен.')));
+  }
+  mode.appendChild(modeMain);
+  const modeToggle = el('button', 'small toggle' + (state.apps.vpnOnly ? ' on' : ''), state.apps.vpnOnly ? t('On', 'Вкл.') : t('Off', 'Выкл.'));
+  modeToggle.dataset.action = 'toggle-app-mode';
+  modeToggle.disabled = busy() || !state.apps.editable || (!state.apps.vpnOnlyAvailable && !state.apps.vpnOnly);
+  mode.appendChild(modeToggle);
+  body.appendChild(mode);
+
+  if (!state.apps.loaded) return;
+  if (!state.apps.rows || state.apps.rows.length === 0) {
+    body.appendChild(el('div', 'empty', t('No applications are selected.', 'Приложения не выбраны.')));
+    return;
+  }
+  state.apps.rows.forEach((row, index) => {
+    const item = el('div', 'row');
+    const main = el('div', 'row-main');
+    main.appendChild(el('div', 'row-name', row.name));
+    main.appendChild(el('div', 'row-meta', row.path));
+    item.appendChild(main);
+    if (row.changed) item.appendChild(el('span', 'tag warn', t('Pending', 'Будет изменено')));
+    const actions = el('div', 'row-actions');
+    const toggle = el('button', 'small toggle' + (row.enabled ? ' on' : ''), row.enabled ? t('On', 'Вкл.') : t('Off', 'Выкл.'));
+    toggle.dataset.action = 'toggle-app';
+    toggle.dataset.path = row.path;
+    toggle.dataset.enabled = row.enabled ? '0' : '1';
+    toggle.disabled = busy() || !state.apps.editable;
+    const edit = el('button', 'small', t('Change', 'Изменить'));
+    edit.dataset.action = 'edit-app';
+    edit.dataset.index = String(index);
+    edit.disabled = busy() || !state.apps.editable;
+    const remove = el('button', 'small', t('Remove', 'Удалить'));
+    remove.dataset.action = 'remove-app';
+    remove.dataset.path = row.path;
+    remove.disabled = busy() || !state.apps.editable;
+    actions.appendChild(toggle);
+    actions.appendChild(edit);
+    actions.appendChild(remove);
+    item.appendChild(actions);
+    body.appendChild(item);
+  });
+}
+
+// ---- Route editor -------------------------------------------------------
+
+function openEditor() {
+  const routes = state.routes;
+  if (editor || !routes.available) return;
+  editor = {
+    split: !routes.full,
+    presets: new Set((routes.catalog.presets || []).filter((preset) => preset.selected).map((preset) => preset.id)),
+    custom: (routes.catalog.custom || []).map((route) => ({
+      name: route.name,
+      icon: route.icon,
+      prefixes: (route.cidrs || []).join('\n'),
+      disabled: route.disabled,
+      shareApps: route.shareApps,
+    })),
+    editing: null, // index or 'new'
+    error: '',
+    form: {name:'', icon:'route', prefixes:'', disabled:false, shareApps:false},
+  };
+  $('routeDialog').showModal();
+  renderEditor(true);
+}
+
+function closeEditor() {
+  editor = null;
+  $('routeDialog').close();
+  render();
+}
+
+function renderEditor(force) {
+  const dialog = $('routeDialog');
+  if (!editor || !dialog.open) return;
+  $('routeDialogTitle').textContent = t('Routes through VPN', 'Маршруты через VPN');
+  $('routeCancel').textContent = t('Cancel', 'Отмена');
+  $('routeApply').textContent = t('Apply', 'Применить');
+  $('routeApply').disabled = busy();
+
+  const body = $('routeDialogBody');
+  clear(body);
+  if (editor.error) {
+    body.appendChild(el('div', 'error', editor.error));
+  }
+
+  const fullLabel = el('label', 'check');
+  const full = document.createElement('input');
+  full.type = 'checkbox';
+  full.checked = !editor.split;
+  full.onchange = () => { editor.split = !full.checked; renderEditor(); };
+  fullLabel.appendChild(full);
+  fullLabel.appendChild(document.createTextNode(t('Send all traffic through the VPN (full tunnel)', 'Весь трафик через VPN (полный туннель)')));
+  body.appendChild(fullLabel);
+  body.appendChild(el('div', 'muted', t('Only the selected prefixes are sent through the VPN. Everything else goes directly.', 'Через VPN идут только выбранные префиксы. Остальной трафик идёт напрямую.')));
+
+  body.appendChild(el('div', 'subhead', t('PRESETS', 'ПРЕСЕТЫ')));
+  const presets = (state.routes.catalog && state.routes.catalog.presets) || [];
+  if (presets.length === 0) {
+    body.appendChild(el('div', 'empty', t('No presets are available.', 'Доступных пресетов нет.')));
+  }
+  for (const preset of presets) {
+    const row = el('label', 'check');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = editor.presets.has(preset.id);
+    box.onchange = () => {
+      if (box.checked) editor.presets.add(preset.id); else editor.presets.delete(preset.id);
+    };
+    row.appendChild(box);
+    const text = el('span');
+    text.appendChild(document.createTextNode(preset.name || preset.id));
+    text.appendChild(el('span', 'muted', ' · ' + prefixCount(preset.prefixCount || 0) + (preset.available ? '' : ' · ' + t('unavailable', 'недоступен'))));
+    if (preset.description) text.appendChild(el('div', 'row-meta', preset.description));
+    row.appendChild(text);
+    body.appendChild(row);
+  }
+
+  body.appendChild(el('div', 'subhead', t('CUSTOM ROUTES', 'СВОИ МАРШРУТЫ')));
+  if (editor.custom.length === 0) {
+    body.appendChild(el('div', 'empty', t('No custom routes yet.', 'Своих маршрутов пока нет.')));
+  }
+  editor.custom.forEach((route, index) => {
+    const row = el('div', 'compact-row');
+    const main = el('div', 'compact-main');
+    main.appendChild(el('div', 'row-name', (route.name || '—') + (route.disabled ? ' · ' + t('off', 'выкл.') : '')));
+    main.appendChild(el('div', 'row-meta', (route.prefixes || '').split('\n').filter(Boolean).join(', ') + (route.shareApps ? ' · ' + t('All apps', 'Все приложения') : '')));
+    row.appendChild(main);
+    const edit = el('button', 'small', t('Edit', 'Изменить'));
+    edit.dataset.action = 'edit-custom';
+    edit.dataset.index = String(index);
+    const remove = el('button', 'small', t('Remove', 'Удалить'));
+    remove.dataset.action = 'delete-custom';
+    remove.dataset.index = String(index);
+    row.appendChild(edit);
+    row.appendChild(remove);
+    body.appendChild(row);
+  });
+
+  if (editor.editing === null) {
+    const add = el('button', 'small', t('Add custom route', 'Добавить свой маршрут'));
+    add.dataset.action = 'new-custom';
+    add.style.marginTop = '8px';
+    body.appendChild(add);
+  } else {
+    body.appendChild(renderCustomForm());
+  }
+}
+
+function renderCustomForm() {
+  const form = el('div', 'route-form');
+  const nameLabel = el('label', 'field');
+  nameLabel.appendChild(el('span', null, t('Name', 'Название')));
+  const name = document.createElement('input');
+  name.type = 'text';
+  name.value = editor.form.name;
+  name.placeholder = t('e.g. Home office', 'например, Домашний офис');
+  name.oninput = () => { editor.form.name = name.value; };
+  nameLabel.appendChild(name);
+  form.appendChild(nameLabel);
+
+  const iconLabel = el('div', 'field');
+  iconLabel.appendChild(el('span', null, t('Icon', 'Иконка')));
+  const icons = el('div', 'icon-pick');
+  for (const id of ['globe', 'shield', 'cloud', 'chat', 'lock', 'route']) {
+    const button = el('button', 'small' + (editor.form.icon === id ? ' sel' : ''), iconGlyph(id));
+    button.type = 'button';
+    button.title = id;
+    button.onclick = () => { editor.form.icon = id; renderEditor(); };
+    icons.appendChild(button);
+  }
+  iconLabel.appendChild(icons);
+  form.appendChild(iconLabel);
+
+  const prefixesLabel = el('label', 'field');
+  prefixesLabel.appendChild(el('span', null, t('IP prefixes', 'IP-префиксы')));
+  const prefixes = document.createElement('textarea');
+  prefixes.value = editor.form.prefixes;
+  prefixes.placeholder = '10.0.0.0/8\n192.168.1.1';
+  prefixes.oninput = () => { editor.form.prefixes = prefixes.value; };
+  prefixesLabel.appendChild(prefixes);
+  form.appendChild(prefixesLabel);
+
+  const share = el('label', 'check');
+  const shareBox = document.createElement('input');
+  shareBox.type = 'checkbox';
+  shareBox.checked = editor.form.shareApps;
+  shareBox.onchange = () => { editor.form.shareApps = shareBox.checked; };
+  share.appendChild(shareBox);
+  share.appendChild(document.createTextNode(t('Available to all apps', 'Доступен всем приложениям')));
+  form.appendChild(share);
+
+  const off = el('label', 'check');
+  const offBox = document.createElement('input');
+  offBox.type = 'checkbox';
+  offBox.checked = editor.form.disabled;
+  offBox.onchange = () => { editor.form.disabled = offBox.checked; };
+  off.appendChild(offBox);
+  off.appendChild(document.createTextNode(t('Disabled', 'Выключен')));
+  form.appendChild(off);
+
+  const buttons = el('div', 'row-actions');
+  buttons.style.marginTop = '8px';
+  const save = el('button', 'primary small', t('Save route', 'Сохранить маршрут'));
+  save.dataset.action = 'save-custom';
+  const cancel = el('button', 'small', t('Cancel', 'Отмена'));
+  cancel.dataset.action = 'cancel-custom';
+  buttons.appendChild(save);
+  buttons.appendChild(cancel);
+  form.appendChild(buttons);
+  return form;
+}
+
+function iconGlyph(id) {
+  switch (id) {
+    case 'globe': return '◎';
+    case 'shield': return '◆';
+    case 'cloud': return '≋';
+    case 'chat': return '…';
+    case 'lock': return '▣';
+    default: return '▸';
+  }
+}
+
+function collectSelection(apply) {
+  return {
+    split: editor.split,
+    presets: Array.from(editor.presets),
+    custom: editor.custom.map((route) => ({
+      name: route.name,
+      icon: route.icon,
+      prefixes: route.prefixes,
+      disabled: route.disabled,
+      shareApps: route.shareApps,
+    })),
+    apply: apply,
+    restart: false,
+  };
+}
+
+function saveEditor() {
+  if (!editor) return;
+  $('routeApply').disabled = true;
+  const body = collectSelection(true);
+  run(async () => {
+    try {
+      await post('/api/routes/selection', body);
+    } catch (err) {
+      $('routeApply').disabled = false;
+      editor.error = err.message;
+      renderEditor();
+      throw err;
+    }
+    closeEditor();
+  });
+}
+
+// ---- events -------------------------------------------------------------
+
+const actions = {
+  'apply-primary': () => {
+    const value = $('tunnelSelect').value || '';
+    if (value === 'panel') return post('/api/primary', {source: 'panel'});
+    if (value === 'none') return post('/api/primary', {source: 'local', name: ''});
+    return post('/api/primary', {source: 'local', name: value.replace(/^local:/, '')});
+  },
+  'pin-exit': (node) => post('/api/exits/pin', {id: Number(node.dataset.id)}),
+  'move-exit': (node) => post('/api/exits/move', {id: Number(node.dataset.id), delta: Number(node.dataset.delta)}),
+  'apply-exits': () => post('/api/exits/apply'),
+  'toggle-subnet': (node) => post('/api/subnets/toggle', {id: Number(node.dataset.id)}),
+  'apply-subnets': () => post('/api/subnets/apply', {restart: false}),
+  'toggle-split': () => post('/api/routes/split'),
+  'toggle-preset': (node) => {
+    const row = (state.routes.rows || []).find((item) => item.kind === 'preset' && item.presetId === node.dataset.id);
+    return post('/api/routes/preset', {id: node.dataset.id, enabled: !(row && row.enabled)});
+  },
+  'toggle-custom': (node) => post('/api/routes/custom/toggle', {index: Number(node.dataset.index)}),
+  'apply-routes': () => post('/api/routes/apply', {restart: false}),
+  'edit-routes': () => { openEditor(); },
+  'close-routes': () => closeEditor(),
+  'save-routes': () => saveEditor(),
+  'new-custom': () => {
+    editor.editing = 'new';
+    editor.form = {name: '', icon: 'route', prefixes: '', disabled: false, shareApps: false};
+    renderEditor();
+  },
+  'edit-custom': (node) => {
+    const index = Number(node.dataset.index);
+    const route = editor.custom[index];
+    editor.editing = index;
+    editor.form = {...route};
+    renderEditor();
+  },
+  'delete-custom': (node) => {
+    editor.custom.splice(Number(node.dataset.index), 1);
+    editor.editing = null;
+    renderEditor();
+  },
+  'cancel-custom': () => {
+    editor.editing = null;
+    renderEditor();
+  },
+  'save-custom': () => {
+    const form = editor.form;
+    if (!form.name.trim()) { uiError = t('Enter a name for the route.', 'Введите название маршрута.'); renderBanners(); return; }
+    if (!form.prefixes.trim()) { uiError = t('Enter at least one IP prefix.', 'Введите хотя бы один IP-префикс.'); renderBanners(); return; }
+    const route = {...form};
+    if (editor.editing === 'new') editor.custom.push(route);
+    else editor.custom[editor.editing] = route;
+    editor.editing = null;
+    renderEditor();
+  },
+  'toggle-app': (node) => post('/api/apps/toggle', {path: node.dataset.path, enabled: node.dataset.enabled === '1'}),
+  'remove-app': (node) => post('/api/apps/remove', {path: node.dataset.path}),
+  'edit-app': (node) => post('/api/apps/edit', {index: Number(node.dataset.index)}),
+  'add-app': () => post('/api/apps/add'),
+  'toggle-app-routing': () => post('/api/apps/routing', {enabled: !state.apps.routingEnabled}),
+  'toggle-app-mode': () => post('/api/apps/mode', {vpnOnly: !state.apps.vpnOnly}),
+  'apply-apps': () => post('/api/apps/apply'),
+  'confirm-restart': () => {
+    const section = state.confirm && state.confirm.section;
+    if (section === 'subnets') return post('/api/subnets/apply', {restart: true});
+    if (section === 'routes') return post('/api/routes/apply', {restart: true});
+  },
+  'cancel-confirm': () => post('/api/confirm/cancel'),
+};
+
+document.addEventListener('click', (event) => {
+  const node = event.target.closest('[data-action]');
+  if (!node || node.disabled) return;
+  const handler = actions[node.dataset.action];
+  if (!handler) return;
+  event.preventDefault();
+  run(() => handler(node));
+});
+
+$('connectBtn').addEventListener('click', () => {
+  const start = state.primary.state !== 'connected';
+  run(() => post('/api/tunnel', {action: start ? 'start' : 'stop'}));
+});
+$('refreshBtn').addEventListener('click', () => run(() => post('/api/refresh')));
+
+// Escape closes the native dialog without going through closeEditor().
+$('routeDialog').addEventListener('close', () => {
+  if (editor) {
+    editor = null;
+    render();
+  }
+});
+
+function apply(next) {
+  state = next;
+  confirmBusy = false;
+  if (editor || editingControl()) {
+    pendingRender = true;
+    return;
+  }
+  pendingRender = false;
+  render();
+}
+
+document.addEventListener('focusout', () => {
+  setTimeout(() => {
+    if (pendingRender && !editor && !editingControl()) {
+      pendingRender = false;
+      render();
+    }
+  }, 0);
+}, true);
 
 async function load() {
   try {
     const response = await fetch('/api/state', {cache: 'no-store'});
-    state = await response.json();
-    render();
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    apply(await response.json());
   } catch (err) {
-    el('error').textContent = 'Backend unavailable: ' + err.message;
+    uiError = t('Backend unavailable: ', 'Сервер недоступен: ') + err.message;
+    renderBanners();
   }
 }
 
-async function post(path, body) {
-  const response = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-  if (!response.ok) throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
-  state = await response.json();
-  render();
-}
-
-async function makePrimary(name) {
-  try { await post('/api/primary', {name}); } catch (err) { el('error').textContent = err.message; }
-}
-
-el('connect').addEventListener('click', async () => {
-  if (!primary) return;
-  el('connect').disabled = true;
-  try { await post('/api/toggle', {name: primary}); } catch (err) { el('error').textContent = err.message; }
-  finally { el('connect').disabled = false; }
-});
-
 load();
-setInterval(() => { if (!document.hidden) load(); }, 2000);
+setInterval(load, 1500);
 </script>
 </body>
 </html>

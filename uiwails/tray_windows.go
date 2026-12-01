@@ -222,6 +222,11 @@ func primaryTunnel() (string, manager.TunnelState) {
 		return "", manager.TunnelUnknown
 	}
 	name := strings.TrimSpace(settings.MainTunnelName)
+	panel := settings.MainTunnelSource == "panel" ||
+		(settings.MainTunnelSource != "local" && settings.Token != "" && settings.ExpiresAt > time.Now().Unix())
+	if panel {
+		name = strings.TrimSpace(settings.OwnTunnelName)
+	}
 	if name == "" {
 		return "", manager.TunnelUnknown
 	}

@@ -17,32 +17,6 @@ const (
 	legacySettingsName = "AmneziaWG Kaskad session"
 )
 
-type Settings struct {
-	Server    string
-	Email     string
-	Token     string
-	ExpiresAt int64
-	DeviceID  string
-	OwnConfig Config
-
-	// Split tunneling is a local choice: the panel serves route presets but
-	// routes nothing itself. RouteConfigID guards the selection against
-	// another account or another server configuration.
-	RouteConfigID       int
-	RouteSelection      RouteSelection
-	RouteOriginalIP     []string
-	SubnetRouteConfigID int
-	SubnetManagedRoutes []string
-	// OwnTunnelName is the last local profile name matched to this PC's
-	// panel configuration, so a renamed tunnel is still found.
-	OwnTunnelName string
-	OwnTunnelKey  string
-
-	MainTunnelSource string
-	MainTunnelName   string
-	MainTunnelKey    string
-}
-
 func LoadSettings() (s Settings, err error) {
 	s, err = loadSettings(settingsKey, settingsName)
 	migrating := false
