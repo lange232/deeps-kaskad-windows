@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: [main, wails]
   workflow_dispatch:
 
 jobs:
@@ -13,7 +13,8 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          # go.mod requires Go 1.26 and Wails v3 needs the same toolchain.
+          go-version: "1.26.x"
           cache: true
 
       - name: Install MSI and icon tooling
@@ -23,7 +24,7 @@ jobs:
             gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 \
             wixl msitools librsvg2-bin python3-pil
 
-      - name: Test the panel API client
+      - name: Test the portable packages
         run: make test
 
       - name: Build the x64 MSI

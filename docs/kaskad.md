@@ -1,5 +1,13 @@
 # Kaskad on Windows
 
+The client has two interchangeable interfaces: the native Windows UI (default)
+and an opt-in Wails/WebView2 UI. Enable the latter with
+`HKCU\Software\DEEPS KASKAD\UI = wails`; it requires the Microsoft Edge
+WebView2 Runtime. Build notes, the exact registry commands and the runtime
+prerequisite are in `README.md`. Both interfaces expose the same local-tunnel
+dashboard, panel sign-in, **Advanced** tunnel list, log viewer and test-driver
+page.
+
 Open **DEEPS KASKAD** from Start. Enter the HTTPS address of the panel and
 sign in with a regular panel account. The first sign-in with Windows
 administrator privileges creates or reuses this PC's server configuration.

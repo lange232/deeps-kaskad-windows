@@ -28,7 +28,8 @@ on the machine.
 
 ## Experimental client mode
 
-Use **Advanced → Test driver** to configure or undo Windows test signing.
+Use **Advanced → Test driver** (in either the native or the Wails interface)
+to configure or undo Windows test signing.
 **Undo setup** turns off system-wide test mode and removes the DEEPS KASKAD
 test certificate from the computer's local certificate stores. The client
 shows when a manual restart is needed.

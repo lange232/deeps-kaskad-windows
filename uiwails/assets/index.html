@@ -99,8 +99,18 @@
   .tag.warn { color: var(--warn); border-color: var(--warn); }
   .tag.down { color: var(--down); border-color: var(--down); }
   .inline-select { display: flex; gap: 8px; padding: 10px 14px; align-items: center; flex-wrap: wrap; }
-  select, input[type=text], textarea { color: var(--text); background: #1c1c1c; border: 1px solid #505050; padding: 7px 9px; }
+  select, input[type=text], input[type=password], input[type=email], input[type=url], textarea { color: var(--text); background: #1c1c1c; border: 1px solid #505050; padding: 7px 9px; }
   select { min-width: 220px; }
+  /* Chromium paints autofilled fields with its own light background. */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--text);
+    -webkit-box-shadow: 0 0 0 1000px #1c1c1c inset;
+    box-shadow: 0 0 0 1000px #1c1c1c inset;
+    caret-color: var(--text);
+    transition: background-color 9999s ease-out 0s;
+  }
   textarea { width: 100%; min-height: 86px; resize: vertical; }
   label.field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
   label.field span { color: var(--muted); font-size: 12px; }

@@ -7,4 +7,5 @@ msi:
 	GO="$(GO)" bash installer/build-kaskad-msi.sh
 
 test:
-	GOWORK=off GOCACHE="$(CURDIR)/.deps/gocache" GOPATH="$(CURDIR)/.deps/gopath" "$(GO)" test -mod=readonly ./kaskad
+	GOWORK=off GOCACHE="$(CURDIR)/.deps/gocache" GOPATH="$(CURDIR)/.deps/gopath" "$(GO)" test -mod=readonly \
+		./kaskad ./tunnelfiles ./provision ./uiwails/dashboard ./uiwails/windowstate

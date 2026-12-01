@@ -33,7 +33,8 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          # go.mod requires Go 1.26 and Wails v3 needs the same toolchain.
+          go-version: "1.26.x"
           cache: true
 
       - name: Install MSI and icon tooling
@@ -57,7 +58,7 @@ jobs:
             exit 1
           fi
 
-      - name: Test the panel API client
+      - name: Test the portable packages
         run: make test
 
       - name: Build the x64 MSI
