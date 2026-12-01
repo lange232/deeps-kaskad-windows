@@ -33,6 +33,10 @@ type Settings struct {
 	// panel configuration, so a renamed tunnel is still found.
 	OwnTunnelName string
 	OwnTunnelKey  string
+
+	MainTunnelSource string
+	MainTunnelName   string
+	MainTunnelKey    string
 }
 
 func LoadSettings() (s Settings, err error) {

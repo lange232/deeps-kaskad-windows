@@ -312,7 +312,7 @@ func (a *kaskadAppsPage) applyDraft() {
 	if !a.loaded || a.saving || a.page.busy || a.page.localBusy || !a.dirty {
 		return
 	}
-	tunnel, key := a.page.local, a.page.settings.OwnTunnelKey
+	tunnel, key := a.page.local, a.page.mainTunnelKey()
 	if tunnel == nil || key == "" || !IsAdmin {
 		a.note.SetText(ktext("A local profile and administrator access are required.", "Нужны локальный профиль и права администратора."))
 		return

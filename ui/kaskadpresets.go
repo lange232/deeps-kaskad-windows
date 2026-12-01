@@ -61,7 +61,7 @@ func fetchRouteCatalog(ctx context.Context, client *kaskad.Client, cached kaskad
 }
 
 func (p *kaskadPage) acceptRouteCatalog(client *kaskad.Client, configID int, revision uint64, catalog kaskad.PresetCatalog, etag string, icons map[string]string, fresh bool) bool {
-	if p.ctx.Err() != nil || p.client != client || p.routeRevision != revision || p.ownConfig().ID != configID {
+	if p.ctx.Err() != nil || !p.panelMode() || p.client != client || p.routeRevision != revision || p.ownConfig().ID != configID {
 		return false
 	}
 	p.routeCatalog, p.routeETag, p.routeIcons = catalog, etag, icons
@@ -91,14 +91,15 @@ func (p *kaskadPage) refreshOwnRouteIcons(refreshCatalog bool) {
 	client := p.client
 	configID := p.ownConfig().ID
 	selectedIDs := p.settings.RouteSelection.ConfiguredPresets()
-	if client == nil || configID <= 0 || p.settings.RouteConfigID != configID || len(selectedIDs) == 0 {
+	if !p.panelMode() || client == nil || configID <= 0 || p.settings.RouteConfigID != configID || len(selectedIDs) == 0 {
 		return
 	}
 	p.routeRevision++
 	revision := p.routeRevision
 	cached, etag := p.routeCatalog, p.routeETag
+	panelCtx := p.panelRequestContext()
 	go func() {
-		ctx, cancel := context.WithTimeout(p.ctx, 7*time.Second)
+		ctx, cancel := context.WithTimeout(panelCtx, 7*time.Second)
 		defer cancel()
 		catalog, tag := cached, etag
 		var fresh bool

@@ -107,7 +107,7 @@ func (l *kaskadLayoutItem) PerformLayout() []walk.LayoutResultItem {
 			add(4, walk.Rectangle{X: px(24), Y: body.Height, Width: max(0, body.Width-px(48)), Height: footer})
 		}
 		w := min(px(418), max(0, body.Width-px(24)))
-		h := min(px(360), body.Height)
+		h := min(px(400), body.Height)
 		add(0, walk.Rectangle{X: (body.Width - w) / 2, Y: (body.Height - h) / 2, Width: w, Height: h})
 		add(1, body)
 		add(2, body)

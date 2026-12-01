@@ -48,6 +48,9 @@ func (p *kaskadPage) buildDashboard() error {
 	b.label(signIn, ktext("Password", "Пароль"), kText, 0)
 	p.password = b.input(signIn)
 	p.login = b.button(signIn, ktext("Sign in", "Войти"), true, p.signIn)
+	p.localModeBtn = b.button(signIn, ktext("Use without the panel", "Работать без панели"), false, func() {
+		p.selectMainTunnel(mainTunnelLocal, "")
+	})
 	if b.err == nil {
 		p.password.SetPasswordMode(true)
 		p.server.SetCueBanner("https://panel.example.org")
@@ -72,7 +75,15 @@ func (p *kaskadPage) buildDashboard() error {
 		info.SetLayout(newKaskadLayout(kHomeSummaryText))
 	}
 	const line = win.SS_ENDELLIPSIS | win.SS_NOPREFIX
-	p.homeTitle = b.textLabel(info, ktext("This PC", "Этот ПК"), kText, 15, line)
+	p.mainTunnelPicker = b.button(info, ktext("This PC  ▾", "Этот ПК  ▾"), false, p.chooseMainTunnel)
+	if b.err == nil {
+		p.mainTunnelPicker.SetMinMaxSize(walk.Size{}, walk.Size{})
+		styleKaskadButtonMode(info, p.mainTunnelPicker, kButtonHomeTitle)
+		if font, err := walk.NewFont("Segoe UI", 15, walk.FontBold); err == nil {
+			p.mainTunnelPicker.SetFont(font)
+			p.mainTunnelPicker.Disposing().Attach(font.Dispose)
+		}
+	}
 	p.vpnStatus = b.textLabel(info, "", kGreen, 10, line)
 	p.exitStatus = b.textLabel(info, "", kText, 0, line)
 	p.handshakeStatus = b.textLabel(info, "", kMuted, 0, line)
@@ -94,7 +105,11 @@ func (p *kaskadPage) buildDashboard() error {
 		p.editTunnelBtn.SetMinMaxSize(secondary, secondary)
 		p.refresh.SetMinMaxSize(secondary, secondary)
 	}
-	p.cabinet = p.buildCabinet(p.homeBox, &b)
+	p.cabinetBox = b.column(p.homeBox, 0, kSurface)
+	if b.err == nil {
+		p.cabinetBox.Layout().SetSpacing(4)
+	}
+	p.cabinet = p.buildCabinet(p.cabinetBox, &b)
 	if b.err == nil {
 		// Absorb spare height at the bottom so section headers stay at the top.
 		walk.NewVSpacer(p.homeBox)
@@ -118,12 +133,14 @@ func (p *kaskadPage) showDashboard(view int) {
 
 func (p *kaskadPage) updateDashboard() {
 	signedIn := p.client != nil
-	p.signInBox.SetVisible(!signedIn)
-	p.homeView.SetVisible(signedIn && !p.onDevices && !p.onApps)
+	panel := p.panelMode()
+	homeAvailable := !panel || signedIn
+	p.signInBox.SetVisible(panel && !signedIn)
+	p.homeView.SetVisible(homeAvailable && !p.onDevices && !p.onApps)
 	if p.appsView != nil {
-		p.appsView.SetVisible(signedIn && p.onApps)
+		p.appsView.SetVisible(homeAvailable && p.onApps)
 	}
-	p.devicesBox.SetVisible(signedIn && p.onDevices)
+	p.devicesBox.SetVisible(panel && signedIn && p.onDevices)
 	if p.renderAccount != nil {
 		if signedIn {
 			p.renderAccount(p.settings.Email, p.settings.Server, p.settings.ExpiresAt)
@@ -133,8 +150,22 @@ func (p *kaskadPage) updateDashboard() {
 	}
 
 	device := p.ownConfig()
-	p.renderCabinet()
-	p.provision.SetVisible(IsAdmin && p.local == nil)
+	p.cabinetBox.SetVisible(panel)
+	if panel {
+		p.renderCabinet()
+	}
+	pickerText := ktext("Choose a local tunnel", "Выберите локальный туннель")
+	if panel {
+		pickerText = ktext("Panel profile", "Профиль от панели")
+	} else if p.local != nil {
+		pickerText = p.local.Name
+	}
+	p.mainTunnelPicker.SetToolTipText(pickerText)
+	p.mainTunnelPicker.SetEnabled(!p.busy && !p.localBusy)
+	p.localModeBtn.SetEnabled(!p.busy)
+	p.refresh.SetVisible(panel)
+	p.handshakeStatus.SetVisible(panel)
+	p.provision.SetVisible(panel && IsAdmin && p.local == nil)
 	p.connect.SetVisible(p.local != nil)
 	if p.editTunnelBtn != nil {
 		p.editTunnelBtn.SetVisible(IsAdmin && p.local != nil)
@@ -146,7 +177,7 @@ func (p *kaskadPage) updateDashboard() {
 	}
 	started := p.localState == manager.TunnelStarted
 	stopped := p.localState == manager.TunnelStopped
-	p.connect.SetEnabled(!p.busy && !p.localBusy && p.local != nil && (started || stopped && device.Enabled))
+	p.connect.SetEnabled(!p.busy && !p.localBusy && p.local != nil && (started || stopped && (!panel || device.Enabled)))
 	p.connect.SetText(ktext("Connect", "Подключить"))
 	kLabelColor(p.vpnStatus, kMuted)
 	switch {
@@ -159,13 +190,17 @@ func (p *kaskadPage) updateDashboard() {
 	case p.localState == manager.TunnelStopping:
 		p.vpnStatus.SetText(ktext("Disconnecting…", "Отключение…"))
 	case stopped:
-		if !device.Enabled {
+		if panel && !device.Enabled {
 			p.vpnStatus.SetText(ktext("Profile disabled on the server", "Профиль отключён на сервере"))
 		} else {
 			p.vpnStatus.SetText(ktext("VPN disconnected", "VPN отключён"))
 		}
 	case p.local != nil:
 		p.vpnStatus.SetText(ktext("VPN status unavailable", "Статус VPN недоступен"))
+	case !panel && p.settings.MainTunnelName != "":
+		p.vpnStatus.SetText(ktext("The selected tunnel is unavailable. Choose another.", "Выбранный туннель недоступен. Выберите другой."))
+	case !panel:
+		p.vpnStatus.SetText(ktext("Use a local tunnel without signing in.", "Подключайтесь через локальный туннель без входа."))
 	case p.busy:
 		p.vpnStatus.SetText(ktext("Checking this PC…", "Проверка этого ПК…"))
 	case !IsAdmin:
@@ -174,6 +209,10 @@ func (p *kaskadPage) updateDashboard() {
 		p.vpnStatus.SetText(ktext("This PC is not set up yet", "Этот ПК ещё не настроен"))
 	}
 	switch {
+	case !panel && p.local != nil:
+		p.exitStatus.SetText(ktext("Tunnel: ", "Туннель: ") + p.local.Name)
+	case !panel:
+		p.exitStatus.SetText(ktext("Working without the panel", "Работа без панели"))
 	case started && p.exitSummary != "":
 		p.exitStatus.SetText(ktext("Current exit: ", "Текущий выход: ") + p.exitSummary)
 	case started:
@@ -187,7 +226,7 @@ func (p *kaskadPage) updateDashboard() {
 	} else {
 		p.handshakeStatus.SetText(handshakeText(device.Handshake))
 	}
-	p.status.SetVisible(p.status.Text() != "")
+	p.status.SetVisible(panel && p.status.Text() != "")
 }
 
 func (p *kaskadPage) loadDashboardDetails() {
@@ -196,11 +235,16 @@ func (p *kaskadPage) loadDashboardDetails() {
 	cfg := p.ownConfig()
 	p.detailsRevision++
 	revision := p.detailsRevision
+	if !p.panelMode() {
+		p.loadManualAppRules(tunnel, p.mainTunnelKey(), revision)
+		return
+	}
 	if client == nil || cfg.ID <= 0 {
 		return
 	}
+	panelCtx := p.panelRequestContext()
 	go func() {
-		ctx, cancel := context.WithTimeout(p.ctx, 7*time.Second)
+		ctx, cancel := context.WithTimeout(panelCtx, 7*time.Second)
 		defer cancel()
 		var apps []string
 		var appsKnown, vpnOnly, disabled, routeModeKnown, split bool
@@ -271,13 +315,15 @@ func (p *kaskadPage) localChanged(tunnel *manager.Tunnel, state manager.TunnelSt
 	if tunnel != nil && p.local != nil && strings.EqualFold(tunnel.Name, p.local.Name) {
 		p.localState = state
 		p.updateControls()
-		p.cabinet.exits.reloadList()
+		if p.panelMode() {
+			p.cabinet.exits.reloadList()
+		}
 	}
 }
 
 func (p *kaskadPage) toggleLocal() {
 	tunnel := p.local
-	key := p.settings.OwnTunnelKey
+	key := p.mainTunnelKey()
 	if tunnel == nil || key == "" || p.busy || p.localBusy {
 		return
 	}
@@ -291,9 +337,10 @@ func (p *kaskadPage) toggleLocal() {
 	p.localBusy = true
 	p.updateControls()
 	client, configID := p.client, p.ownConfig().ID
+	panel := p.panelMode()
 	go func() {
 		var err error
-		if !stop && IsAdmin && p.ownVPNOnly && !p.ownAppRoutingDisabled {
+		if panel && !stop && IsAdmin && p.ownVPNOnly && !p.ownAppRoutingDisabled {
 			err = syncAppVPNSubnets(p.ctx, client, configID, tunnel, key)
 		}
 		if err == nil {
@@ -308,6 +355,9 @@ func (p *kaskadPage) toggleLocal() {
 				p.localBusy = false
 				if stateErr == nil {
 					p.localChanged(tunnel, state)
+				}
+				if !panel {
+					p.refreshMainTunnel()
 				}
 				p.updateControls()
 				if err != nil {
@@ -371,15 +421,16 @@ func (p *kaskadPage) watchDashboard() {
 }
 
 func (p *kaskadPage) refreshDashboardStatus() {
-	if p.ctx.Err() != nil || p.busy || p.statusBusy || p.client == nil || p.localState != manager.TunnelStarted ||
+	if p.ctx.Err() != nil || p.busy || p.statusBusy || !p.panelMode() || p.client == nil || p.localState != manager.TunnelStarted ||
 		p.Form() == nil || !p.Form().Visible() || !win.IsWindowEnabled(p.Form().Handle()) || p.homeView == nil || !p.homeView.Visible() {
 		return
 	}
 	client, revision := p.client, p.requestRevision
 	deviceID, previousID := p.settings.DeviceID, p.settings.OwnConfig.ID
 	p.statusBusy = true
+	panelCtx := p.panelRequestContext()
 	go func() {
-		ctx, cancel := context.WithTimeout(p.ctx, 7*time.Second)
+		ctx, cancel := context.WithTimeout(panelCtx, 7*time.Second)
 		defer cancel()
 		account, err := client.Me(ctx)
 		own := ownConfigFor(account, deviceID, previousID)

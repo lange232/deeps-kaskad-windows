@@ -37,6 +37,7 @@ type ManageTunnelsWindow struct {
 	sidebar, accountPanel, content *walk.Composite
 	navPanel                       *walk.ScrollView
 	accountLabel, accountExpiry    *walk.TextLabel
+	accountSignIn                  *walk.PushButton
 
 	tunnelChangedCB *manager.TunnelChangeCallback
 }
@@ -64,6 +65,7 @@ func NewManageTunnelsWindow() (*ManageTunnelsWindow, error) {
 	if mtw.tunnelsPage, err = NewTunnelsPage(); err != nil {
 		return nil, err
 	}
+	mtw.kaskadPage.importTunnel = mtw.tunnelsPage.onImport
 	mtw.tabs.Pages().Add(mtw.tunnelsPage.TabPage)
 	if mtw.logPage, err = NewLogPage(); err != nil {
 		return nil, err
@@ -72,8 +74,16 @@ func NewManageTunnelsWindow() (*ManageTunnelsWindow, error) {
 	if mtw.advanced, err = newAdvancedPage(mtw.content, mtw.tunnelsPage, mtw.logPage); err != nil {
 		return nil, err
 	}
-	mtw.advanced.onTunnelsChanged = mtw.refreshSidebar
-	mtw.advanced.ownTunnel = mtw.kaskadPage.localName
+	mtw.advanced.onTunnelsChanged = func() {
+		mtw.kaskadPage.refreshMainTunnel()
+		mtw.refreshSidebar()
+	}
+	mtw.advanced.ownTunnel = func() string {
+		if mtw.kaskadPage.panelMode() {
+			return mtw.kaskadPage.localName()
+		}
+		return ""
+	}
 	mtw.tabs.SetVisible(false)
 	mtw.advanced.SetVisible(false)
 	mtw.showKaskad(false)
@@ -167,6 +177,15 @@ func newKaskadShell() (*ManageTunnelsWindow, error) {
 	b.label(mtw.accountPanel, ktext("ACCOUNT", "АККАУНТ"), kAccent, 9)
 	mtw.accountLabel = b.textLabel(mtw.accountPanel, "", kMuted, 0, win.SS_ENDELLIPSIS|win.SS_NOPREFIX)
 	mtw.accountExpiry = b.label(mtw.accountPanel, "", kMuted, 0)
+	mtw.accountSignIn = b.button(mtw.accountPanel, ktext("Sign in to the panel", "Войти в панель"), false, func() {
+		mtw.kaskadPage.selectMainTunnel(mainTunnelPanel, "")
+		if mtw.kaskadPage.panelMode() {
+			mtw.showKaskad(false)
+		}
+	})
+	if b.err == nil {
+		mtw.accountSignIn.SetMinMaxSize(walk.Size{Height: 26}, walk.Size{Height: 26})
+	}
 	mtw.content = b.frame(mtw, kSurface)
 	if b.err != nil {
 		return nil, b.err
@@ -223,8 +242,9 @@ func newKaskadShell() (*ManageTunnelsWindow, error) {
 
 func (mtw *ManageTunnelsWindow) renderAccount(email, server string, expiresAt int64) {
 	signedIn := email != ""
-	mtw.nav[1].SetEnabled(signedIn)
-	mtw.nav[2].SetEnabled(signedIn)
+	panel := mtw.kaskadPage.panelMode()
+	mtw.nav[1].SetEnabled(!panel || signedIn)
+	mtw.nav[2].SetEnabled(panel && signedIn)
 	text := ktext("Session expiry unknown", "Срок сеанса неизвестен")
 	if expiresAt > 0 {
 		text = ktext("Session until ", "Сеанс до ") + time.Unix(expiresAt, 0).Format("02.01 15:04")
@@ -240,6 +260,9 @@ func (mtw *ManageTunnelsWindow) renderAccount(email, server string, expiresAt in
 	}
 	mtw.accountLabel.SetText(email)
 	mtw.accountLabel.SetToolTipText(tip)
+	mtw.accountLabel.SetVisible(signedIn)
+	mtw.accountSignIn.SetVisible(!signedIn)
+	mtw.accountSignIn.SetEnabled(!panel && !mtw.kaskadPage.busy && !mtw.kaskadPage.localBusy)
 	mtw.accountExpiry.SetText(text)
 	mtw.accountExpiry.SetVisible(signedIn)
 	kLabelColor(mtw.accountExpiry, sessionExpiryColor(expiresAt))
@@ -248,7 +271,7 @@ func (mtw *ManageTunnelsWindow) renderAccount(email, server string, expiresAt in
 
 func (mtw *ManageTunnelsWindow) showKaskad(devices bool) {
 	view := kaskadViewHome
-	if devices && mtw.kaskadPage.client != nil {
+	if devices && mtw.kaskadPage.panelMode() && mtw.kaskadPage.client != nil {
 		view = kaskadViewDevices
 	}
 	mtw.showKaskadView(view)
@@ -256,7 +279,7 @@ func (mtw *ManageTunnelsWindow) showKaskad(devices bool) {
 
 func (mtw *ManageTunnelsWindow) showKaskadApps() {
 	view := kaskadViewApps
-	if mtw.kaskadPage.client == nil {
+	if mtw.kaskadPage.panelMode() && mtw.kaskadPage.client == nil {
 		view = kaskadViewHome
 	}
 	mtw.showKaskadView(view)

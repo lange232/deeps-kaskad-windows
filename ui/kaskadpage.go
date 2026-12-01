@@ -35,11 +35,10 @@ type kaskadPage struct {
 	localBusy, statusBusy                        bool
 	requestRevision                              uint64
 	storageOK                                    bool
-	signInBox, devicesBox                        *walk.Composite
+	signInBox, devicesBox, cabinetBox            *walk.Composite
 	homeBox                                      *walk.Composite
 	onDevices                                    bool
 	vpnStatus, exitStatus, handshakeStatus       *walk.TextLabel
-	homeTitle                                    *walk.TextLabel
 	deviceList                                   *deviceList
 	deviceCount, deviceName, deviceThisPC        *walk.TextLabel
 	deviceState, deviceRemote                    *walk.TextLabel
@@ -51,6 +50,11 @@ type kaskadPage struct {
 	devicesBusy                                  bool
 	connect                                      *walk.PushButton
 	editTunnelBtn                                *walk.PushButton
+	mainTunnelPicker                             *walk.PushButton
+	localModeBtn                                 *walk.PushButton
+	importTunnel                                 func()
+	panelCtx                                     context.Context
+	cancelPanel                                  context.CancelFunc
 	local                                        *manager.Tunnel
 	localState                                   manager.TunnelState
 	exitSummary                                  string
@@ -84,7 +88,12 @@ func newKaskadPage(parent walk.Container) (*kaskadPage, error) {
 	p := &kaskadPage{Composite: page, localState: manager.TunnelUnknown}
 	ctx, cancel := context.WithCancel(context.Background())
 	p.ctx = ctx
-	p.Disposing().Attach(func() { cancel() })
+	p.Disposing().Attach(func() {
+		cancel()
+		if p.cancelPanel != nil {
+			p.cancelPanel()
+		}
+	})
 	if err = p.buildDashboard(); err != nil {
 		return nil, err
 	}
@@ -115,6 +124,8 @@ func (p *kaskadPage) loadSettings() {
 			}
 		}
 	}
+	p.updatePanelContext()
+	p.refreshMainTunnel()
 	p.updateControls()
 	go p.watchDashboard()
 }
@@ -156,17 +167,13 @@ func (p *kaskadPage) localName() string {
 
 func (p *kaskadPage) updateTitle() {
 	name := p.localName()
-	if name == "" {
+	if name == "" || !p.panelMode() {
 		name = ktext("This PC", "Этот ПК")
 	}
 	if name == p.titleText {
 		return
 	}
 	p.titleText = name
-	if p.homeTitle != nil {
-		p.homeTitle.SetText(name)
-		p.homeTitle.SetToolTipText(name)
-	}
 	if p.renderTitle != nil {
 		p.renderTitle(name)
 	}
@@ -175,7 +182,7 @@ func (p *kaskadPage) updateTitle() {
 // editLocalTunnel opens the profile editor for this PC's tunnel.
 func (p *kaskadPage) editLocalTunnel() {
 	tunnel := p.local
-	key := p.settings.OwnTunnelKey
+	key := p.mainTunnelKey()
 	if tunnel == nil || key == "" || !IsAdmin || p.busy || p.localBusy {
 		return
 	}
@@ -183,6 +190,7 @@ func (p *kaskadPage) editLocalTunnel() {
 	if config == nil {
 		return
 	}
+	panel := p.panelMode()
 	p.run(func() (func(), error) {
 		saved, _, err := tunnel.ReplaceConfig(key, config)
 		updated := *tunnel
@@ -193,7 +201,12 @@ func (p *kaskadPage) editLocalTunnel() {
 		return func() {
 			p.local = &updated
 			if saved {
-				p.settings.OwnTunnelName = updated.Name
+				if panel {
+					p.settings.OwnTunnelName = updated.Name
+				} else {
+					p.settings.MainTunnelName = updated.Name
+					p.settings.MainTunnelKey = config.Interface.PrivateKey.Public().String()
+				}
 				if saveErr := p.settings.Save(); saveErr != nil {
 					p.showError(saveErr)
 				}
@@ -402,7 +415,7 @@ func (p *kaskadPage) scheduleAccountRetry() {
 		}
 		p.Synchronize(func() {
 			p.retryPending = false
-			if p.ctx.Err() != nil || p.client == nil {
+			if p.ctx.Err() != nil || p.client == nil || !p.panelMode() {
 				return
 			}
 			if p.busy || p.localBusy || !win.IsWindowEnabled(p.Form().Handle()) {
@@ -417,6 +430,7 @@ func (p *kaskadPage) scheduleAccountRetry() {
 func (p *kaskadPage) clearSession() error {
 	p.settings.Token, p.settings.ExpiresAt = "", 0
 	p.client = nil
+	p.updatePanelContext()
 	p.routeCatalog, p.routeETag, p.routeIcons = kaskad.PresetCatalog{}, "", nil
 	p.local, p.localState, p.exitSummary = nil, manager.TunnelUnknown, ""
 	p.setAccount(kaskad.Account{}, 0)
@@ -457,7 +471,7 @@ func (p *kaskadPage) refreshAccountQuiet() {
 
 func (p *kaskadPage) refreshAccountWith(quiet bool) {
 	client, id := p.client, p.selected().ID
-	if client == nil {
+	if client == nil || !p.panelMode() {
 		return
 	}
 	fallback := p.account
@@ -512,7 +526,7 @@ func (p *kaskadPage) refreshAccountWith(quiet bool) {
 }
 
 func (p *kaskadPage) setupDevice() {
-	if !IsAdmin || p.client == nil {
+	if !IsAdmin || p.client == nil || !p.panelMode() {
 		return
 	}
 	p.prepareDevice(p.account, true)
