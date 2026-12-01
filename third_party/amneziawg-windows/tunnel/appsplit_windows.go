@@ -259,10 +259,11 @@ func openAppSplit(paths [][]uint16, config *conf.Config, installed, vpnOnly bool
 	}
 	d := &appSplit{rules: splitConfigBlob(paths), vpnOnly: vpnOnly}
 	if vpnOnly {
-		if len(config.SharedSubnets) > 32 {
-			return nil, errors.New("experimental app VPN driver supports at most 32 shared subnets")
+		subnets := config.EffectiveSharedSubnets()
+		if len(subnets) > conf.MaxAppVPNSharedSubnets {
+			return nil, fmt.Errorf("experimental app VPN driver supports at most %d shared subnets", conf.MaxAppVPNSharedSubnets)
 		}
-		for _, value := range config.SharedSubnets {
+		for _, value := range subnets {
 			prefix, err := netip.ParsePrefix(value)
 			if err != nil || !prefix.Addr().Is4() || prefix.Bits() == 0 {
 				return nil, fmt.Errorf("experimental app VPN requires an IPv4 subnet: %q", value)

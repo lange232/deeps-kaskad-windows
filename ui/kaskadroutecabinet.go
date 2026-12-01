@@ -61,7 +61,7 @@ func copyRouteSelection(selection kaskad.RouteSelection) kaskad.RouteSelection {
 func sameRouteSelection(a, b kaskad.RouteSelection) bool {
 	return a.Split == b.Split && slices.Equal(a.Presets, b.Presets) && slices.Equal(a.DisabledPresets, b.DisabledPresets) &&
 		slices.EqualFunc(a.Custom, b.Custom, func(x, y kaskad.NamedRoute) bool {
-			return x.Name == y.Name && x.Icon == y.Icon && x.Disabled == y.Disabled && slices.Equal(x.CIDRs, y.CIDRs)
+			return x.Name == y.Name && x.Icon == y.Icon && x.Disabled == y.Disabled && x.ShareApps == y.ShareApps && slices.Equal(x.CIDRs, y.CIDRs)
 		})
 }
 
@@ -122,7 +122,11 @@ func (s *kaskadCabinetRoutes) render() {
 		rows = append(rows, cabinetRouteRow{name: name, meta: meta, icon: presetRouteIcon(id, p.routeIcons[id]), preset: id})
 	}
 	for index, route := range s.draft.Custom {
-		rows = append(rows, cabinetRouteRow{name: rowText(route.Name), meta: strings.Join(route.CIDRs, ", "), icon: route.Icon, custom: index})
+		meta := strings.Join(route.CIDRs, ", ")
+		if route.ShareApps {
+			meta = ktext("All apps", "Все приложения") + " · " + meta
+		}
+		rows = append(rows, cabinetRouteRow{name: rowText(route.Name), meta: meta, icon: route.Icon, custom: index})
 	}
 	if !slices.Equal(rows, s.rows) || len(s.toggles) != len(rows) {
 		s.buildRows(rows)
@@ -137,7 +141,7 @@ func (s *kaskadCabinetRoutes) render() {
 			label = rows[index].name + " — " + label
 		}
 		button.SetText(label)
-		button.SetEnabled(edit && (index == 0 || s.draft.Split))
+		button.SetEnabled(edit && s.canToggle(index))
 		styleKaskadButtonMode(button.Parent(), button, mode)
 		button.Invalidate()
 	}
@@ -212,8 +216,16 @@ func (s *kaskadCabinetRoutes) enabled(index int) bool {
 	}
 }
 
+func (s *kaskadCabinetRoutes) canToggle(index int) bool {
+	if index == 0 || s.draft.Split {
+		return true
+	}
+	row := s.rows[index]
+	return row.preset == "" && s.draft.Custom[row.custom].ShareApps
+}
+
 func (s *kaskadCabinetRoutes) toggle(index int) {
-	if !s.editable() || !s.haveSaved || (index != 0 && !s.draft.Split) {
+	if !s.editable() || !s.haveSaved || !s.canToggle(index) {
 		return
 	}
 	row := s.rows[index]

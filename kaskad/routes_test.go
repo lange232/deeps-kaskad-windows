@@ -89,6 +89,21 @@ func TestNormalizeCIDRsLimit(t *testing.T) {
 	}
 }
 
+func TestSharedAppRoutesIgnoreFullTunnelAndUncheckedRoutes(t *testing.T) {
+	selection := RouteSelection{Custom: []NamedRoute{
+		{CIDRs: []string{"10.80.0.1/32"}, ShareApps: true},
+		{CIDRs: []string{"10.80.0.2/32"}, ShareApps: true, Disabled: true},
+		{CIDRs: []string{"10.80.0.3/32"}},
+	}}
+	for _, split := range []bool{false, true} {
+		selection.Split = split
+		got, err := selection.SharedAppRoutes()
+		if err != nil || !slices.Equal(got, []string{"10.80.0.1/32"}) {
+			t.Fatalf("split=%t: shared app routes = %v, %v", split, got, err)
+		}
+	}
+}
+
 func TestRouteSelectionAllowedIPs(t *testing.T) {
 	presets := []RoutePreset{
 		{ID: "telegram", CIDRs: []string{"91.105.192.0/23"}},

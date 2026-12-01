@@ -134,7 +134,7 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 	config.DeduplicateNetworkEntries()
 	vpnOnly = config.VPNOnlyRouting()
 	if !config.AppRoutingDisabled {
-		appRules = len(config.ActiveApps()) != 0 || (vpnOnly && len(config.SharedSubnets) != 0)
+		appRules = len(config.ActiveApps()) != 0 || (vpnOnly && len(config.EffectiveSharedSubnets()) != 0)
 	}
 	splitPaths, err := readSplitPaths(service.Path, config)
 	if err != nil {

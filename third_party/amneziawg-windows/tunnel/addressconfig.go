@@ -105,7 +105,8 @@ func configureInterface(family winipcfg.AddressFamily, conf *conf.Config, tun *t
 		// default route. AllowedIPs still applies inside WireGuard. With every
 		// application switched off there are no such sockets, so no route is
 		// installed and nothing is captured by the tunnel.
-		if len(conf.ActiveApps()) == 0 && len(conf.SharedSubnets) == 0 {
+		subnets := conf.EffectiveSharedSubnets()
+		if len(conf.ActiveApps()) == 0 && len(subnets) == 0 {
 			haveV4Address, haveV6Address = false, false
 		}
 		if haveV4Address {
@@ -114,7 +115,7 @@ func configureInterface(family winipcfg.AddressFamily, conf *conf.Config, tun *t
 		if haveV6Address {
 			routes = append(routes, appVPNDefaultRoute(windows.AF_INET6))
 		}
-		for _, value := range conf.SharedSubnets {
+		for _, value := range subnets {
 			route, err := appVPNSharedSubnetRoute(value)
 			if err != nil {
 				return err

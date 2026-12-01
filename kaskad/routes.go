@@ -59,8 +59,9 @@ type NamedRoute struct {
 	Icon string `json:"icon"`
 	// Disabled keeps the group in the list but out of AllowedIPs. It is
 	// stored inverted so routes saved before the switch stayed enabled.
-	Disabled bool     `json:"disabled,omitempty"`
-	CIDRs    []string `json:"cidrs"`
+	Disabled  bool     `json:"disabled,omitempty"`
+	ShareApps bool     `json:"share_apps,omitempty"`
+	CIDRs     []string `json:"cidrs"`
 }
 
 // RouteSelection is the client's own split-tunneling choice. Split replaces
@@ -71,6 +72,18 @@ type RouteSelection struct {
 	Presets         []string     `json:"presets"`
 	DisabledPresets []string     `json:"disabled_presets,omitempty"`
 	Custom          []NamedRoute `json:"custom"`
+}
+
+// SharedAppRoutes returns the explicitly shared custom groups, regardless of
+// whether AllowedIPs is set to the full tunnel or to selected routes.
+func (s RouteSelection) SharedAppRoutes() ([]string, error) {
+	var prefixes []string
+	for _, route := range s.Custom {
+		if !route.Disabled && route.ShareApps {
+			prefixes = append(prefixes, route.CIDRs...)
+		}
+	}
+	return NormalizeCIDRs(prefixes)
 }
 
 // ConfiguredPresets includes disabled groups so they can be turned back on

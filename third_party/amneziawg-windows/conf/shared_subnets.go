@@ -13,6 +13,16 @@ import (
 // AllowedIPs covers a subnet and therefore cannot preserve which prefixes the
 // user enabled on the panel.
 const sharedSubnetsPrefix = "# deeps-kaskad-shared-subnets-v1: "
+const localSharedSubnetsPrefix = "# deeps-kaskad-local-shared-subnets-v1: "
+const MaxAppVPNSharedSubnets = 32
+
+// EffectiveSharedSubnets combines the panel's policy and the local exceptions
+// without mutating either list.
+func (config *Config) EffectiveSharedSubnets() []string {
+	result := append(slices.Clone(config.SharedSubnets), config.LocalSharedSubnets...)
+	slices.Sort(result)
+	return slices.Compact(result)
+}
 
 func NormalizeSharedSubnets(prefixes []string) ([]string, error) {
 	if len(prefixes) > 256 {
@@ -33,7 +43,7 @@ func NormalizeSharedSubnets(prefixes []string) ([]string, error) {
 	return slices.Compact(result), nil
 }
 
-func packSharedSubnets(payload string, prefixes []string) (string, error) {
+func packSharedSubnets(payload, prefix string, prefixes []string) (string, error) {
 	normalized, err := NormalizeSharedSubnets(prefixes)
 	if err != nil {
 		return "", err
@@ -48,15 +58,15 @@ func packSharedSubnets(payload string, prefixes []string) (string, error) {
 	if len(data) > maxAppMetadataBytes {
 		return "", errors.New("shared subnet metadata is too large")
 	}
-	return sharedSubnetsPrefix + string(data) + "\n" + payload, nil
+	return prefix + string(data) + "\n" + payload, nil
 }
 
-func unpackSharedSubnets(payload string) (string, []string, error) {
-	if !strings.HasPrefix(payload, sharedSubnetsPrefix) {
+func unpackSharedSubnets(payload, prefix string) (string, []string, error) {
+	if !strings.HasPrefix(payload, prefix) {
 		return payload, nil, nil
 	}
 	header, config, found := strings.Cut(payload, "\n")
-	metadata := strings.TrimPrefix(header, sharedSubnetsPrefix)
+	metadata := strings.TrimPrefix(header, prefix)
 	if !found || len(metadata) > maxAppMetadataBytes {
 		return "", nil, errors.New("invalid shared subnet metadata")
 	}

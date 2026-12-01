@@ -45,6 +45,7 @@ type Config struct {
 	DisabledApps       []string
 	AppRoutingDisabled bool
 	SharedSubnets      []string
+	LocalSharedSubnets []string
 }
 
 type Interface struct {
@@ -317,6 +318,7 @@ func (conf *Config) Redact() {
 	conf.DisabledApps = nil
 	conf.AppRoutingDisabled = false
 	conf.SharedSubnets = nil
+	conf.LocalSharedSubnets = nil
 	for i := range conf.Peers {
 		conf.Peers[i].PublicKey = Key{}
 		conf.Peers[i].PresharedKey = Key{}

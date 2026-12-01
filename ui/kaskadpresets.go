@@ -240,13 +240,7 @@ func (e *routeEditor) setMode() {
 	if e.scroll != nil {
 		e.scroll.SetEnabled(enabled)
 	}
-	if e.list != nil {
-		e.list.SetEnabled(enabled)
-	}
-	if e.add != nil {
-		e.add.SetEnabled(enabled)
-	}
-	hasRows := len(e.custom) > 0 && enabled
+	hasRows := len(e.custom) > 0
 	if e.edit != nil {
 		e.edit.SetEnabled(hasRows)
 	}
@@ -538,6 +532,10 @@ func (p *kaskadPage) applyRouteSelection(owner walk.Form, selection kaskad.Route
 	if p.busy || p.localBusy {
 		return false, manager.ErrTunnelChanging
 	}
+	localSubnets, err := selection.SharedAppRoutes()
+	if err != nil {
+		return false, err
+	}
 	var selected []string
 	if selection.Split {
 		if missing := selection.MissingPresets(presets); len(missing) > 0 {
@@ -569,20 +567,19 @@ func (p *kaskadPage) applyRouteSelection(owner walk.Form, selection kaskad.Route
 	p.run(func() (func(), error) {
 		// Full tunnel restores the original routes and needs no panel data,
 		// so it must stay applicable while the panel is unreachable.
-		var subnetRoutes []string
-		if selection.Split {
-			subnets, err := client.Subnets(p.ctx, cfg.ID)
-			if err != nil {
-				return func() { complete(false, err) }, nil
-			}
-			subnetRoutes, err = kaskad.SubnetPrefixes(subnets)
-			if err != nil {
-				return func() { complete(false, err) }, nil
-			}
-		}
 		current, err := tunnel.StoredConfig()
 		if err != nil {
 			return func() { complete(false, err) }, nil
+		}
+		subnetRoutes := current.SharedSubnets
+		if selection.Split {
+			subnets, panelErr := client.Subnets(p.ctx, cfg.ID)
+			if panelErr == nil {
+				subnetRoutes, err = kaskad.SubnetPrefixes(subnets)
+				if err != nil {
+					return func() { complete(false, err) }, nil
+				}
+			}
 		}
 		original := kaskad.OriginalRoutes(storedOriginal, localAllowedRoutes(current))
 		if len(original) == 0 {
@@ -605,7 +602,13 @@ func (p *kaskadPage) applyRouteSelection(owner walk.Form, selection kaskad.Route
 				return func() { complete(false, err) }, nil
 			}
 		}
-		saved, restarted, err := tunnel.ApplyRoutes(key, routes, allowRestart)
+		if len(localSubnets) > 0 {
+			routes, _, err = kaskad.ReconcileSubnetRoutes(routes, nil, nil, localSubnets)
+			if err != nil {
+				return func() { complete(false, err) }, nil
+			}
+		}
+		saved, restarted, err := tunnel.ApplyRoutes(key, routes, localSubnets, allowRestart)
 		if restarted {
 			err = errors.Join(err, waitForTunnelStart(p.ctx, tunnel))
 		}
@@ -620,9 +623,7 @@ func (p *kaskadPage) applyRouteSelection(owner walk.Form, selection kaskad.Route
 				settings.RouteConfigID = cfg.ID
 				settings.RouteSelection = selection
 				settings.SubnetRouteConfigID, settings.SubnetManagedRoutes = cfg.ID, subnetOwned
-				if selection.Split {
-					settings.RouteOriginalIP = original
-				}
+				settings.RouteOriginalIP = original
 				if saveErr := settings.Save(); saveErr != nil {
 					err = errors.Join(err, saveErr)
 				} else {
@@ -796,6 +797,15 @@ func editCustomRoute(owner walk.Form, route kaskad.NamedRoute, editing bool) (ka
 		}
 	}
 	area.SetText(strings.Join(route.CIDRs, "\r\n"))
+	share, err := walk.NewCheckBox(dlg)
+	if err != nil {
+		showError(err, owner)
+		return route, false
+	}
+	share.SetText(ktext("Available to all apps", "Доступен всем приложениям"))
+	share.SetChecked(route.ShareApps)
+	share.SetToolTipText(ktext("Also route these addresses for unselected apps in app-only VPN mode.",
+		"В режиме «Только выбранные приложения» эти адреса пойдут через VPN и для остальных приложений."))
 	footer := b.row(dlg)
 	if _, err := walk.NewHSpacer(footer); err != nil {
 		showError(err, owner)
@@ -830,6 +840,7 @@ func editCustomRoute(owner walk.Form, route kaskad.NamedRoute, editing bool) (ka
 		route.Name = newName
 		route.Icon = chosenIcon
 		route.CIDRs = cidrs
+		route.ShareApps = share.Checked()
 		dlg.Accept()
 	})
 	if err := b.err; err != nil {

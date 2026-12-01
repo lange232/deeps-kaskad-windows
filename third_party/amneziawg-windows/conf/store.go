@@ -7,6 +7,7 @@ package conf
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -79,7 +80,11 @@ func LoadFromPath(path string) (*Config, error) {
 		if err != nil {
 			return nil, err
 		}
-		text, subnets, err := unpackSharedSubnets(text)
+		text, subnets, err := unpackSharedSubnets(text, sharedSubnetsPrefix)
+		if err != nil {
+			return nil, err
+		}
+		text, localSubnets, err := unpackSharedSubnets(text, localSharedSubnetsPrefix)
 		if err != nil {
 			return nil, err
 		}
@@ -91,6 +96,7 @@ func LoadFromPath(path string) (*Config, error) {
 		config.DisabledApps = offApps
 		config.AppRoutingDisabled = disabled
 		config.SharedSubnets = subnets
+		config.LocalSharedSubnets = localSubnets
 		return config, nil
 	}
 	return FromWgQuickWithUnknownEncoding(string(bytes), name)
@@ -131,7 +137,14 @@ func (config *Config) Save(overwrite bool) error {
 	}
 	config.PruneDisabledApps()
 	apps, vpnOnly := config.AppSelection()
-	payload, err := packSharedSubnets(config.ToWgQuick(), config.SharedSubnets)
+	if len(config.LocalSharedSubnets) > 0 && len(config.EffectiveSharedSubnets()) > MaxAppVPNSharedSubnets {
+		return fmt.Errorf("at most %d shared subnets can be used by app VPN", MaxAppVPNSharedSubnets)
+	}
+	payload, err := packSharedSubnets(config.ToWgQuick(), localSharedSubnetsPrefix, config.LocalSharedSubnets)
+	if err != nil {
+		return err
+	}
+	payload, err = packSharedSubnets(payload, sharedSubnetsPrefix, config.SharedSubnets)
 	if err != nil {
 		return err
 	}

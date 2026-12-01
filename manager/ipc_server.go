@@ -397,7 +397,7 @@ func (s *ManagerService) setSharedSubnets(name, expectedKey string, subnets []st
 	return cfg.Save(true)
 }
 
-func (s *ManagerService) setAllowedIPs(name, expectedKey string, prefixes, subnets []string, replaceSubnets, allowRestart bool) (saved, restarted bool, err error) {
+func (s *ManagerService) setAllowedIPs(name, expectedKey string, prefixes, subnets []string, method MethodType, allowRestart bool) (saved, restarted bool, err error) {
 	if s.elevatedToken == 0 {
 		return false, false, windows.ERROR_ACCESS_DENIED
 	}
@@ -419,11 +419,14 @@ func (s *ManagerService) setAllowedIPs(name, expectedKey string, prefixes, subne
 	if len(cfg.Peers) != 1 {
 		return false, false, fmt.Errorf("route editing requires a profile with one peer")
 	}
-	if replaceSubnets {
+	switch method {
+	case SetAllowedIPsAndSubnetsMethodType:
 		cfg.SharedSubnets, err = conf.NormalizeSharedSubnets(subnets)
-		if err != nil {
-			return false, false, err
-		}
+	case SetAllowedIPsAndLocalSubnetsMethodType:
+		cfg.LocalSharedSubnets, err = conf.NormalizeSharedSubnets(subnets)
+	}
+	if err != nil {
+		return false, false, err
 	}
 	allowed := make([]conf.IPCidr, 0, len(prefixes))
 	for _, text := range prefixes {
@@ -637,20 +640,20 @@ func (s *ManagerService) ServeConn(reader io.Reader, writer io.Writer) {
 			if err != nil {
 				return
 			}
-		case SetAllowedIPsMethodType, SetAllowedIPsAndSubnetsMethodType:
+		case SetAllowedIPsMethodType, SetAllowedIPsAndSubnetsMethodType, SetAllowedIPsAndLocalSubnetsMethodType:
 			var name, expectedKey string
 			var prefixes, subnets []string
 			var allowRestart bool
 			if decoder.Decode(&name) != nil || decoder.Decode(&expectedKey) != nil || decoder.Decode(&prefixes) != nil {
 				return
 			}
-			if methodType == SetAllowedIPsAndSubnetsMethodType && decoder.Decode(&subnets) != nil {
+			if methodType != SetAllowedIPsMethodType && decoder.Decode(&subnets) != nil {
 				return
 			}
 			if decoder.Decode(&allowRestart) != nil {
 				return
 			}
-			saved, restarted, retErr := s.setAllowedIPs(name, expectedKey, prefixes, subnets, methodType == SetAllowedIPsAndSubnetsMethodType, allowRestart)
+			saved, restarted, retErr := s.setAllowedIPs(name, expectedKey, prefixes, subnets, methodType, allowRestart)
 			if encoder.Encode(saved) != nil || encoder.Encode(restarted) != nil || encoder.Encode(errToString(retErr)) != nil {
 				return
 			}

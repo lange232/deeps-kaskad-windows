@@ -62,6 +62,7 @@ const (
 	SetAllowedIPsAndSubnetsMethodType
 	SetSharedSubnetsMethodType
 	TestDriverSetupMethodType
+	SetAllowedIPsAndLocalSubnetsMethodType
 )
 
 var (
@@ -345,8 +346,8 @@ func (t *Tunnel) PublicKey() (key string, err error) {
 	return
 }
 
-func (t *Tunnel) ApplyRoutes(key string, prefixes []string, allowRestart bool) (saved, restarted bool, err error) {
-	return t.updateConfig(SetAllowedIPsMethodType, key, prefixes, allowRestart)
+func (t *Tunnel) ApplyRoutes(key string, prefixes, localSubnets []string, allowRestart bool) (saved, restarted bool, err error) {
+	return t.updateConfig(SetAllowedIPsAndLocalSubnetsMethodType, key, prefixes, localSubnets, allowRestart)
 }
 
 func (t *Tunnel) ApplyRoutesAndSubnets(key string, prefixes, subnets []string, allowRestart bool) (saved, restarted bool, err error) {

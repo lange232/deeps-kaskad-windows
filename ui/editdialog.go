@@ -375,6 +375,7 @@ func (dlg *EditDialog) onSaveButtonClicked() {
 	cfg.SetAppSelection(dlg.config.AppSelection())
 	cfg.DisabledApps = append([]string(nil), dlg.config.DisabledApps...)
 	cfg.SharedSubnets = append([]string(nil), dlg.config.SharedSubnets...)
+	cfg.LocalSharedSubnets = append([]string(nil), dlg.config.LocalSharedSubnets...)
 	cfg.PruneDisabledApps()
 	cfg.AppRoutingDisabled = dlg.config.AppRoutingDisabled
 	if err := cfg.ValidateAppSelection(); err != nil {
