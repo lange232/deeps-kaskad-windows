@@ -27,6 +27,7 @@ import (
 	"deepskaskad/windows/manager"
 	"deepskaskad/windows/ringlogger"
 	"deepskaskad/windows/ui"
+	"deepskaskad/windows/uiwails"
 	"deepskaskad/windows/version"
 )
 
@@ -312,6 +313,12 @@ func main() {
 		}
 		manager.InitializeIPCClient(readPipe, writePipe, eventPipe)
 		ui.IsAdmin = isAdmin
+		if ui.WailsUIEnabled() {
+			if err := uiwails.Run(); err != nil {
+				log.Printf("Wails interface failed: %v", err)
+			}
+			return
+		}
 		ui.RunUI()
 		return
 	case "/dumplog":
