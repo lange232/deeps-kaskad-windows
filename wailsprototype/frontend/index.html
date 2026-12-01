@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DEEPS KASKAD</title>
+<style>
+  :root {
+    --background: #242424;
+    --surface: #1e1e1e;
+    --card: #2e2e2e;
+    --stroke: #464646;
+    --text: #f2f2f2;
+    --muted: #b8b8b8;
+    --accent: #fab283;
+    --green: #9bd298;
+    --blue: #a3cefa;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--background);
+    color: var(--text);
+    font: 14px "Segoe UI", "Noto Sans", sans-serif;
+    overflow: hidden;
+  }
+  .shell { display: flex; height: 100%; }
+  .sidebar {
+    width: 200px; flex: none; background: #161616;
+    border-right: 1px solid #393939;
+    display: flex; flex-direction: column; padding: 18px 12px;
+    gap: 6px;
+  }
+  .nav-item {
+    padding: 10px 12px; color: var(--muted); border-left: 2px solid transparent;
+    cursor: default; font-size: 14px;
+  }
+  .nav-item.active { background: #303030; color: var(--text); border-left-color: var(--accent); }
+  .nav-item.advanced { display: flex; justify-content: space-between; }
+  .account { margin-top: auto; padding-top: 14px; border-top: 1px solid #393939; }
+  .account-label { color: var(--accent); font-size: 11px; letter-spacing: 1.1px; font-weight: 600; }
+  .account-mail { color: var(--muted); font-size: 13px; margin-top: 6px; }
+  .content { flex: 1; overflow-y: auto; padding: 18px 24px 28px; }
+  h1 { font-size: 25px; margin: 0 0 4px; font-weight: 600; }
+  .status { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .dot { color: var(--green); font-size: 16px; line-height: 1; }
+  .status-main { color: var(--green); font-size: 16px; font-weight: 600; }
+  .status-meta { color: var(--muted); font-size: 13px; }
+  .hero {
+    display: flex; justify-content: space-between; gap: 16px;
+    background: var(--card); border: 1px solid var(--stroke);
+    padding: 14px 16px; margin: 12px 0 18px;
+  }
+  .hero .actions { display: flex; flex-direction: column; gap: 8px; min-width: 190px; }
+  button { font: inherit; color: var(--text); background: #343434; border: 1px solid #505050; padding: 8px 12px; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #211911; font-weight: 600; }
+  button.quiet { background: transparent; border-color: transparent; color: var(--text); }
+  .row-buttons { display: flex; gap: 8px; justify-content: flex-end; }
+  h2 { font-size: 11px; letter-spacing: 1.1px; color: var(--muted); font-weight: 600; margin: 18px 0 6px; }
+  .card { background: var(--card); border: 1px solid var(--stroke); }
+  .list-row {
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 14px; border-bottom: 1px solid var(--stroke);
+  }
+  .list-row:last-child { border-bottom: none; }
+  .list-row .name { flex: 1; }
+  .list-row .meta { color: var(--muted); font-size: 13px; }
+  .toggle { width: 44px; height: 22px; border: 1px solid #78a975; background: #345437; position: relative; flex: none; }
+  .toggle::after { content: ""; position: absolute; right: 3px; top: 3px; width: 15px; height: 14px; background: var(--green); }
+  .toggle.off { border-color: #696969; background: #383838; }
+  .toggle.off::after { left: 3px; right: auto; background: #a0a0a0; }
+  .settings-card { padding: 14px 16px; }
+  .setting { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; }
+  .note { color: var(--muted); font-size: 13px; margin-bottom: 4px; }
+  .apps-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--stroke); }
+  .apps-row:last-child { border-bottom: none; }
+  .apps-row .path { color: var(--muted); font-size: 12px; }
+  .icon { width: 20px; height: 20px; border: 1px solid #5a5a5a; flex: none; }
+  .footer { display: flex; justify-content: space-between; margin-top: 12px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="nav-item active">omega</div>
+    <div class="nav-item">Devices</div>
+    <div class="nav-item">Advanced</div>
+    <div class="account">
+      <div class="account-label">ACCOUNT</div>
+      <div class="account-mail">user@example.org</div>
+      <div class="account-mail">Session until 30.12 12:01</div>
+    </div>
+  </aside>
+
+  <main class="content">
+    <h1>omega</h1>
+    <div class="status">
+      <span class="dot">●</span><span class="status-main">VPN connected</span>
+      <span class="status-meta">Current exit: sasha-dude · Finland</span>
+      <span class="status-meta">Last handshake: 39 s ago</span>
+    </div>
+
+    <div class="hero">
+      <div>
+        <div class="status-meta">Tunnel: omega</div>
+        <div class="status-meta">IPv4: 10.204.0.8</div>
+      </div>
+      <div class="actions">
+        <button class="primary">Disconnect</button>
+        <div class="row-buttons">
+          <button class="quiet">Edit</button>
+          <button class="quiet">Refresh</button>
+        </div>
+      </div>
+    </div>
+
+    <h2>INTERNET EXITS · 3</h2>
+    <div class="card">
+      <div class="list-row"><span class="dot">●</span><span class="name">sasha-dude · Finland</span><span class="meta">15 ms · Active</span><button class="quiet">⇥</button></div>
+      <div class="list-row"><span class="dot" style="color:#9bd298">●</span><span class="name">koit · Estonia</span><span class="meta">45 ms</span><button class="quiet">⇥</button></div>
+      <div class="list-row"><span class="dot" style="color:#fab283">●</span><span class="name">tucana · Netherlands</span><span class="meta">38 ms</span><button class="quiet">⇥</button></div>
+    </div>
+
+    <h2>SUBNETS · 1</h2>
+    <div class="card">
+      <div class="list-row"><span class="name">laba</span><span class="meta">10.204.0.0/24</span><span class="meta">Off</span><span class="toggle off"></span></div>
+    </div>
+
+    <h2>ROUTES THROUGH VPN · 5</h2>
+    <div class="card">
+      <div class="list-row"><span class="name">Full tunnel</span><span class="meta">Send all traffic through the VPN</span><span class="toggle"></span></div>
+      <div class="list-row"><span class="name">Claude (Anthropic)</span><span class="meta">1 prefix</span><span class="toggle off"></span></div>
+      <div class="list-row"><span class="name">Cloudflare</span><span class="meta">15 prefixes</span><span class="toggle off"></span></div>
+      <div class="list-row"><span class="name">Shared internal host</span><span class="meta">All apps · 10.80.0.1/32</span><span class="toggle"></span></div>
+    </div>
+
+    <h2>APPLICATION ROUTING</h2>
+    <div class="card settings-card">
+      <div class="note">Other apps and system DNS connect directly.</div>
+      <div class="setting"><span>Enable app routing</span><span class="toggle"></span></div>
+      <div class="setting"><span>Only selected apps use VPN (experimental)</span><span class="toggle"></span></div>
+    </div>
+
+    <h2>APPLICATIONS</h2>
+    <div class="card">
+      <div class="apps-row"><span class="icon"></span><span class="name">Battle.net</span><span class="path">C:\Program Files (x86)\Battle.net\Battle.net.exe</span><span class="toggle"></span></div>
+      <div class="apps-row"><span class="icon"></span><span class="name">Telegram</span><span class="path">C:\Users\lange\AppData\Roaming\Telegram Desktop\Telegram.exe</span><span class="toggle"></span></div>
+      <div class="apps-row"><span class="icon"></span><span class="name">World of Warcraft Launcher</span><span class="path">G:\Games\World of Warcraft\_retail_\Launcher.exe</span><span class="toggle off"></span></div>
+    </div>
+
+    <div class="footer">
+      <button>Add apps…</button>
+      <button class="primary">Apply</button>
+    </div>
+  </main>
+</div>
+</body>
+</html>
