@@ -27,7 +27,6 @@ import (
 	"deepskaskad/windows/manager"
 	"deepskaskad/windows/ringlogger"
 	"deepskaskad/windows/ui"
-	"deepskaskad/windows/updater"
 	"deepskaskad/windows/version"
 )
 
@@ -75,7 +74,6 @@ func usage() {
 		"/tunnelservice CONFIG_PATH",
 		"/ui CMD_READ_HANDLE CMD_WRITE_HANDLE CMD_EVENT_HANDLE LOG_MAPPING_HANDLE",
 		"/dumplog [/tail]",
-		"/update",
 	}
 	builder := strings.Builder{}
 	for _, flag := range flags {
@@ -179,11 +177,12 @@ func main() {
 		return
 	}
 	switch os.Args[1] {
-	case appvpndriver.SetupArg:
+	case appvpndriver.SetupArg, appvpndriver.RollbackArg:
 		if len(os.Args) != 3 || (os.Args[2] != "en" && os.Args[2] != "ru") {
 			usage()
 		}
-		restart, err := appvpndriver.Configure()
+		enable := os.Args[1] == appvpndriver.SetupArg
+		restart, err := appvpndriver.ChangeSetup(enable)
 		if err != nil {
 			title := "Could not configure the test driver"
 			message := err.Error()
@@ -200,8 +199,17 @@ func main() {
 					message = "Тестовый сертификат недействителен на текущую системную дату."
 				}
 			}
+			if !enable {
+				title = "Could not undo the test driver setup"
+				if os.Args[2] == "ru" {
+					title = "Не удалось отменить настройку тестового драйвера"
+				}
+			}
 			windows.MessageBox(0, windows.StringToUTF16Ptr(message), windows.StringToUTF16Ptr(title),
 				windows.MB_OK|windows.MB_ICONERROR|windows.MB_SETFOREGROUND)
+			if restart {
+				os.Exit(appvpndriver.ExitFailedRestart)
+			}
 			os.Exit(appvpndriver.ExitFailed)
 		}
 		if restart {
@@ -215,9 +223,6 @@ func main() {
 		go ui.WaitForRaiseUIThenQuit()
 		err := manager.InstallManager()
 		if err != nil {
-			if errors.Is(err, manager.ErrLegacyManagerExists) && l18n.IsRussian() {
-				fatalf("Сначала завершите старый клиент DEEPS KASKAD или AmneziaWG через значок в области уведомлений.")
-			}
 			if err == manager.ErrManagerAlreadyRunning {
 				checkForAdminDesktop()
 			}
@@ -331,30 +336,7 @@ func main() {
 			fatal(err)
 		}
 		return
-	case "/update":
-		if len(os.Args) != 2 {
-			usage()
-		}
-		for progress := range updater.DownloadVerifyAndExecute(0) {
-			if len(progress.Activity) > 0 {
-				if progress.BytesTotal > 0 || progress.BytesDownloaded > 0 {
-					var percent float64
-					if progress.BytesTotal > 0 {
-						percent = float64(progress.BytesDownloaded) / float64(progress.BytesTotal) * 100.0
-					}
-					log.Printf("%s: %d/%d (%.2f%%)\n", progress.Activity, progress.BytesDownloaded, progress.BytesTotal, percent)
-				} else {
-					log.Println(progress.Activity)
-				}
-			}
-			if progress.Error != nil {
-				log.Printf("Error: %v\n", progress.Error)
-			}
-			if progress.Complete || progress.Error != nil {
-				return
-			}
-		}
-		return
+
 	}
 	usage()
 }

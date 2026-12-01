@@ -13,7 +13,6 @@
 LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST manifest.xml
 6 ICON ui/icon/deeps-kaskad.ico
-7 ICON ui/icon/wireguard.ico
 8 ICON ui/icon/dot.ico
 
 #define VERSIONINFO_TEMPLATE(block_id, lang_id, codepage_id, file_desc, comments) \
@@ -33,7 +32,7 @@ BEGIN \
       VALUE "FileVersion", EXPAND(WIREGUARD_VERSION_STR) \
       VALUE "InternalName", "deeps-kaskad-windows" \
       VALUE "LegalCopyright", "Copyright © 2015-2022 Jason A. Donenfeld. WireGuard is a trademark of Jason A. Donenfeld.\nCopyright © 2024 AmneziaVPN. AmneziaWG is based on WireGuard, changes and modifications made by AmneziaVPN. All Rights Reserved." \
-      VALUE "OriginalFilename", "amneziawg.exe" \
+      VALUE "OriginalFilename", "deeps-kaskad.exe" \
       VALUE "ProductName", "DEEPS KASKAD" \
       VALUE "ProductVersion", EXPAND(WIREGUARD_VERSION_STR) \
       VALUE "Comments", comments \

@@ -61,15 +61,13 @@ cp -- installer/app-vpn-driver/NOTICE.txt "$stage/AppVPN-NOTICE.txt"
 mkdir -p "$stage/ui/icon"
 cp -- resources.rc manifest.xml "$stage/"
 cp -- ui/icon/deeps-kaskad.ico "$stage/ui/icon/"
-for icon in dot wireguard; do
-    "$rsvg" -w 256 -h 256 -o "$stage/$icon.png" "ui/icon/$icon.svg"
-    python3 - "$stage/$icon.png" "$stage/ui/icon/$icon.ico" <<'PY'
+"$rsvg" -w 256 -h 256 -o "$stage/dot.png" ui/icon/dot.svg
+python3 - "$stage/dot.png" "$stage/ui/icon/dot.ico" <<'PY'
 from PIL import Image
 import sys
 with Image.open(sys.argv[1]) as image:
     image.save(sys.argv[2], sizes=[(n, n) for n in (16, 20, 24, 32, 48, 64, 96, 128, 256)])
 PY
-done
 
 resolve_tool() {
     local path
@@ -96,7 +94,7 @@ fi
 export GOWORK=off
 export GOPATH=${GOPATH:-$root/.deps/gopath}
 export GOCACHE=${GOCACHE:-$root/.deps/gocache}
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 "$go" build -mod=readonly -trimpath -buildvcs=false -ldflags='-H windowsgui -s -w' -o "$stage/amneziawg.exe" .
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 "$go" build -mod=readonly -trimpath -buildvcs=false -ldflags='-H windowsgui -s -w' -o "$stage/deeps-kaskad.exe" .
 
 cp -- installer/appsplit-preview.wxs COPYING docs/{app-split-tunnel,kaskad}.md ui/icon/deeps-kaskad.ico "$stage/"
 cp -- third_party/amneziawg-windows/README.md "$stage/Tunnel-LICENSE.md"

@@ -28,6 +28,11 @@ on the machine.
 
 ## Experimental client mode
 
+Use **Advanced → Test driver** to configure or undo Windows test signing.
+**Undo setup** turns off system-wide test mode and removes the DEEPS KASKAD
+test certificate from the computer's local certificate stores. The client
+shows when a manual restart is needed.
+
 On a Windows x64 test machine, install the MSI (it places the driver image;
 the client creates the kernel service on first use), open **Applications** in
 the sidebar, then select **Only selected

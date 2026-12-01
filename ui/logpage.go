@@ -148,7 +148,7 @@ func (lp *LogPage) onSelectAll() {
 func (lp *LogPage) onSave() {
 	fd := walk.FileDialog{
 		Filter:   l18n.Sprintf("Text Files (*.txt)|*.txt|All Files (*.*)|*.*"),
-		FilePath: fmt.Sprintf("wireguard-log-%s.txt", time.Now().Format("2006-01-02T150405")),
+		FilePath: fmt.Sprintf("deeps-kaskad-log-%s.txt", time.Now().Format("2006-01-02T150405")),
 		Title:    l18n.Sprintf("Export log to file"),
 	}
 

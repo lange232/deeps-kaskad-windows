@@ -1,5 +1,9 @@
 # Building, Running, and Developing
 
+> These are the historical upstream instructions. For DEEPS KASKAD, use
+> [`make msi` as described in the README](../README.md#build-an-msi-on-linux)
+> and run `deeps-kaskad.exe` from the installed application.
+
 ### Building
 
 Windows 10 64-bit or Windows Server 2019, and Git for Windows is required. The build script will take care of downloading, verifying, and extracting the right versions of the various dependencies:

@@ -7,8 +7,10 @@ package manager
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -38,11 +40,13 @@ func serviceManager() (*mgr.Mgr, error) {
 
 var (
 	ErrManagerAlreadyRunning = errors.New("Manager already installed and running")
-	ErrLegacyManagerExists   = errors.New("exit the older DEEPS KASKAD or AmneziaWG client from the system tray first")
 	ErrServiceStopTimeout    = errors.New("timed out waiting for the service to stop")
 )
 
-const managerServiceName = "DEEPSKASKADManager"
+const (
+	managerServiceName              = "DEEPSKASKADManager"
+	legacyKaskadTunnelServicePrefix = "AmneziaWGTunnel$"
+)
 
 func InstallManager() error {
 	m, err := serviceManager()
@@ -51,17 +55,6 @@ func InstallManager() error {
 	}
 	path, err := os.Executable()
 	if err != nil {
-		return err
-	}
-
-	// The older client uses the same profile store. Leave its service alone.
-	legacy, err := m.OpenService("AmneziaWGManager")
-	switch err {
-	case nil:
-		legacy.Close()
-		return ErrLegacyManagerExists
-	case windows.ERROR_SERVICE_DOES_NOT_EXIST:
-	default:
 		return err
 	}
 
@@ -76,9 +69,7 @@ func InstallManager() error {
 		if status.State != svc.Stopped {
 			service.Close()
 			if status.State == svc.StartPending {
-				// We were *just* started by something else, so return success here, assuming the other program
-				// starting this does the right thing. This can happen when, e.g., the updater relaunches the
-				// manager service and then invokes amneziawg.exe to raise the UI.
+				// Another process has already started the manager.
 				return nil
 			}
 			return ErrManagerAlreadyRunning
@@ -237,6 +228,74 @@ func waitForServiceRemoval(m *mgr.Mgr, name string) error {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
+}
+
+// The old service prefix was shared with AmneziaWG. Only retire services whose
+// executable and display name both match the previous DEEPS KASKAD installer.
+func removeLegacyKaskadTunnels(executable string) error {
+	if !strings.EqualFold(filepath.Base(executable), "deeps-kaskad.exe") {
+		return nil
+	}
+	previousExecutable := filepath.Join(filepath.Dir(executable), "amneziawg.exe")
+	m, err := serviceManager()
+	if err != nil {
+		return err
+	}
+	names, err := m.ListServices()
+	if err != nil {
+		return err
+	}
+	var result error
+	for _, name := range names {
+		if !strings.HasPrefix(name, legacyKaskadTunnelServicePrefix) {
+			continue
+		}
+		if err := retireLegacyKaskadTunnel(m, name, previousExecutable); err != nil {
+			result = errors.Join(result, err)
+		}
+	}
+	return result
+}
+
+func retireLegacyKaskadTunnel(m *mgr.Mgr, name, executable string) error {
+	service, err := m.OpenService(name)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) || errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer service.Close()
+	config, err := service.Config()
+	if err != nil {
+		return err
+	}
+	tunnelName := strings.TrimPrefix(name, legacyKaskadTunnelServicePrefix)
+	if config.DisplayName != version.ProductName+" Tunnel: "+tunnelName {
+		return nil
+	}
+	args, err := windows.DecomposeCommandLine(config.BinaryPathName)
+	if err != nil || len(args) != 3 || !strings.EqualFold(args[0], executable) || args[1] != "/tunnelservice" {
+		return nil
+	}
+	if _, err := service.Control(svc.Stop); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
+		return err
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		status, err := service.Query()
+		if err != nil {
+			return err
+		}
+		if status.State == svc.Stopped {
+			break
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%s: %w", name, ErrServiceStopTimeout)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return service.Delete()
 }
 
 func changeTunnelServiceConfigFilePath(name, oldPath, newPath string) {

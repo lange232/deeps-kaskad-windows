@@ -111,13 +111,6 @@ func NewTunnelsPage() (*TunnelsPage, error) {
 	fillerInfoLabel1.SetTextAlignment(walk.AlignCenter)
 	fillerInfoLabel1.SetText(l18n.Sprintf("Ensure that you obtained the configuration file from a trusted source."))
 
-	fillerInfoLabel2, err := walk.NewLabel(fillerInfoContainer)
-	if err != nil {
-		return nil, err
-	}
-	fillerInfoLabel2.SetTextAlignment(walk.AlignCenter)
-	fillerInfoLabel2.SetText(l18n.Sprintf("Official Amnezia services are available only at amnezia.org."))
-
 	if tp.confView, err = NewConfView(tp.currentTunnelContainer); err != nil {
 		return nil, err
 	}
@@ -137,11 +130,6 @@ func NewTunnelsPage() (*TunnelsPage, error) {
 		return nil, err
 	}
 	infoLabel.SetText(l18n.Sprintf("Ensure that you obtained the configuration file from a trusted source."))
-	infoLabel2, err := walk.NewLabel(infoContainer)
-	if err != nil {
-		return nil, err
-	}
-	infoLabel2.SetText(l18n.Sprintf("Official Amnezia services are available only at amnezia.org."))
 
 	controlsContainer, err := walk.NewComposite(tp.currentTunnelContainer)
 	if err != nil {

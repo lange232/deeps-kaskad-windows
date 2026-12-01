@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -23,6 +24,7 @@ import (
 	"deepskaskad/windows/ringlogger"
 	"deepskaskad/windows/services"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
+	tunnelservices "github.com/amnezia-vpn/amneziawg-windows/v3/services"
 )
 
 type managerService struct{}
@@ -43,6 +45,10 @@ func (service *managerService) Execute(args []string, r <-chan svc.ChangeRequest
 	}()
 
 	var logFile string
+	if err = conf.CopyLegacyProfiles(); err != nil {
+		serviceError = services.ErrorLoadConfiguration
+		return
+	}
 	logFile, err = LogFile(true)
 	if err != nil {
 		serviceError = services.ErrorRingloggerOpen
@@ -62,6 +68,9 @@ func (service *managerService) Execute(args []string, r <-chan svc.ChangeRequest
 		return
 	}
 
+	if err := removeLegacyKaskadTunnels(path); err != nil {
+		log.Printf("Could not retire all legacy DEEPS KASKAD tunnel services: %v", err)
+	}
 	err = watchNewTunnelServices()
 	if err != nil {
 		serviceError = services.ErrorTrackTunnels
@@ -259,8 +268,6 @@ func (service *managerService) Execute(args []string, r <-chan svc.ChangeRequest
 		}()
 	}
 
-	go checkForUpdates()
-
 	var sessionsPointer *windows.WTS_SESSION_INFO
 	var count uint32
 	err = windows.WTSEnumerateSessions(0, 0, 1, &sessionsPointer, &count)
@@ -340,6 +347,9 @@ loop:
 	}
 	procsLock.Unlock()
 	procsGroup.Wait()
+	// The installer stops this service before replacing files. Tunnel services
+	// would otherwise keep the executable open and stall the upgrade.
+	stopTunnelServices()
 	if uninstall {
 		err = UninstallManager()
 		if err != nil {
@@ -347,6 +357,54 @@ loop:
 		}
 	}
 	return
+}
+
+// stopTunnelServices ends every tunnel service owned by this client and removes
+// its service registration. The manager recreates a service when the tunnel is
+// started again.
+func stopTunnelServices() {
+	m, err := serviceManager()
+	if err != nil {
+		log.Printf("Unable to open the service manager while stopping tunnels: %v", err)
+		return
+	}
+	names, err := m.ListServices()
+	if err != nil {
+		log.Printf("Unable to enumerate tunnel services: %v", err)
+		return
+	}
+	for _, name := range names {
+		if !strings.HasPrefix(name, tunnelservices.TunnelServiceNamePrefix) {
+			continue
+		}
+		service, err := m.OpenService(name)
+		if errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) {
+			continue
+		}
+		if err != nil {
+			log.Printf("Unable to open tunnel service %s: %v", name, err)
+			continue
+		}
+		if _, err := service.Control(svc.Stop); err != nil && !errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
+			log.Printf("Unable to stop tunnel service %s: %v", name, err)
+		}
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			status, err := service.Query()
+			if err != nil || status.State == svc.Stopped {
+				break
+			}
+			if time.Now().After(deadline) {
+				log.Printf("Tunnel service %s did not stop in time", name)
+				break
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		if err := service.Delete(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) {
+			log.Printf("Unable to delete tunnel service %s: %v", name, err)
+		}
+		service.Close()
+	}
 }
 
 func Run() error {

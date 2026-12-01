@@ -1,10 +1,12 @@
 package services
 
 import (
+	"errors"
+
 	"golang.org/x/sys/windows/registry"
 )
 
-const userRegKey = `Software\AmneziaWG`
+const userRegKey = `Software\DEEPS KASKAD`
 
 var userKey registry.Key
 
@@ -41,10 +43,22 @@ func closeUserKey() {
 
 func UserKeyString(name string) string {
 	key, err := openUserKey()
-	if err != nil {
-		return ""
+	var val string
+	if err == nil {
+		val, _, err = key.GetStringValue(name)
 	}
-	val, _, err := key.GetStringValue(name)
+	if errors.Is(err, registry.ErrNotExist) && name == "Language" {
+		oldKey, err := registry.OpenKey(registry.CURRENT_USER, `Software\AmneziaWG`, registry.QUERY_VALUE)
+		if err != nil {
+			return ""
+		}
+		defer oldKey.Close()
+		val, _, err = oldKey.GetStringValue(name)
+		if err == nil {
+			_ = SetUserKeyString(name, val)
+		}
+		return val
+	}
 	if err != nil {
 		return ""
 	}

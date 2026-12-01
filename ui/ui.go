@@ -23,7 +23,6 @@ import (
 var (
 	noTrayAvailable              = false
 	shouldQuitManagerWhenExiting = false
-	startTime                    = time.Now()
 	IsAdmin                      = false // A global, because this really is global for the process
 )
 
@@ -67,31 +66,6 @@ func RunUI() {
 		})
 	})
 
-	onUpdateNotification := func(updateState manager.UpdateState) {
-		if updateState == manager.UpdateStateUnknown {
-			return
-		}
-		mtw.Synchronize(func() {
-			switch updateState {
-			case manager.UpdateStateFoundUpdate:
-				mtw.UpdateFound()
-				if tray != nil && IsAdmin {
-					tray.UpdateFound()
-				}
-			case manager.UpdateStateUpdatesDisabledUnofficialBuild:
-				// An independent build does not use the upstream update feed.
-				// Keep the normal title instead of marking it as broken.
-			}
-		})
-	}
-	manager.IPCClientRegisterUpdateFound(onUpdateNotification)
-	go func() {
-		updateState, err := manager.IPCClientUpdateState()
-		if err == nil {
-			onUpdateNotification(updateState)
-		}
-	}()
-
 	if tray == nil {
 		win.ShowWindow(mtw.Handle(), win.SW_MINIMIZE)
 	}
@@ -105,7 +79,7 @@ func RunUI() {
 	if shouldQuitManagerWhenExiting {
 		_, err := manager.IPCClientQuit(true)
 		if err != nil {
-                        showErrorCustom(nil, l18n.Sprintf("Error Exiting AmneziaWG"), l18n.Sprintf("Unable to exit service due to: %v. You may want to stop AmneziaWG from the service manager.", err))
+			showErrorCustom(nil, l18n.Sprintf("Error Exiting AmneziaWG"), l18n.Sprintf("Unable to exit service due to: %v. You may want to stop AmneziaWG from the service manager.", err))
 		}
 	}
 }
