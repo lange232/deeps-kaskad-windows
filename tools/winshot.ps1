@@ -60,18 +60,20 @@ public static class WinShot {
 if ($Launch) { Start-Process -FilePath $Launch | Out-Null }
 
 $deadline = [DateTime]::UtcNow.AddSeconds($WaitSeconds)
-$process = $null
+$hwnd = [IntPtr]::Zero
+$processIds = @()
 while ([DateTime]::UtcNow -lt $deadline) {
-    $process = Get-Process -Name $ProcessName -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($process) {
-        $hwnd = [WinShot]::Largest([uint32]$process.Id)
-        if ($hwnd -ne [IntPtr]::Zero) { break }
+    # A service and its UI share the image name; only the desktop one has a window.
+    $processIds = @(Get-Process -Name $ProcessName -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+    foreach ($processId in $processIds) {
+        $candidate = [WinShot]::Largest([uint32]$processId)
+        if ($candidate -ne [IntPtr]::Zero) { $hwnd = $candidate; break }
     }
+    if ($hwnd -ne [IntPtr]::Zero) { break }
     Start-Sleep -Milliseconds 250
 }
-if (-not $process) { Note "process missing"; throw "Process $ProcessName is not running" }
-$hwnd = [WinShot]::Largest([uint32]$process.Id)
-if ($hwnd -eq [IntPtr]::Zero) { Note "no window for pid $($process.Id)"; throw "No visible window for $ProcessName (pid $($process.Id))" }
+if (-not $processIds.Count) { Note "process missing"; throw "Process $ProcessName is not running" }
+if ($hwnd -eq [IntPtr]::Zero) { Note "no window in pids $($processIds -join ',')"; throw "No visible window for $ProcessName" }
 
 [void][WinShot]::ShowWindow($hwnd, 9) # SW_RESTORE
 [void][WinShot]::BringWindowToTop($hwnd)

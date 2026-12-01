@@ -170,6 +170,11 @@ func main() {
 		if ui.RaiseUI() {
 			return
 		}
+		// A running Wails instance answers this even when the opt-in flag has
+		// been cleared since it started; without one the call returns at once.
+		if uiwails.Raise() {
+			return
+		}
 		checkForAdminGroup()
 		err := execElevatedManagerServiceInstaller()
 		if err != nil {
@@ -221,7 +226,11 @@ func main() {
 		if len(os.Args) != 2 {
 			usage()
 		}
-		go ui.WaitForRaiseUIThenQuit()
+		if ui.WailsUIEnabled() {
+			go uiwails.WaitForWindowThenQuit()
+		} else {
+			go ui.WaitForRaiseUIThenQuit()
+		}
 		err := manager.InstallManager()
 		if err != nil {
 			if err == manager.ErrManagerAlreadyRunning {

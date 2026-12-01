@@ -9,15 +9,22 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"deepskaskad/windows/kaskad"
 	"deepskaskad/windows/manager"
+	"deepskaskad/windows/ui/icon"
+	"deepskaskad/windows/version"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -116,7 +123,7 @@ func selectPrimary(name string) error {
 	return errors.New("tunnel not found")
 }
 
-func apiHandler(currentApp func() *application.App) http.Handler {
+func apiHandler(quit func()) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/state", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -154,12 +161,7 @@ func apiHandler(currentApp func() *application.App) http.Handler {
 	})
 	mux.HandleFunc("/api/quit", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
-		go func() {
-			_, _ = manager.IPCClientQuit(false)
-			if app := currentApp(); app != nil {
-				app.Quit()
-			}
-		}()
+		go quit()
 	})
 	return mux
 }
@@ -167,48 +169,131 @@ func apiHandler(currentApp func() *application.App) http.Handler {
 // Run starts the Wails application. It must be called on the UI goroutine after
 // manager.InitializeIPCClient.
 func Run() error {
-	static, err := fs.Sub(assets, "assets")
+	instance, alreadyRunning, err := acquireInstance()
 	if err != nil {
 		return err
 	}
-	files := http.FileServer(http.FS(static))
-
-	logPath := filepath.Join(os.Getenv("LOCALAPPDATA"), "deeps-kaskad-wails.log")
-	logFile, err := os.Create(logPath)
-	if err != nil {
-		logFile, _ = os.Create(filepath.Join(os.TempDir(), "deeps-kaskad-wails.log"))
+	if alreadyRunning {
+		// A UI process for this session already owns the mutex. Bring its
+		// window up instead of opening a second one.
+		raiseExistingInstance(5 * time.Second)
+		return nil
 	}
-	logger := slog.New(slog.NewTextHandler(logFile, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	defer instance.release()
 
-	var app *application.App
-	api := apiHandler(func() *application.App { return app })
+	logger, closeLog := newLogger()
+	defer closeLog()
+
+	holder := &windowHolder{}
+	var (
+		app      *application.App
+		quitting atomic.Bool
+	)
+	requestQuit := func() {
+		if !quitting.CompareAndSwap(false, true) {
+			return
+		}
+		logger.Info("quit requested")
+		// Save before talking to the manager: the service kills its UI
+		// processes as part of shutting down.
+		holder.saveGeometry()
+		if _, err := manager.IPCClientQuit(true); err != nil {
+			logger.Warn("cannot stop the manager service", "error", err)
+		}
+		if app != nil {
+			app.Quit()
+		}
+	}
+
+	stopRaise := startRaiseServer(func() {
+		if window := holder.waitCurrent(3 * time.Second); window != nil {
+			raiseWindow(window)
+		}
+	}, logger)
+	defer stopRaise()
+
 	app = application.New(application.Options{
-		Name:        "DEEPS KASKAD",
+		Name:        version.ProductName,
 		Description: "DEEPS KASKAD VPN client",
+		Icon:        icon.Product(),
 		Logger:      logger,
-		LogLevel:    slog.LevelDebug,
+		LogLevel:    slog.LevelInfo,
 		Assets: application.AssetOptions{
-			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if strings.HasPrefix(r.URL.Path, "/api/") {
-					api.ServeHTTP(w, r)
-					return
-				}
-				files.ServeHTTP(w, r)
-			}),
+			Handler: assetHandler(apiHandler(requestQuit)),
+		},
+		OnShutdown: func() {
+			holder.saveGeometry()
 		},
 	})
-	logger.Info("creating window")
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:            "DEEPS KASKAD",
-		Width:            980,
-		Height:           700,
-		MinWidth:         780,
-		MinHeight:        520,
-		InitialPosition:  application.WindowCentered,
-		BackgroundColour: application.NewRGB(0x24, 0x24, 0x24),
+
+	tray := newTrayController(app, holder, logger, requestQuit)
+	tray.start()
+	defer tray.stop()
+
+	managerStopping := manager.IPCClientRegisterManagerStopping(func() {
+		// The service is going away, so there is nothing left to stop; just
+		// leave the event loop.
+		if quitting.CompareAndSwap(false, true) && app != nil {
+			logger.Info("manager service stopped")
+			app.Quit()
+		}
 	})
-	logger.Info("starting event loop")
+	defer managerStopping.Unregister()
+
+	createWindow(app, holder, logger, &quitting)
+
+	logger.Info("starting the Wails event loop")
 	err = app.Run()
-	logger.Error("event loop stopped", "error", err)
+	logger.Info("the Wails event loop stopped", "error", err)
 	return err
+}
+
+// assetHandler serves the embedded frontend and routes API calls to the
+// in-process manager client.
+func assetHandler(api http.Handler) http.Handler {
+	static, err := fs.Sub(assets, "assets")
+	if err != nil {
+		return api
+	}
+	files := http.FileServer(http.FS(static))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			api.ServeHTTP(w, r)
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
+}
+
+// newLogger writes one log file per UI process. Nothing secret is logged: the
+// records describe window and tray events, never account data or tunnel
+// configuration.
+func newLogger() (*slog.Logger, func()) {
+	path, file := openLogFile()
+	if file == nil {
+		return slog.New(slog.NewTextHandler(io.Discard, nil)), func() {}
+	}
+	logger := slog.New(slog.NewTextHandler(file, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	logger.Info("Wails interface starting",
+		"version", version.Number, "pid", os.Getpid(), "log", path)
+	return logger, func() { _ = file.Close() }
+}
+
+func openLogFile() (string, *os.File) {
+	directory := os.Getenv("LOCALAPPDATA")
+	if directory == "" {
+		directory = os.TempDir()
+	}
+	name := fmt.Sprintf("deeps-kaskad-wails-%s-%d.log", time.Now().Format("20060102-150405"), os.Getpid())
+	path := filepath.Join(directory, name)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err == nil {
+		return path, file
+	}
+	path = filepath.Join(os.TempDir(), name)
+	file, err = os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return path, nil
+	}
+	return path, file
 }
