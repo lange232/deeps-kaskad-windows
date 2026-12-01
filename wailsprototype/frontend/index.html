@@ -7,36 +7,20 @@
 <style>
   :root {
     --background: #242424;
-    --surface: #1e1e1e;
     --card: #2e2e2e;
     --stroke: #464646;
     --text: #f2f2f2;
     --muted: #b8b8b8;
     --accent: #fab283;
     --green: #9bd298;
-    --blue: #a3cefa;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
-  body {
-    background: var(--background);
-    color: var(--text);
-    font: 14px "Segoe UI", "Noto Sans", sans-serif;
-    overflow: hidden;
-  }
+  body { background: var(--background); color: var(--text); font: 14px "Segoe UI", "Noto Sans", sans-serif; overflow: hidden; }
   .shell { display: flex; height: 100%; }
-  .sidebar {
-    width: 200px; flex: none; background: #161616;
-    border-right: 1px solid #393939;
-    display: flex; flex-direction: column; padding: 18px 12px;
-    gap: 6px;
-  }
-  .nav-item {
-    padding: 10px 12px; color: var(--muted); border-left: 2px solid transparent;
-    cursor: default; font-size: 14px;
-  }
+  .sidebar { width: 200px; flex: none; background: #161616; border-right: 1px solid #393939; display: flex; flex-direction: column; padding: 18px 12px; gap: 6px; }
+  .nav-item { padding: 10px 12px; color: var(--muted); border-left: 2px solid transparent; }
   .nav-item.active { background: #303030; color: var(--text); border-left-color: var(--accent); }
-  .nav-item.advanced { display: flex; justify-content: space-between; }
   .account { margin-top: auto; padding-top: 14px; border-top: 1px solid #393939; }
   .account-label { color: var(--accent); font-size: 11px; letter-spacing: 1.1px; font-weight: 600; }
   .account-mail { color: var(--muted); font-size: 13px; margin-top: 6px; }
@@ -45,23 +29,18 @@
   .status { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
   .dot { color: var(--green); font-size: 16px; line-height: 1; }
   .status-main { color: var(--green); font-size: 16px; font-weight: 600; }
+  .status-main.off { color: var(--muted); }
   .status-meta { color: var(--muted); font-size: 13px; }
-  .hero {
-    display: flex; justify-content: space-between; gap: 16px;
-    background: var(--card); border: 1px solid var(--stroke);
-    padding: 14px 16px; margin: 12px 0 18px;
-  }
+  .hero { display: flex; justify-content: space-between; gap: 16px; background: var(--card); border: 1px solid var(--stroke); padding: 14px 16px; margin: 12px 0 18px; }
   .hero .actions { display: flex; flex-direction: column; gap: 8px; min-width: 190px; }
   button { font: inherit; color: var(--text); background: #343434; border: 1px solid #505050; padding: 8px 12px; cursor: default; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #211911; font-weight: 600; }
   button.quiet { background: transparent; border-color: transparent; color: var(--text); }
+  button:disabled { color: #969696; }
   .row-buttons { display: flex; gap: 8px; justify-content: flex-end; }
   h2 { font-size: 11px; letter-spacing: 1.1px; color: var(--muted); font-weight: 600; margin: 18px 0 6px; }
   .card { background: var(--card); border: 1px solid var(--stroke); }
-  .list-row {
-    display: flex; align-items: center; gap: 12px;
-    padding: 12px 14px; border-bottom: 1px solid var(--stroke);
-  }
+  .list-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--stroke); }
   .list-row:last-child { border-bottom: none; }
   .list-row .name { flex: 1; }
   .list-row .meta { color: var(--muted); font-size: 13px; }
@@ -74,65 +53,56 @@
   .note { color: var(--muted); font-size: 13px; margin-bottom: 4px; }
   .apps-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--stroke); }
   .apps-row:last-child { border-bottom: none; }
-  .apps-row .path { color: var(--muted); font-size: 12px; }
+  .apps-row .path { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
   .icon { width: 20px; height: 20px; border: 1px solid #5a5a5a; flex: none; }
   .footer { display: flex; justify-content: space-between; margin-top: 12px; }
+  .error { color: var(--accent); font-size: 13px; margin-top: 8px; min-height: 16px; }
 </style>
 </head>
 <body>
 <div class="shell">
   <aside class="sidebar">
-    <div class="nav-item active">omega</div>
+    <div class="nav-item active" id="nav-tunnel">—</div>
     <div class="nav-item">Devices</div>
     <div class="nav-item">Advanced</div>
     <div class="account">
       <div class="account-label">ACCOUNT</div>
-      <div class="account-mail">user@example.org</div>
-      <div class="account-mail">Session until 30.12 12:01</div>
+      <div class="account-mail" id="account">—</div>
+      <div class="account-mail" id="session"></div>
     </div>
   </aside>
 
   <main class="content">
-    <h1>omega</h1>
+    <h1 id="title">—</h1>
     <div class="status">
-      <span class="dot">●</span><span class="status-main">VPN connected</span>
-      <span class="status-meta">Current exit: sasha-dude · Finland</span>
-      <span class="status-meta">Last handshake: 39 s ago</span>
+      <span class="dot" id="status-dot">●</span>
+      <span class="status-main" id="status">Loading…</span>
+      <span class="status-meta" id="exit"></span>
+      <span class="status-meta" id="handshake"></span>
     </div>
 
     <div class="hero">
       <div>
-        <div class="status-meta">Tunnel: omega</div>
-        <div class="status-meta">IPv4: 10.204.0.8</div>
+        <div class="status-meta" id="hero-tunnel"></div>
+        <div class="status-meta" id="hero-ip"></div>
       </div>
       <div class="actions">
-        <button class="primary">Disconnect</button>
+        <button class="primary" id="connect">Connect</button>
         <div class="row-buttons">
-          <button class="quiet">Edit</button>
+          <button class="quiet" id="edit">Edit</button>
           <button class="quiet">Refresh</button>
         </div>
       </div>
     </div>
 
-    <h2>INTERNET EXITS · 3</h2>
-    <div class="card">
-      <div class="list-row"><span class="dot">●</span><span class="name">sasha-dude · Finland</span><span class="meta">15 ms · Active</span><button class="quiet">⇥</button></div>
-      <div class="list-row"><span class="dot" style="color:#9bd298">●</span><span class="name">koit · Estonia</span><span class="meta">45 ms</span><button class="quiet">⇥</button></div>
-      <div class="list-row"><span class="dot" style="color:#fab283">●</span><span class="name">tucana · Netherlands</span><span class="meta">38 ms</span><button class="quiet">⇥</button></div>
-    </div>
+    <h2 id="exits-title">INTERNET EXITS</h2>
+    <div class="card" id="exits"></div>
 
-    <h2>SUBNETS · 1</h2>
-    <div class="card">
-      <div class="list-row"><span class="name">laba</span><span class="meta">10.204.0.0/24</span><span class="meta">Off</span><span class="toggle off"></span></div>
-    </div>
+    <h2 id="subnets-title">SUBNETS</h2>
+    <div class="card" id="subnets"></div>
 
-    <h2>ROUTES THROUGH VPN · 5</h2>
-    <div class="card">
-      <div class="list-row"><span class="name">Full tunnel</span><span class="meta">Send all traffic through the VPN</span><span class="toggle"></span></div>
-      <div class="list-row"><span class="name">Claude (Anthropic)</span><span class="meta">1 prefix</span><span class="toggle off"></span></div>
-      <div class="list-row"><span class="name">Cloudflare</span><span class="meta">15 prefixes</span><span class="toggle off"></span></div>
-      <div class="list-row"><span class="name">Shared internal host</span><span class="meta">All apps · 10.80.0.1/32</span><span class="toggle"></span></div>
-    </div>
+    <h2 id="routes-title">ROUTES THROUGH VPN</h2>
+    <div class="card" id="routes"></div>
 
     <h2>APPLICATION ROUTING</h2>
     <div class="card settings-card">
@@ -141,18 +111,99 @@
       <div class="setting"><span>Only selected apps use VPN (experimental)</span><span class="toggle"></span></div>
     </div>
 
-    <h2>APPLICATIONS</h2>
-    <div class="card">
-      <div class="apps-row"><span class="icon"></span><span class="name">Battle.net</span><span class="path">C:\Program Files (x86)\Battle.net\Battle.net.exe</span><span class="toggle"></span></div>
-      <div class="apps-row"><span class="icon"></span><span class="name">Telegram</span><span class="path">C:\Users\lange\AppData\Roaming\Telegram Desktop\Telegram.exe</span><span class="toggle"></span></div>
-      <div class="apps-row"><span class="icon"></span><span class="name">World of Warcraft Launcher</span><span class="path">G:\Games\World of Warcraft\_retail_\Launcher.exe</span><span class="toggle off"></span></div>
-    </div>
+    <h2 id="apps-title">APPLICATIONS</h2>
+    <div class="card" id="apps"></div>
 
     <div class="footer">
       <button>Add apps…</button>
       <button class="primary">Apply</button>
     </div>
+    <div class="error" id="error"></div>
   </main>
 </div>
+
+<script>
+const el = (id) => document.getElementById(id);
+
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function row(inner) {
+  const div = document.createElement('div');
+  div.className = 'list-row';
+  div.innerHTML = inner;
+  return div;
+}
+
+function render(state) {
+  el('title').textContent = state.tunnel || 'No tunnel selected';
+  el('nav-tunnel').textContent = state.tunnel || 'No tunnel selected';
+  el('account').textContent = state.account || 'Not signed in';
+  el('session').textContent = state.session || '';
+  el('hero-tunnel').textContent = state.tunnel ? 'Tunnel: ' + state.tunnel : '';
+  el('hero-ip').textContent = 'IPv4: 10.204.0.8';
+
+  const status = el('status');
+  status.textContent = state.connected ? 'VPN connected' : 'VPN disconnected';
+  status.classList.toggle('off', !state.connected);
+  el('status-dot').style.color = state.connected ? 'var(--green)' : 'var(--muted)';
+  el('exit').textContent = state.connected && state.exit ? 'Current exit: ' + state.exit : '';
+  el('handshake').textContent = state.handshake || '';
+  el('connect').textContent = state.connected ? 'Disconnect' : 'Connect';
+
+  el('exits-title').textContent = 'INTERNET EXITS · ' + state.exits.length;
+  el('exits').replaceChildren(...state.exits.map((exit) => row(
+    '<span class="dot" style="color:' + esc(exit.color) + '">●</span>' +
+    '<span class="name">' + esc(exit.name) + '</span>' +
+    '<span class="meta">' + esc(exit.meta) + '</span>' +
+    '<button class="quiet">→</button>')));
+
+  el('subnets-title').textContent = 'SUBNETS · ' + state.subnets.length;
+  el('subnets').replaceChildren(...state.subnets.map((subnet) => row(
+    '<span class="name">' + esc(subnet.name) + '</span>' +
+    '<span class="meta">' + esc(subnet.routes) + '</span>' +
+    '<span class="toggle' + (subnet.enabled ? '' : ' off') + '"></span>')));
+
+  el('routes-title').textContent = 'ROUTES THROUGH VPN · ' + state.routes.length;
+  el('routes').replaceChildren(...state.routes.map((route) => row(
+    '<span class="name">' + esc(route.name) + '</span>' +
+    '<span class="meta">' + esc(route.meta) + '</span>' +
+    '<span class="toggle' + (route.enabled ? '' : ' off') + '"></span>')));
+
+  el('apps-title').textContent = 'APPLICATIONS · ' + state.apps.length;
+  el('apps').replaceChildren(...state.apps.map((app) => row(
+    '<span class="icon"></span>' +
+    '<span class="name">' + esc(app.name) + '</span>' +
+    '<span class="path">' + esc(app.path) + '</span>' +
+    '<span class="toggle' + (app.enabled ? '' : ' off') + '"></span>')));
+}
+
+async function refresh() {
+  try {
+    const response = await fetch('/api/state', {cache: 'no-store'});
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    render(await response.json());
+    el('error').textContent = '';
+  } catch (err) {
+    el('error').textContent = 'Backend unavailable: ' + err.message;
+  }
+}
+
+el('connect').addEventListener('click', async () => {
+  el('connect').disabled = true;
+  try {
+    const response = await fetch('/api/toggle', {method: 'POST'});
+    if (response.ok) render(await response.json());
+  } catch (err) {
+    el('error').textContent = 'Cannot change the tunnel: ' + err.message;
+  } finally {
+    el('connect').disabled = false;
+  }
+});
+
+refresh();
+setInterval(() => { if (!document.hidden) refresh(); }, 2000);
+</script>
 </body>
 </html>
