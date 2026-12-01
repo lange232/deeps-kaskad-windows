@@ -47,6 +47,8 @@ type State struct {
 	Subnets SubnetsSection `json:"subnets"`
 	Routes  RoutesSection  `json:"routes"`
 	Apps    AppsSection    `json:"apps"`
+
+	Advanced Advanced `json:"advanced"`
 }
 
 // Confirm asks the frontend to confirm an operation that reconnects the VPN.
@@ -81,10 +83,14 @@ type Primary struct {
 	Note string `json:"note,omitempty"`
 }
 
-// Tunnel is one local profile in the primary-tunnel selector.
+// Tunnel is one local profile in the primary-tunnel selector and the sidebar.
 type Tunnel struct {
 	Name  string `json:"name"`
 	State string `json:"state"`
+	// Own marks this PC's panel profile.
+	Own bool `json:"own,omitempty"`
+	// Primary marks the profile the dashboard connects.
+	Primary bool `json:"primary,omitempty"`
 }
 
 // Section is the shared part of every dashboard section.

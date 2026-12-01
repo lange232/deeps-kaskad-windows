@@ -48,12 +48,22 @@ type dashboardHost struct {
 	own        kaskad.Config
 
 	// Local profiles and the resolved primary tunnel.
-	tunnels    []manager.Tunnel
-	tunnelKeys map[string]string
-	local      *manager.Tunnel
-	localState manager.TunnelState
-	profile    *dashboard.Profile
-	profileID  string
+	tunnels      []manager.Tunnel
+	tunnelStates map[string]manager.TunnelState
+	tunnelKeys   map[string]string
+	local        *manager.Tunnel
+	localState   manager.TunnelState
+	profile      *dashboard.Profile
+	profileID    string
+
+	// Advanced page.
+	advancedSelected     string
+	advancedDetails      *dashboard.TunnelDetails
+	advancedNotice       *dashboard.Message
+	driverEnablePending  bool
+	driverDisablePending bool
+	driverStatus         dashboard.DriverStatus
+	driverChecked        time.Time
 
 	// Panel data. panelBusy guards the refresh goroutine; panelErr keeps the
 	// last failure visible without discarding the last known rows.
@@ -91,12 +101,13 @@ type dashboardHost struct {
 
 func newDashboardHost(app *application.App, logger *slog.Logger, isAdmin bool, quit func(), window func() *application.WebviewWindow) *dashboardHost {
 	return &dashboardHost{
-		app:        app,
-		logger:     logger,
-		isAdmin:    isAdmin,
-		quit:       quit,
-		window:     window,
-		tunnelKeys: make(map[string]string),
+		app:          app,
+		logger:       logger,
+		isAdmin:      isAdmin,
+		quit:         quit,
+		window:       window,
+		tunnelKeys:   make(map[string]string),
+		tunnelStates: make(map[string]manager.TunnelState),
 	}
 }
 
@@ -206,18 +217,27 @@ func (host *dashboardHost) refreshLocal() {
 	}
 	keys := host.knownKeys(tunnels)
 
+	states := make(map[string]manager.TunnelState, len(tunnels))
+	for index := range tunnels {
+		value, err := tunnels[index].State()
+		if err != nil {
+			value = manager.TunnelUnknown
+		}
+		states[tunnels[index].Name] = value
+	}
+
 	name, key := settings.MainTunnelName, settings.MainTunnelKey
 	if panel {
 		name, key = settings.OwnTunnelName, settings.OwnTunnelKey
 	}
 	local := findTunnel(tunnels, keys, name, key)
 	state := manager.TunnelUnknown
+	if local != nil {
+		state = states[local.Name]
+	}
 	var profile *dashboard.Profile
 	profileKey := ""
 	if local != nil {
-		if value, err := local.State(); err == nil {
-			state = value
-		}
 		if stored, err := local.StoredConfig(); err == nil {
 			profile = profileFromConfig(stored)
 			if storedKey := stored.Interface.PrivateKey.Public().String(); key == "" || storedKey == key {
@@ -231,6 +251,30 @@ func (host *dashboardHost) refreshLocal() {
 	}
 
 	host.mu.Lock()
+	advancedWas := host.advancedSelected
+	advancedName := advancedWas
+	host.mu.Unlock()
+	if advancedName == "" || !tunnelExists(tunnels, advancedName) {
+		advancedName = ""
+		if local != nil {
+			advancedName = local.Name
+		} else if len(tunnels) > 0 {
+			advancedName = tunnels[0].Name
+		}
+	}
+	var details *dashboard.TunnelDetails
+	if selected := findTunnel(tunnels, keys, advancedName, ""); selected != nil {
+		stored, err := selected.StoredConfig()
+		if err == nil {
+			live := stored
+			if runtimeConfig, runtimeErr := selected.RuntimeConfig(); runtimeErr == nil {
+				live = runtimeConfig
+			}
+			details = tunnelDetails(selected.Name, states[selected.Name], stored, live, settings, host.isAdmin)
+		}
+	}
+
+	host.mu.Lock()
 	defer host.mu.Unlock()
 	// Discard the result when the selection changed while it was being read.
 	if host.settings.MainTunnelSource != settings.MainTunnelSource ||
@@ -240,7 +284,13 @@ func (host *dashboardHost) refreshLocal() {
 		return
 	}
 	host.tunnels = tunnels
+	host.tunnelStates = states
 	host.local, host.localState = local, state
+	// A selection made while the profiles were being read wins.
+	if host.advancedSelected == advancedWas {
+		host.advancedSelected = advancedName
+		host.advancedDetails = details
+	}
 	if panel && local != nil && (host.settings.OwnTunnelName != local.Name || profileKey != "" && host.settings.OwnTunnelKey != profileKey) {
 		host.settings.OwnTunnelName = local.Name
 		if profileKey != "" {
@@ -290,6 +340,15 @@ func (host *dashboardHost) knownKeys(tunnels []manager.Tunnel) map[string]string
 		host.mu.Unlock()
 	}
 	return keys
+}
+
+func tunnelExists(tunnels []manager.Tunnel, name string) bool {
+	for index := range tunnels {
+		if strings.EqualFold(tunnels[index].Name, name) {
+			return true
+		}
+	}
+	return false
 }
 
 func findTunnel(tunnels []manager.Tunnel, keys map[string]string, name, key string) *manager.Tunnel {
@@ -471,11 +530,12 @@ func (host *dashboardHost) snapshot() dashboard.State {
 	}
 	state.Primary = primary
 
-	primaryState := stateToken(host.localState)
 	for _, tunnel := range host.tunnels {
-		entry := dashboard.Tunnel{Name: tunnel.Name}
-		if host.local != nil && strings.EqualFold(host.local.Name, tunnel.Name) {
-			entry.State = primaryState
+		entry := dashboard.Tunnel{
+			Name:    tunnel.Name,
+			State:   stateToken(host.tunnelStates[tunnel.Name]),
+			Own:     host.settings.OwnTunnelName != "" && strings.EqualFold(tunnel.Name, host.settings.OwnTunnelName),
+			Primary: strings.EqualFold(tunnel.Name, host.primaryName()),
 		}
 		state.Tunnels = append(state.Tunnels, entry)
 	}
@@ -548,6 +608,26 @@ func (host *dashboardHost) snapshot() dashboard.State {
 		state.Exits.Error = problemOrNil(host.panelErr)
 	}
 	state.Primary.ExitSummary = dashboard.ExitLabel(host.exits.Rows)
+
+	advanced := dashboard.Advanced{
+		Selected: host.advancedSelected,
+		Details:  host.advancedDetails,
+		Notice:   host.advancedNotice,
+		Driver:   host.driverStatusLocked(),
+	}
+	for _, tunnel := range host.tunnels {
+		tunnelState := host.tunnelStates[tunnel.Name]
+		own := host.settings.OwnTunnelName != "" && strings.EqualFold(tunnel.Name, host.settings.OwnTunnelName)
+		advanced.Tunnels = append(advanced.Tunnels, dashboard.AdvancedTunnel{
+			Name:       tunnel.Name,
+			State:      stateToken(tunnelState),
+			Own:        own,
+			Primary:    strings.EqualFold(tunnel.Name, host.primaryName()),
+			CanConnect: tunnelState == manager.TunnelStarted || tunnelState == manager.TunnelStopped,
+			CanDelete:  host.isAdmin && !own,
+		})
+	}
+	state.Advanced = advanced
 	return state
 }
 

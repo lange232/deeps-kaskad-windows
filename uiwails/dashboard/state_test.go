@@ -36,6 +36,13 @@ func TestStateJSONShape(t *testing.T) {
 			Rows:             []App{{Path: `C:\Apps\a.exe`, Name: "a", Enabled: true, Changed: true}},
 		},
 		Confirm: &Confirm{Section: "routes", Message: "Reconnect?"},
+		Advanced: Advanced{
+			Selected: "office",
+			Details:  &TunnelDetails{Name: "office", State: "connected", Handshake: "12s", Traffic: "1.0 KiB"},
+			Driver:   DriverStatus{Certificate: "installed", TestMode: "active"},
+			Notice:   &Message{Kind: MessageInfo, Message: "Imported 1 tunnel."},
+		},
+		Tunnels: []Tunnel{{Name: "office", State: "connected", Own: true, Primary: true}},
 	}
 
 	data, err := json.Marshal(state)
@@ -47,7 +54,7 @@ func TestStateJSONShape(t *testing.T) {
 		t.Fatalf("Unmarshal: %v", err)
 	}
 
-	assertKeys(t, document, "language", "mode", "signedIn", "isAdmin", "primary", "tunnels", "exits", "subnets", "routes", "apps", "confirm")
+	assertKeys(t, document, "language", "mode", "signedIn", "isAdmin", "primary", "tunnels", "exits", "subnets", "routes", "apps", "confirm", "advanced")
 
 	exits, _ := document["exits"].(map[string]any)
 	assertKeys(t, exits, "available", "loaded", "editable", "dirty", "canApply", "rows")
@@ -68,6 +75,20 @@ func TestStateJSONShape(t *testing.T) {
 
 	confirm, _ := document["confirm"].(map[string]any)
 	assertKeys(t, confirm, "section", "message")
+
+	advanced, _ := document["advanced"].(map[string]any)
+	assertKeys(t, advanced, "selected", "tunnels", "details", "driver", "notice")
+	details, _ := advanced["details"].(map[string]any)
+	assertKeys(t, details, "name", "state", "handshake", "txBytes", "rxBytes", "traffic", "canConnect", "canDelete", "canMakePrimary")
+	driver, _ := advanced["driver"].(map[string]any)
+	assertKeys(t, driver, "certificate", "testMode", "secureBoot", "driverInstalled", "ready", "canSetup", "canRollback")
+
+	tunnels, _ := document["tunnels"].([]any)
+	if len(tunnels) != 1 {
+		t.Fatalf("tunnels = %v", tunnels)
+	}
+	tunnel, _ := tunnels[0].(map[string]any)
+	assertKeys(t, tunnel, "name", "state", "own", "primary")
 }
 
 func assertKeys(t *testing.T, document map[string]any, keys ...string) {

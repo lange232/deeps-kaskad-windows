@@ -6,12 +6,9 @@
 package ui
 
 import (
-	"archive/zip"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -19,6 +16,7 @@ import (
 
 	"deepskaskad/windows/l18n"
 	"deepskaskad/windows/manager"
+	"deepskaskad/windows/tunnelfiles"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 )
 
@@ -329,56 +327,7 @@ func (tp *TunnelsPage) importFiles(paths []string) {
 				walk.MsgBox(tp.Form(), title, message, flags)
 			})
 		}
-		type unparsedConfig struct {
-			Name   string
-			Config string
-		}
-
-		var (
-			unparsedConfigs []unparsedConfig
-			lastErr         error
-		)
-
-		for _, path := range paths {
-			switch strings.ToLower(filepath.Ext(path)) {
-			case ".conf":
-				textConfig, err := os.ReadFile(path)
-				if err != nil {
-					lastErr = err
-					continue
-				}
-				unparsedConfigs = append(unparsedConfigs, unparsedConfig{Name: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), Config: string(textConfig)})
-			case ".zip":
-				// 1 .conf + 1 error .zip edge case?
-				r, err := zip.OpenReader(path)
-				if err != nil {
-					lastErr = err
-					continue
-				}
-
-				for _, f := range r.File {
-					if strings.ToLower(filepath.Ext(f.Name)) != ".conf" {
-						continue
-					}
-
-					rc, err := f.Open()
-					if err != nil {
-						lastErr = err
-						continue
-					}
-					textConfig, err := io.ReadAll(rc)
-					rc.Close()
-					if err != nil {
-						lastErr = err
-						continue
-					}
-					unparsedConfigs = append(unparsedConfigs, unparsedConfig{Name: strings.TrimSuffix(filepath.Base(f.Name), filepath.Ext(f.Name)), Config: string(textConfig)})
-				}
-
-				r.Close()
-			}
-		}
-
+		unparsedConfigs, lastErr := tunnelfiles.Read(paths)
 		if lastErr != nil || unparsedConfigs == nil {
 			if lastErr == nil {
 				lastErr = errors.New(l18n.Sprintf("no configuration files were found"))
@@ -409,7 +358,7 @@ func (tp *TunnelsPage) importFiles(paths []string) {
 				lastErr = errors.New(l18n.Sprintf("Another tunnel already exists with the name ‘%s’", unparsedConfig.Name))
 				continue
 			}
-			config, err := conf.FromWgQuickWithUnknownEncoding(unparsedConfig.Config, unparsedConfig.Name)
+			config, err := conf.FromWgQuickWithUnknownEncoding(unparsedConfig.Text, unparsedConfig.Name)
 			if err != nil {
 				lastErr = err
 				continue
@@ -439,25 +388,15 @@ func (tp *TunnelsPage) importFiles(paths []string) {
 
 func (tp *TunnelsPage) exportTunnels(filePath string) {
 	writeFileWithOverwriteHandling(tp.Form(), filePath, func(file *os.File) error {
-		writer := zip.NewWriter(file)
-
+		entries := make([]tunnelfiles.Entry, 0, len(tp.listView.model.tunnels))
 		for _, tunnel := range tp.listView.model.tunnels {
 			cfg, err := tunnel.StoredConfig()
 			if err != nil {
 				return fmt.Errorf("onExportTunnels: tunnel.StoredConfig failed: %w", err)
 			}
-
-			w, err := writer.Create(tunnel.Name + ".conf")
-			if err != nil {
-				return fmt.Errorf("onExportTunnels: writer.Create failed: %w", err)
-			}
-
-			if _, err := w.Write(([]byte)(cfg.ToWgQuick())); err != nil {
-				return fmt.Errorf("onExportTunnels: cfg.ToWgQuick failed: %w", err)
-			}
+			entries = append(entries, tunnelfiles.Entry{Name: tunnel.Name, Text: cfg.ToWgQuick()})
 		}
-
-		return writer.Close()
+		return tunnelfiles.WriteZip(file, entries)
 	})
 }
 

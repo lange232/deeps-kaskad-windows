@@ -23,7 +23,39 @@
   .side-value { margin-top: 6px; word-break: break-word; }
   .side-muted { color: var(--muted); font-size: 12px; margin-top: 4px; }
   .spacer { flex: 1; }
+  .nav { display: flex; flex-direction: column; gap: 2px; }
+  .nav-item { text-align: left; background: transparent; border: none; border-left: 2px solid transparent; color: var(--muted); padding: 9px 10px; }
+  .nav-item:hover:not(.active) { color: var(--text); }
+  .nav-item.active { background: #303030; color: var(--text); border-left-color: var(--accent); }
+  .side-tunnels { display: flex; flex-direction: column; gap: 1px; max-height: 42vh; overflow-y: auto; }
+  .side-tunnel { display: flex; align-items: center; gap: 8px; text-align: left; background: transparent; border: none; color: var(--muted); padding: 6px 10px; }
+  .side-tunnel:hover { color: var(--text); }
+  .side-tunnel.active { color: var(--text); }
+  .side-tunnel .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .subtabs { display: flex; gap: 4px; border-bottom: 1px solid var(--stroke); }
+  .subtab { background: transparent; border: 1px solid transparent; border-bottom: none; color: var(--muted); padding: 8px 14px; }
+  .subtab.active { background: var(--card); border-color: var(--stroke); color: var(--text); }
+  .adv-layout { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 0; }
+  .adv-list { border-right: 1px solid var(--stroke); }
+  .adv-details { padding: 12px 14px; }
+  .detail-grid { display: grid; grid-template-columns: 104px 1fr; gap: 6px 10px; font-size: 13px; }
+  .detail-grid dt { color: var(--muted); }
+  .detail-grid dd { margin: 0; overflow-wrap: anywhere; }
+  .detail-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 14px; }
+  .log { margin: 0; padding: 12px 14px; min-height: 340px; max-height: 62vh; overflow: auto; background: #1c1c1c; font: 12px/1.45 Consolas, "Cascadia Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+  .notice { border: 1px solid var(--stroke); padding: 9px 12px; margin-bottom: 12px; }
+  .notice.warning { border-color: var(--warn); color: #ffd2bd; }
+  .notice.info { border-color: var(--blue); color: #cfe3ff; }
+  .side-label { margin-top: 4px; }
+  button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  @media (max-width: 860px) {
+    .adv-layout { grid-template-columns: 1fr; }
+    .adv-list { border-right: none; border-bottom: 1px solid var(--stroke); }
+  }
   .content { flex: 1; min-width: 0; padding: 20px 26px 32px; display: flex; flex-direction: column; gap: 14px; }
+  #dashboardView, #advancedView { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  #dashboardView[hidden], #advancedView[hidden] { display: none; }
+  #advancedNotice:empty { display: none; }
   .hero { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; border: 1px solid var(--stroke); background: var(--card); padding: 16px 18px; }
   h1 { font-size: 24px; margin: 0 0 6px; font-weight: 600; }
   .status { display: flex; align-items: baseline; gap: 8px; }
@@ -110,11 +142,18 @@
       <div class="side-value" id="accountEmail">—</div>
       <div class="side-muted" id="accountSession"></div>
     </div>
+    <nav class="nav" id="mainNav">
+      <button class="nav-item active" data-action="show-dashboard" id="navDashboard">Dashboard</button>
+      <button class="nav-item" data-action="show-advanced" id="navAdvanced">Advanced</button>
+    </nav>
+    <div class="side-label" id="sidebarTunnelsLabel">TUNNELS</div>
+    <div class="side-tunnels" id="sidebarTunnels"></div>
     <div class="spacer"></div>
     <div class="side-muted" id="versionLine">Wails UI</div>
   </aside>
 
   <main class="content">
+    <div id="dashboardView">
     <section class="hero">
       <div style="min-width:0">
         <h1 id="tunnelTitle">—</h1>
@@ -179,6 +218,46 @@
       </div>
       <div class="section-body" id="appsBody"></div>
     </section>
+    </div>
+
+    <div id="advancedView" hidden>
+      <div class="subtabs">
+        <button class="subtab active" data-action="advanced-tunnels" id="tabTunnels">Tunnels</button>
+        <button class="subtab" data-action="advanced-log" id="tabLog">Log</button>
+        <button class="subtab" data-action="advanced-driver" id="tabDriver">Test driver</button>
+      </div>
+      <div id="advancedNotice"></div>
+
+      <section class="section" id="advTunnels">
+        <div class="section-head">
+          <div class="section-title" id="advTunnelsTitle">TUNNELS</div>
+          <span class="muted" id="advTunnelsHint"></span>
+          <button data-action="advanced-import" id="advImport">—</button>
+          <button data-action="advanced-export" id="advExport">—</button>
+        </div>
+        <div class="adv-layout">
+          <div class="section-body adv-list" id="advTunnelList"></div>
+          <div class="adv-details" id="advTunnelDetails"></div>
+        </div>
+      </section>
+
+      <section class="section" id="advLog" hidden>
+        <div class="section-head">
+          <div class="section-title" id="advLogTitle">LOG</div>
+          <span class="muted" id="advLogStatus"></span>
+          <button data-action="advanced-log-copy" id="logCopy">—</button>
+          <button data-action="advanced-log-save" id="logSave">—</button>
+        </div>
+        <pre class="log" id="logView"></pre>
+      </section>
+
+      <section class="section" id="advDriver" hidden>
+        <div class="section-head">
+          <div class="section-title" id="advDriverTitle">TEST DRIVER</div>
+        </div>
+        <div class="section-body" id="advDriverBody"></div>
+      </section>
+    </div>
   </main>
 </div>
 
@@ -203,6 +282,14 @@ let uiError = '';
 let editor = null; // {split, presets:Set, custom:[{name,icon,prefixes,disabled,shareApps}], editing}
 let pendingRender = false;
 let confirmBusy = false;
+let view = 'dashboard';
+let advancedTab = 'tunnels';
+let logCursor = 'all';
+let logLines = [];
+let logTimer = 0;
+let logLoading = false;
+let navSignature = '';
+let advancedSignature = '';
 
 function editingControl() {
   const active = document.activeElement;
@@ -302,6 +389,275 @@ function exitMeta(row) {
 
 function busy() { return !!state.busy; }
 
+function stateDotClass(token) {
+  if (token === 'connected') return 'on';
+  if (token === 'connecting' || token === 'disconnecting') return 'warn';
+  return '';
+}
+
+function renderNav() {
+  const signature = JSON.stringify([
+    state.language,
+    view,
+    state.tunnels,
+    {name: state.primary.name, selected: state.primary.selected, state: state.primary.state},
+  ]);
+  if (signature === navSignature) return;
+  navSignature = signature;
+  $('navDashboard').textContent = t('Dashboard', 'Панель');
+  $('navAdvanced').textContent = t('Advanced', 'Дополнительно');
+  $('navDashboard').classList.toggle('active', view === 'dashboard');
+  $('navAdvanced').classList.toggle('active', view === 'advanced');
+  $('mainNav').setAttribute('aria-label', t('Sections', 'Разделы'));
+  $('sidebarTunnelsLabel').textContent = t('TUNNELS', 'ТУННЕЛИ');
+  $('versionLine').textContent = t('Wails UI', 'Wails-интерфейс');
+  const host = $('sidebarTunnels');
+  clear(host);
+  const tunnels = (state && state.tunnels) || [];
+  if (!tunnels.length) {
+    host.appendChild(el('div', 'side-muted', t('No tunnels', 'Нет туннелей')));
+    return;
+  }
+  for (const tunnel of tunnels) {
+    const button = el('button', 'side-tunnel' + (tunnel.primary ? ' active' : ''));
+    button.dataset.action = 'sidebar-tunnel';
+    button.dataset.name = tunnel.name;
+    button.dataset.own = tunnel.own ? '1' : '0';
+    button.title = tunnel.name;
+    button.appendChild(el('span', 'dot ' + stateDotClass(tunnel.state)));
+    button.appendChild(el('span', 'name', tunnel.name));
+    host.appendChild(button);
+  }
+}
+
+function setView(next) {
+  view = next;
+  $('dashboardView').hidden = next !== 'dashboard';
+  $('advancedView').hidden = next !== 'advanced';
+  if (next === 'advanced') {
+    setAdvancedTab(advancedTab);
+  } else {
+    stopLog();
+  }
+  if (state) render();
+}
+
+function setAdvancedTab(tab) {
+  advancedTab = tab;
+  $('advTunnels').hidden = tab !== 'tunnels';
+  $('advLog').hidden = tab !== 'log';
+  $('advDriver').hidden = tab !== 'driver';
+  $('tabTunnels').classList.toggle('active', tab === 'tunnels');
+  $('tabLog').classList.toggle('active', tab === 'log');
+  $('tabDriver').classList.toggle('active', tab === 'driver');
+  if (tab === 'log' && view === 'advanced') startLog(); else stopLog();
+  if (state) renderAdvanced();
+}
+
+function startLog() {
+  stopLog();
+  logLines = [];
+  logCursor = 'all';
+  $('logView').textContent = '';
+  pollLog();
+  logTimer = setInterval(pollLog, 1000);
+}
+
+function stopLog() {
+  if (logTimer) {
+    clearInterval(logTimer);
+    logTimer = 0;
+  }
+}
+
+async function pollLog() {
+  if (logLoading) return;
+  logLoading = true;
+  try {
+    const response = await fetch('/api/log?cursor=' + encodeURIComponent(logCursor), {cache: 'no-store'});
+    if (!response.ok) return;
+    const batch = await response.json();
+    logCursor = String(batch.cursor);
+    const lines = batch.lines || [];
+    if (!lines.length) return;
+    const node = $('logView');
+    const atBottom = node.scrollTop + node.clientHeight >= node.scrollHeight - 24;
+    for (const line of lines) logLines.push(line.time + '  ' + line.text);
+    if (logLines.length > 800) logLines = logLines.slice(logLines.length - 800);
+    node.textContent = logLines.join('\n');
+    if (atBottom) node.scrollTop = node.scrollHeight;
+  } catch (_) {
+    // The next poll retries; the dashboard state already reports a dead panel.
+  } finally {
+    logLoading = false;
+  }
+}
+
+function driverCertificateText(token) {
+  switch (token) {
+    case 'installed': return t('Test certificate: installed', 'Тестовый сертификат: установлен');
+    case 'partial': return t('Test certificate: found in only one checked store', 'Тестовый сертификат: найден только в одном из проверенных хранилищ');
+    case 'missing': return t('Test certificate: not installed', 'Тестовый сертификат: не установлен');
+    default: return t('Test certificate: status unavailable', 'Тестовый сертификат: не удалось проверить');
+  }
+}
+
+function driverModeText(token) {
+  switch (token) {
+    case 'willDisable': return t('Windows test mode: will turn off after restart', 'Тестовый режим Windows: выключится после перезагрузки');
+    case 'willEnable': return t('Windows test mode: will turn on after restart', 'Тестовый режим Windows: включится после перезагрузки');
+    case 'active': return t('Windows test mode: active', 'Тестовый режим Windows: включён');
+    case 'off': return t('Windows test mode: off', 'Тестовый режим Windows: выключен');
+    default: return t('Windows test mode: status unavailable', 'Тестовый режим Windows: не удалось проверить');
+  }
+}
+
+function detailRow(list, label, value, id) {
+  list.appendChild(el('dt', null, label));
+  const cell = el('dd', null, value || '—');
+  if (id) cell.id = id;
+  list.appendChild(cell);
+}
+
+function renderAdvanced() {
+  if (!state) return;
+  const advanced = state.advanced || {};
+  const current0 = advanced.details;
+  const signature = JSON.stringify([
+    state.language, state.busy, state.isAdmin,
+    advanced.selected, advanced.notice, advanced.driver, advanced.tunnels,
+    current0 ? {
+      name: current0.name, state: current0.state, own: current0.own, primary: current0.primary,
+      endpoint: current0.endpoint, addresses: current0.addresses, dns: current0.dns,
+      allowedIps: current0.allowedIps, canConnect: current0.canConnect,
+      canDelete: current0.canDelete, canMakePrimary: current0.canMakePrimary,
+    } : null,
+  ]);
+  if (signature === advancedSignature) {
+    const handshake = $('detailHandshake');
+    if (handshake && current0) handshake.textContent = current0.handshake || '—';
+    const traffic = $('detailTraffic');
+    if (traffic && current0) traffic.textContent = current0.traffic || '—';
+    return;
+  }
+  advancedSignature = signature;
+  $('tabTunnels').textContent = t('Tunnels', 'Туннели');
+  $('tabLog').textContent = t('Log', 'Журнал');
+  $('tabDriver').textContent = t('Test driver', 'Тестовый драйвер');
+  $('advTunnelsTitle').textContent = t('TUNNELS', 'ТУННЕЛИ');
+  $('advTunnelsHint').textContent = t('All local profiles.', 'Все локальные профили.');
+  $('advImport').textContent = t('Import…', 'Импорт…');
+  $('advImport').disabled = !state.isAdmin || busy();
+  $('advExport').textContent = t('Export…', 'Экспорт…');
+  $('advExport').disabled = !state.isAdmin || busy() || !(state.tunnels || []).length;
+
+  const notice = $('advancedNotice');
+  clear(notice);
+  if (advanced.notice) {
+    notice.appendChild(el('div', 'notice ' + (advanced.notice.kind === 'warning' ? 'warning' : 'info'), advanced.notice.message));
+  }
+
+  const list = $('advTunnelList');
+  clear(list);
+  const tunnels = advanced.tunnels || [];
+  if (!tunnels.length) {
+    list.appendChild(el('div', 'empty', t('No tunnels.', 'Туннелей нет.')));
+  }
+  for (const tunnel of tunnels) {
+    const selected = tunnel.name === advanced.selected;
+    const row = el('button', 'row');
+    row.type = 'button';
+    row.dataset.action = 'advanced-select';
+    row.dataset.name = tunnel.name;
+    row.style.textAlign = 'left';
+    row.style.width = '100%';
+    row.style.background = selected ? '#353535' : 'transparent';
+    row.style.border = 'none';
+    row.style.borderBottom = '1px solid var(--line)';
+    row.style.color = 'var(--text)';
+    const main = el('div', 'row-main');
+    const nameLine = el('div', 'row-name');
+    nameLine.appendChild(el('span', 'dot ' + stateDotClass(tunnel.state)));
+    nameLine.appendChild(document.createTextNode(' ' + tunnel.name));
+    main.appendChild(nameLine);
+    main.appendChild(el('div', 'row-meta', statusText(tunnel.state)));
+    row.appendChild(main);
+    if (tunnel.own) row.appendChild(el('span', 'tag blue', t('This PC', 'Этот ПК')));
+    if (tunnel.primary) row.appendChild(el('span', 'tag green', t('Primary', 'Основной')));
+    list.appendChild(row);
+  }
+
+  const details = $('advTunnelDetails');
+  clear(details);
+  const current = advanced.details;
+  if (!current) {
+    details.appendChild(el('div', 'empty', t('Select a tunnel.', 'Выберите туннель.')));
+  } else {
+    const header = el('div', 'status');
+    header.appendChild(el('span', 'dot ' + stateDotClass(current.state)));
+    header.appendChild(el('span', 'status-main', current.name));
+    details.appendChild(header);
+    details.appendChild(el('div', 'row-meta', statusText(current.state)));
+
+    const grid = el('dl', 'detail-grid');
+    grid.style.marginTop = '12px';
+    detailRow(grid, t('Endpoint', 'Endpoint'), current.endpoint);
+    detailRow(grid, t('Addresses', 'Адреса'), (current.addresses || []).join(', '));
+    detailRow(grid, 'DNS', (current.dns || []).join(', '));
+    detailRow(grid, t('Allowed', 'Разрешено'), (current.allowedIps || []).join(', '));
+    detailRow(grid, t('Handshake', 'Обмен'), current.handshake, 'detailHandshake');
+    detailRow(grid, t('Traffic', 'Трафик'), current.traffic, 'detailTraffic');
+    details.appendChild(grid);
+
+    const actions = el('div', 'detail-actions');
+    const running = current.state === 'connected' || current.state === 'connecting';
+    const connect = el('button', 'primary small', running ? t('Disconnect', 'Отключить') : t('Connect', 'Подключить'));
+    connect.dataset.action = 'advanced-connect';
+    connect.dataset.name = current.name;
+    connect.dataset.start = running ? '0' : '1';
+    connect.disabled = busy() || !current.canConnect;
+    actions.appendChild(connect);
+    if (current.canMakePrimary) {
+      const primary = el('button', 'small', t('Make primary', 'Сделать основным'));
+      primary.dataset.action = 'advanced-primary';
+      primary.disabled = busy();
+      actions.appendChild(primary);
+    }
+    if (current.canDelete) {
+      const remove = el('button', 'small', t('Delete', 'Удалить'));
+      remove.dataset.action = 'advanced-delete';
+      remove.disabled = busy();
+      actions.appendChild(remove);
+    }
+    details.appendChild(actions);
+  }
+
+  const driver = $('advDriverBody');
+  $('advDriverTitle').textContent = t('TEST DRIVER', 'ТЕСТОВЫЙ ДРАЙВЕР');
+  clear(driver);
+  const status = advanced.driver || {};
+  driver.appendChild(el('div', 'row-name', t('Test driver', 'Тестовый драйвер')));
+  driver.appendChild(el('div', 'row-meta', t('Required for the experimental “Only selected apps use VPN” mode.', 'Нужен для экспериментального режима «Только выбранные приложения через VPN».')));
+  driver.appendChild(el('div', 'row-name', driverCertificateText(status.certificate)));
+  driver.appendChild(el('div', 'row-name', driverModeText(status.testMode)));
+  if (status.secureBoot) {
+    driver.appendChild(el('div', 'row-meta', t('Secure Boot: enabled', 'Secure Boot: включён')));
+  }
+  if (status.notice) {
+    driver.appendChild(el('div', 'note', status.notice));
+  }
+  const driverActions = el('div', 'detail-actions');
+  const setup = el('button', 'primary small', t('Configure test driver', 'Настроить тестовый драйвер'));
+  setup.dataset.action = 'advanced-driver-setup';
+  setup.disabled = busy() || !status.canSetup;
+  const rollback = el('button', 'small', t('Undo setup', 'Отменить настройку'));
+  rollback.dataset.action = 'advanced-driver-rollback';
+  rollback.disabled = busy() || !status.canRollback;
+  driverActions.appendChild(setup);
+  driverActions.appendChild(rollback);
+  driver.appendChild(driverActions);
+}
+
 function render() {
   if (!state) return;
   document.documentElement.lang = state.language === 'ru' ? 'ru' : 'en';
@@ -335,11 +691,18 @@ function render() {
   $('refreshBtn').disabled = busy();
   $('busyLabel').textContent = state.busy ? t('Working…', 'Выполняется…') : '';
 
+  $('exitsSection').hidden = !state.exits.available;
+  $('subnetsSection').hidden = !state.subnets.available;
+  $('routesSection').hidden = !state.routes.available;
+  $('appsSection').hidden = !state.apps.available;
+
+  renderNav();
   renderPrimary();
   renderExits();
   renderSubnets();
   renderRoutes();
   renderApps();
+  renderAdvanced();
   renderBanners();
 }
 
@@ -875,6 +1238,53 @@ const actions = {
     if (section === 'routes') return post('/api/routes/apply', {restart: true});
   },
   'cancel-confirm': () => post('/api/confirm/cancel'),
+  'show-dashboard': () => setView('dashboard'),
+  'show-advanced': () => setView('advanced'),
+  'advanced-tunnels': () => setAdvancedTab('tunnels'),
+  'advanced-log': () => setAdvancedTab('log'),
+  'advanced-driver': () => setAdvancedTab('driver'),
+  'advanced-select': (node) => post('/api/advanced/select', {name: node.dataset.name}),
+  'advanced-connect': (node) => post('/api/advanced/tunnel', {
+    name: node.dataset.name,
+    action: node.dataset.start === '1' ? 'start' : 'stop',
+  }),
+  'advanced-primary': () => {
+    const details = state.advanced && state.advanced.details;
+    if (!details) return;
+    return post('/api/primary', details.own ? {source: 'panel'} : {source: 'local', name: details.name});
+  },
+  'advanced-delete': () => {
+    const details = state.advanced && state.advanced.details;
+    if (!details) return;
+    const question = t('Delete tunnel "%s"? You cannot undo this action.',
+      'Удалить туннель «%s»? Это действие нельзя отменить.').replace('%s', details.name);
+    if (!window.confirm(question)) return;
+    return post('/api/advanced/delete', {name: details.name});
+  },
+  'advanced-import': () => post('/api/advanced/import'),
+  'advanced-export': () => post('/api/advanced/export'),
+  'advanced-log-copy': () => {
+    const selection = window.getSelection ? window.getSelection().toString() : '';
+    return post('/api/advanced/log/copy', {text: selection || logLines.join('\n')});
+  },
+  'advanced-log-save': () => post('/api/advanced/log/save'),
+  'advanced-driver-setup': () => {
+    const question = t(
+      'Install the DEEPS KASKAD test certificate into the computer\'s trusted stores and enable Windows test mode?\n\nTest mode lowers protection by allowing Windows to load test-signed drivers. If it is enabled now, restart Windows manually.',
+      'Установить тестовый сертификат DEEPS KASKAD в доверенные хранилища компьютера и включить тестовый режим Windows?\n\nТестовый режим снижает защиту: Windows сможет загружать драйверы с тестовой подписью. Если режим будет включён сейчас, перезагрузите Windows вручную.');
+    if (!window.confirm(question)) return;
+    return post('/api/advanced/driver', {enable: true});
+  },
+  'advanced-driver-rollback': () => {
+    const question = t(
+      'Remove the DEEPS KASKAD test certificate and disable Windows test mode?\n\nThis is a system-wide setting. After the change, the experimental VPN mode and other test-signed drivers may stop working. If a restart is required, restart Windows manually.',
+      'Удалить тестовый сертификат DEEPS KASKAD и выключить тестовый режим Windows?\n\nЭта настройка действует на всю систему. После изменения экспериментальный режим VPN и другие драйверы с тестовой подписью могут перестать работать. Если потребуется перезагрузка, выполните её вручную.');
+    if (!window.confirm(question)) return;
+    return post('/api/advanced/driver', {enable: false});
+  },
+  'sidebar-tunnel': (node) => post('/api/primary', node.dataset.own === '1'
+    ? {source: 'panel'}
+    : {source: 'local', name: node.dataset.name}),
 };
 
 document.addEventListener('click', (event) => {

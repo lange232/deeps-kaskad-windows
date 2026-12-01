@@ -48,6 +48,15 @@ import (
 //	POST /api/apps/mode              {vpnOnly}                         -> State
 //	POST /api/apps/apply             {}                                -> State
 //	POST /api/confirm/cancel         {}                                -> State
+//	GET  /api/log?cursor=all|N        -> {cursor, lines:[{time,text}]}
+//	POST /api/advanced/select        {name}                            -> State
+//	POST /api/advanced/tunnel        {name, action:"start"|"stop"}     -> State
+//	POST /api/advanced/delete        {name}                            -> State
+//	POST /api/advanced/import        {} (opens the native file picker) -> State
+//	POST /api/advanced/export        {} (opens the native save dialog) -> State
+//	POST /api/advanced/log/copy      {text}                            -> State
+//	POST /api/advanced/log/save      {} (opens the native save dialog) -> State
+//	POST /api/advanced/driver        {enable:bool}                     -> State
 //
 // A response with State.Confirm set asks the frontend to repeat the matching
 // apply call with restart=true. Long operations set State.Busy and finish in
@@ -83,6 +92,16 @@ func (host *dashboardHost) handler() http.Handler {
 	mux.HandleFunc("/api/apps/routing", host.handleAppRouting)
 	mux.HandleFunc("/api/apps/mode", host.handleAppMode)
 	mux.HandleFunc("/api/apps/apply", host.handleAppApply)
+
+	mux.HandleFunc("/api/log", host.handleLog)
+	mux.HandleFunc("/api/advanced/select", host.handleAdvancedSelect)
+	mux.HandleFunc("/api/advanced/tunnel", host.handleAdvancedTunnel)
+	mux.HandleFunc("/api/advanced/delete", host.handleAdvancedDelete)
+	mux.HandleFunc("/api/advanced/import", host.handleAdvancedImport)
+	mux.HandleFunc("/api/advanced/export", host.handleAdvancedExport)
+	mux.HandleFunc("/api/advanced/log/copy", host.handleLogCopy)
+	mux.HandleFunc("/api/advanced/log/save", host.handleLogSave)
+	mux.HandleFunc("/api/advanced/driver", host.handleDriverSetup)
 	return mux
 }
 
