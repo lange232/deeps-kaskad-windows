@@ -56,6 +56,7 @@ unzip -p .distfiles/wintun-0.14.1.zip wintun/bin/amd64/wintun.dll > "$stage/wint
 unzip -p .distfiles/wintun-0.14.1.zip wintun/LICENSE.txt > "$stage/Wintun-LICENSE.txt"
 cp -- "$driver/mullvad-split-tunnel.sys" .distfiles/Mullvad-LICENSE-MPL.txt "$stage/"
 cp -- "$appvpn_driver" "$stage/app-vpn-driver.sys"
+cp -- installer/app-vpn-driver/NOTICE.txt "$stage/AppVPN-NOTICE.txt"
 
 mkdir -p "$stage/ui/icon"
 cp -- resources.rc manifest.xml "$stage/"

@@ -6,7 +6,7 @@ The prototype has its own service, device and WFP object identifiers. Its device
 path is `\\.\DEEPSKASKADAPPVPN`.
 
 > The complete modified source is published in
-> [lange232/deeps-kaskad-app-vpn-driver](https://github.com/lange232/deeps-kaskad-app-vpn-driver)
+> [lange232/deeps-kaskad-app-vpn-driver](https://github.com/lange232/deeps-kaskad-app-vpn-driver/tree/v1.3.0.0-deeps.1)
 > under MPL-2.0. The patches in this repository are the changes applied on top of the
 > pinned upstream revision.
 

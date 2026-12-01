@@ -1,0 +1,17 @@
+DEEPS KASKAD — App VPN driver notice
+
+DEEPSKASKADAppVPN.sys is a modified version of the Mullvad split tunnel
+driver (mullvad/win-split-tunnel, revision 0a0eb97f67d1dbcb3d08bda66d3b24f465d95475,
+version 1.3.0.0), changed by DEEPS KASKAD to use its own device, service and
+WFP identifiers and to support VPN-only routing with shared IPv4 subnets.
+
+It is distributed under the Mozilla Public License 2.0. The license text is
+installed as Mullvad-LICENSE-MPL.txt.
+
+Source code of the modified driver:
+
+    https://github.com/lange232/deeps-kaskad-app-vpn-driver
+    tag v1.3.0.0-deeps.1
+
+Wintun and the other components keep their own licenses; their notices are
+installed next to this file.

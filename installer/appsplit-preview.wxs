@@ -39,6 +39,7 @@
           <File Id="WintunLicense" Source="Wintun-LICENSE.txt"/>
           <File Id="Notes" Source="app-split-tunnel.md"/>
           <File Id="KaskadNotes" Source="kaskad.md"/>
+          <File Id="AppVPNNotice" Source="AppVPN-NOTICE.txt"/>
         </Component>
       </Directory></Directory>
       <Directory Id="ProgramMenuFolder"/>
