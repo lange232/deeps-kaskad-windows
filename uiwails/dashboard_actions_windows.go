@@ -78,6 +78,7 @@ func (host *dashboardHost) handler() http.Handler {
 
 	mux.HandleFunc("/api/exits/pin", host.handleExitPin)
 	mux.HandleFunc("/api/exits/move", host.handleExitMove)
+	mux.HandleFunc("/api/exits/reorder", host.handleExitReorder)
 	mux.HandleFunc("/api/exits/apply", host.handleExitApply)
 
 	mux.HandleFunc("/api/subnets/toggle", host.handleSubnetToggle)
@@ -389,6 +390,33 @@ func (host *dashboardHost) handleExitMove(w http.ResponseWriter, r *http.Request
 			gap++
 		}
 		host.exits.Move(index, gap)
+	}
+	host.mu.Unlock()
+	writeState(w, host)
+}
+
+func (host *dashboardHost) handleExitReorder(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID    int `json:"id"`
+		Index int `json:"index"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	host.mu.Lock()
+	if len(host.exits.Rows) == 0 || body.Index < 0 || body.Index >= len(host.exits.Rows) ||
+		!host.exitsLoaded || host.busy != "" || host.client == nil || !host.panelMode() || host.own.ID <= 0 {
+		host.mu.Unlock()
+		invalidRequest(w)
+		return
+	}
+	from := slices.IndexFunc(host.exits.Rows, func(row kaskad.Exit) bool { return row.ID == body.ID })
+	if from >= 0 {
+		gap := body.Index
+		if gap > from {
+			gap++
+		}
+		host.exits.Move(from, gap)
 	}
 	host.mu.Unlock()
 	writeState(w, host)

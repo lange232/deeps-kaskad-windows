@@ -88,6 +88,10 @@
   .row-main { flex: 1; min-width: 0; }
   .row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row-meta { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+  .row.dragging { opacity: .55; }
+  .row.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+  .row.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+  .row[draggable="true"] { cursor: grab; }
   .row-actions { display: flex; align-items: center; gap: 6px; flex: none; }
   .app-list { border: 1px solid var(--line); margin: 6px 0; max-height: 180px; overflow: auto; }
   .app-list .row { padding: 6px 10px; min-height: 0; }
@@ -971,10 +975,17 @@ function renderAccount() {
   body.appendChild(wrap);
 }
 
+let draggedExit = null;
+
+function clearDropMarks() {
+  document.querySelectorAll('#exitsBody .drop-before, #exitsBody .drop-after')
+    .forEach((node) => node.classList.remove('drop-before', 'drop-after'));
+}
+
 function renderExits() {
   $('exitsTitle').textContent = t('INTERNET EXITS', 'ИНТЕРНЕТ-ВЫХОДЫ');
-  $('exitsHint').textContent = t('↑/↓ reorder · Pin selects',
-    '↑/↓ — порядок · «Закрепить» — выбор');
+  $('exitsHint').textContent = t('Drag a row or use ↑/↓ · Pin selects',
+    'Перетащите строку или ↑/↓ · «Закрепить» — выбор');
   $('exitsApply').textContent = t('Apply', 'Применить');
   $('exitsApply').disabled = !state.exits.canApply || busy();
   const body = $('exitsBody');
@@ -1012,6 +1023,52 @@ function renderExits() {
     actions.appendChild(up);
     actions.appendChild(down);
     item.appendChild(actions);
+
+    // Drag-and-drop reorder. Buttons above stay as a keyboard and
+    // accessibility fallback.
+    const draggable = !busy() && state.exits.editable;
+    item.draggable = draggable;
+    item.dataset.exitId = String(row.id);
+    item.dataset.exitIndex = String(index);
+    if (draggable) {
+      item.addEventListener('dragstart', (event) => {
+        draggedExit = row.id;
+        item.classList.add('dragging');
+        if (event.dataTransfer) {
+          event.dataTransfer.effectAllowed = 'move';
+          event.dataTransfer.setData('text/plain', String(row.id));
+        }
+      });
+      item.addEventListener('dragend', () => {
+        draggedExit = null;
+        clearDropMarks();
+        item.classList.remove('dragging');
+      });
+      item.addEventListener('dragover', (event) => {
+        if (draggedExit === null) return;
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+        const rect = item.getBoundingClientRect();
+        const after = event.clientY > rect.top + rect.height / 2;
+        clearDropMarks();
+        item.classList.add(after ? 'drop-after' : 'drop-before');
+      });
+      item.addEventListener('dragleave', () => {
+        item.classList.remove('drop-before', 'drop-after');
+      });
+      item.addEventListener('drop', (event) => {
+        event.preventDefault();
+        const rect = item.getBoundingClientRect();
+        const after = event.clientY > rect.top + rect.height / 2;
+        const source = draggedExit;
+        clearDropMarks();
+        draggedExit = null;
+        if (source === null || source === row.id) return;
+        let target = index + (after ? 1 : 0);
+        target = Math.max(0, Math.min(state.exits.rows.length - 1, target));
+        run(() => post('/api/exits/reorder', {id: source, index: target}));
+      });
+    }
     body.appendChild(item);
   });
 }
