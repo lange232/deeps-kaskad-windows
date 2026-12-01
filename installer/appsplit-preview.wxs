@@ -29,7 +29,7 @@
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder"><Directory Id="APP" Name="DEEPS KASKAD">
         <Component Id="Client" Guid="*" Win64="yes">
-          <File Id="ClientExe" Source="amneziawg.exe" KeyPath="yes"/>
+          <File Id="ClientExe" Source="deeps-kaskad.exe" KeyPath="yes"/>
           <ServiceControl Id="RemoveKaskadManager" Name="DEEPSKASKADManager" Stop="both" Remove="both" Wait="yes"/>
           <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="DEEPS KASKAD" Description="DEEPS KASKAD VPN client" Target="[#ClientExe]" WorkingDirectory="APP" Icon="DeepsKaskad.ico" IconIndex="0" Advertise="no"/>
           <File Id="Wintun" Source="wintun.dll"/>

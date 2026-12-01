@@ -10,15 +10,12 @@ import (
 	"strings"
 
 	"github.com/lxn/walk"
-	"github.com/lxn/win"
-	"golang.org/x/sys/windows"
 
 	"deepskaskad/windows/l18n"
 	"deepskaskad/windows/version"
 )
 
 var (
-	easterEggIndex     = -1
 	showingAboutDialog *walk.Dialog
 )
 
@@ -49,7 +46,7 @@ func runAboutDialog(owner walk.Form) error {
 		showingAboutDialog = nil
 	}()
 	disposables.Add(showingAboutDialog)
-	showingAboutDialog.SetTitle(l18n.Sprintf("About AmneziaWG"))
+	showingAboutDialog.SetTitle(ktext("About DEEPS KASKAD", "О DEEPS KASKAD"))
 	showingAboutDialog.SetLayout(vbl)
 	if icon, err := loadLogoIcon(32); err == nil {
 		showingAboutDialog.SetIcon(icon)
@@ -62,26 +59,11 @@ func runAboutDialog(owner walk.Form) error {
 	if err != nil {
 		return err
 	}
-	iv.SetCursor(walk.CursorHand())
-	iv.MouseUp().Attach(func(x, y int, button walk.MouseButton) {
-		if button == walk.LeftButton {
-			win.ShellExecute(showingAboutDialog.Handle(), nil, windows.StringToUTF16Ptr("https://amnezia.org/"), nil, nil, win.SW_SHOWNORMAL)
-		} else if easterEggIndex >= 0 && button == walk.RightButton {
-			if icon, err := loadSystemIcon("moricons", int32(easterEggIndex), 128); err == nil {
-				iv.SetImage(icon)
-				easterEggIndex++
-			} else {
-				easterEggIndex = -1
-				if logo, err := loadLogoIcon(128); err == nil {
-					iv.SetImage(logo)
-				}
-			}
-		}
-	})
+
 	if logo, err := loadLogoIcon(128); err == nil {
 		iv.SetImage(logo)
 	}
-	iv.Accessibility().SetName(l18n.Sprintf("AmneziaWG logo image"))
+	iv.Accessibility().SetName(ktext("DEEPS KASKAD logo", "Логотип DEEPS KASKAD"))
 
 	wgLbl, err := walk.NewTextLabel(showingAboutDialog)
 	if err != nil {

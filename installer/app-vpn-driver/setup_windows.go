@@ -8,7 +8,6 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -22,12 +21,15 @@ import (
 )
 
 const (
-	SetupArg = "/setupappvpntestdriver"
+	SetupArg    = "/setupappvpntestdriver"
+	RollbackArg = "/rollbackappvpntestdriver"
 
-	ExitFailed   = 1
-	ExitRestart  = 2
-	stateKey     = `SOFTWARE\DEEPS KASKAD\App VPN`
-	restartValue = "TestSigningRequestedBoot"
+	ExitFailed        = 1
+	ExitRestart       = 2
+	ExitFailedRestart = 3
+	stateKey          = `SOFTWARE\DEEPS KASKAD\App VPN`
+	enableBootValue   = "TestSigningRequestedBoot"
+	disableBootValue  = "TestSigningDisableRequestedBoot"
 )
 
 var (
@@ -40,10 +42,12 @@ var (
 
 type Status struct {
 	CertificateInstalled bool
+	CertificatePresent   bool
 	CertificateKnown     bool
 	TestMode             bool
 	TestModeKnown        bool
-	RestartRequired      bool
+	EnablePending        bool
+	DisablePending       bool
 	SecureBoot           bool
 }
 
@@ -51,22 +55,23 @@ func ReadStatus() Status {
 	var status Status
 	status.TestMode, status.TestModeKnown = testMode()
 	status.SecureBoot = secureBoot()
-	status.RestartRequired = status.TestModeKnown && !status.TestMode && restartPending()
+	status.EnablePending, status.DisablePending = pendingTestSigning()
 	cert, err := certificateContext()
 	if err != nil {
 		return status
 	}
 	defer windows.CertFreeCertificateContext(cert)
-	installed := true
+	installed, known := true, true
 	for _, name := range certStores {
 		found, err := storeHasCertificate(name, cert)
 		if err != nil {
-			return status
+			known = false
 		}
 		installed = installed && found
+		status.CertificatePresent = status.CertificatePresent || found
 	}
 	status.CertificateInstalled = installed
-	status.CertificateKnown = true
+	status.CertificateKnown = known
 	return status
 }
 
@@ -101,30 +106,41 @@ func currentBootTime() (uint64, error) {
 	return info[0], err
 }
 
-func restartPending() bool {
+func pendingTestSigning() (enable, disable bool) {
 	bootTime, err := currentBootTime()
 	if err != nil {
-		return false
+		return false, false
 	}
 	key, err := registry.OpenKey(registry.LOCAL_MACHINE, stateKey, registry.QUERY_VALUE)
 	if err != nil {
-		return false
+		return false, false
 	}
 	defer key.Close()
-	requestedBoot, _, err := key.GetIntegerValue(restartValue)
-	return err == nil && requestedBoot == bootTime
+	enableBoot, _, err := key.GetIntegerValue(enableBootValue)
+	enable = err == nil && enableBoot == bootTime
+	disableBoot, _, err := key.GetIntegerValue(disableBootValue)
+	disable = err == nil && disableBoot == bootTime
+	return enable, disable
 }
 
-func rememberRestart() {
-	bootTime, err := currentBootTime()
+func rememberTestSigning(enable, restart bool) {
+	key, _, err := registry.CreateKey(registry.LOCAL_MACHINE, stateKey, registry.SET_VALUE)
 	if err != nil {
 		return
 	}
-	key, _, err := registry.CreateKey(registry.LOCAL_MACHINE, stateKey, registry.SET_VALUE)
-	if err == nil {
-		defer key.Close()
-		// The live caller also receives the restart requirement via the exit code.
-		_ = key.SetQWordValue(restartValue, bootTime)
+	defer key.Close()
+	value, opposite := enableBootValue, disableBootValue
+	if !enable {
+		value, opposite = opposite, value
+	}
+	_ = key.DeleteValue(opposite)
+	if !restart {
+		_ = key.DeleteValue(value)
+		return
+	}
+	// The live caller also receives the restart requirement via the exit code.
+	if bootTime, err := currentBootTime(); err == nil {
+		_ = key.SetQWordValue(value, bootTime)
 	}
 }
 
@@ -138,41 +154,51 @@ func certificateContext() (*windows.CertContext, error) {
 
 func openStore(name string, flags uint32) (windows.Handle, error) {
 	storeName := windows.StringToUTF16Ptr(name)
-	store, err := windows.CertOpenStore(windows.CERT_STORE_PROV_SYSTEM_W, 0, 0,
+	// Use the physical machine store so rollback cannot remove entries supplied
+	// by Group Policy or another store in the logical collection.
+	store, err := windows.CertOpenStore(windows.CERT_STORE_PROV_SYSTEM_REGISTRY_W, 0, 0,
 		windows.CERT_SYSTEM_STORE_LOCAL_MACHINE|flags, uintptr(unsafe.Pointer(storeName)))
 	runtime.KeepAlive(storeName)
 	return store, err
 }
 
-func findCertificate(store windows.Handle, cert *windows.CertContext) (bool, error) {
+func findCertificate(store windows.Handle, cert *windows.CertContext) (*windows.CertContext, error) {
 	found, err := windows.CertFindCertificateInStore(store, windows.X509_ASN_ENCODING, 0,
 		windows.CERT_FIND_EXISTING, unsafe.Pointer(cert), nil)
 	if errors.Is(err, syscall.Errno(windows.CRYPT_E_NOT_FOUND)) {
-		return false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	defer windows.CertFreeCertificateContext(found)
-	return bytes.Equal(unsafe.Slice(found.EncodedCert, found.Length), certificate), nil
+	if !bytes.Equal(unsafe.Slice(found.EncodedCert, found.Length), certificate) {
+		windows.CertFreeCertificateContext(found)
+		return nil, nil
+	}
+	return found, nil
+}
+
+func missingStore(err error) bool {
+	return errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, syscall.Errno(windows.CRYPT_E_NOT_FOUND))
 }
 
 func storeHasCertificate(name string, cert *windows.CertContext) (bool, error) {
 	store, err := openStore(name, windows.CERT_STORE_READONLY_FLAG|windows.CERT_STORE_OPEN_EXISTING_FLAG)
-	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, syscall.Errno(windows.CRYPT_E_NOT_FOUND)) {
+	if missingStore(err) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
 	defer windows.CertCloseStore(store, 0)
-	return findCertificate(store, cert)
+	found, err := findCertificate(store, cert)
+	if found != nil {
+		windows.CertFreeCertificateContext(found)
+	}
+	return found != nil, err
 }
 
-// Configure installs only the embedded certificate and enables TESTSIGNING
-// for the current boot entry. A failure before commit removes only certificates
-// inserted by this invocation.
-func Configure() (restart bool, err error) {
+func ChangeSetup(enable bool) (bool, error) {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return false, windows.ERROR_ELEVATION_REQUIRED
 	}
@@ -193,6 +219,14 @@ func Configure() (restart bool, err error) {
 	}
 	defer windows.ReleaseMutex(mutex)
 
+	if enable {
+		return configure()
+	}
+	return rollback()
+}
+
+// A setup failure removes only certificates inserted by this invocation.
+func configure() (restart bool, err error) {
 	active, known := testMode()
 	if !active && secureBoot() {
 		return false, ErrSecureBoot
@@ -219,7 +253,8 @@ func Configure() (restart bool, err error) {
 		if findErr != nil {
 			return false, fmt.Errorf("%s: %w", name, findErr)
 		}
-		if found {
+		if found != nil {
+			windows.CertFreeCertificateContext(found)
 			continue
 		}
 		var added *windows.CertContext
@@ -234,29 +269,77 @@ func Configure() (restart bool, err error) {
 			}
 		}()
 	}
-	if known && active {
-		return false, nil
+	_, disablePending := pendingTestSigning()
+	if !known || !active || disablePending {
+		if err := setTestSigning(true); err != nil {
+			return false, err
+		}
 	}
-	if err := enableTestSigning(); err != nil {
-		return false, err
-	}
-	rememberRestart()
-	return true, nil
+	restart = !known || !active
+	rememberTestSigning(true, restart)
+	return restart, nil
 }
 
-func enableTestSigning() error {
+func rollback() (bool, error) {
+	cert, err := certificateContext()
+	if err != nil {
+		return false, err
+	}
+	defer windows.CertFreeCertificateContext(cert)
+	active, known := testMode()
+	restart := !known || active
+	enablePending, _ := pendingTestSigning()
+	// Set the next boot explicitly even when test mode is off now: it may
+	// have been enabled outside the app since the current boot.
+	if restart || enablePending || !secureBoot() {
+		if err := setTestSigning(false); err != nil {
+			return false, err
+		}
+	}
+	rememberTestSigning(false, restart)
+
+	var result error
+	for _, name := range certStores {
+		if err := removeCertificate(name, cert); err != nil {
+			result = errors.Join(result, fmt.Errorf("%s: %w", name, err))
+		}
+	}
+	return restart, result
+}
+
+func removeCertificate(name string, cert *windows.CertContext) error {
+	store, err := openStore(name, windows.CERT_STORE_OPEN_EXISTING_FLAG)
+	if missingStore(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer windows.CertCloseStore(store, 0)
+	found, err := findCertificate(store, cert)
+	if found == nil {
+		return err
+	}
+	return windows.CertDeleteCertificateFromStore(found)
+}
+
+func setTestSigning(enable bool) error {
 	dir, err := windows.GetSystemDirectory()
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(filepath.Join(dir, "bcdedit.exe"), "/set", "{current}", "testsigning", "on")
+	value := "off"
+	if enable {
+		value = "on"
+	}
+	cmd := exec.Command(filepath.Join(dir, "bcdedit.exe"), "/set", "{current}", "testsigning", value)
 	cmd.Dir = dir
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 	output, err := cmd.CombinedOutput()
 	if err == nil {
 		return nil
 	}
-	if secureBoot() {
+	if enable && secureBoot() {
 		return ErrSecureBoot
 	}
 	// BCDEdit writes diagnostic text in the system OEM code page.
@@ -268,43 +351,4 @@ func enableTestSigning() error {
 		}
 	}
 	return fmt.Errorf("BCDEdit: %w", err)
-}
-
-// StartSetup invokes the fixed setup action through Windows' normal UAC verb.
-// The caller owns the returned process handle.
-func StartSetup(owner windows.HWND, language string) (windows.Handle, error) {
-	path, err := os.Executable()
-	if err != nil {
-		return 0, err
-	}
-	type shellExecuteInfo struct {
-		Size, Mask                  uint32
-		Window                      windows.HWND
-		Verb, File, Parameters, Dir *uint16
-		Show                        int32
-		Instance, IDList            uintptr
-		Class                       *uint16
-		ClassKey                    windows.Handle
-		HotKey                      uint32
-		IconOrMonitor, Process      windows.Handle
-	}
-	const seeMaskNoCloseProcess = 0x40
-	const seeMaskNoAsync = 0x100
-	const seeMaskFlagNoUI = 0x400
-	info := shellExecuteInfo{
-		Mask: seeMaskNoCloseProcess | seeMaskNoAsync | seeMaskFlagNoUI, Window: owner,
-		Verb: windows.StringToUTF16Ptr("runas"), File: windows.StringToUTF16Ptr(path),
-		Parameters: windows.StringToUTF16Ptr(SetupArg + " " + language),
-		Show:       windows.SW_HIDE,
-	}
-	info.Size = uint32(unsafe.Sizeof(info))
-	call := windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW")
-	result, _, err := call.Call(uintptr(unsafe.Pointer(&info)))
-	if result == 0 {
-		return 0, err
-	}
-	if info.Process == 0 {
-		return 0, windows.ERROR_INVALID_HANDLE
-	}
-	return info.Process, nil
 }

@@ -1,3 +1,5 @@
+//go:build windows
+
 /* SPDX-License-Identifier: MIT
  *
  * Copyright (C) 2019-2022 WireGuard LLC. All Rights Reserved.
@@ -22,5 +24,5 @@ func Arch() string {
 }
 
 func UserAgent() string {
-	return fmt.Sprintf("AmneziaWG/%s (%s; %s)", Number, OsName(), Arch())
+	return fmt.Sprintf("%s (%s; %s)", HTTPProduct, OsName(), Arch())
 }

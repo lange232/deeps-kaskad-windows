@@ -8,7 +8,6 @@ package ui
 import (
 	"sort"
 	"strings"
-	"time"
 
 	"deepskaskad/windows/l18n"
 	"deepskaskad/windows/manager"
@@ -31,8 +30,6 @@ type Tray struct {
 
 	tunnelChangedCB  *manager.TunnelChangeCallback
 	tunnelsChangedCB *manager.TunnelsChangeCallback
-
-	clicked func()
 }
 
 func NewTray(mtw *ManageTunnelsWindow) (*Tray, error) {
@@ -52,7 +49,6 @@ func NewTray(mtw *ManageTunnelsWindow) (*Tray, error) {
 }
 
 func (tray *Tray) setup() error {
-	tray.clicked = tray.onManageTunnels
 
 	tray.SetToolTip(l18n.Sprintf("AmneziaWG: Deactivated"))
 	tray.SetVisible(true)
@@ -62,11 +58,11 @@ func (tray *Tray) setup() error {
 
 	tray.MouseDown().Attach(func(x, y int, button walk.MouseButton) {
 		if button == walk.LeftButton {
-			tray.clicked()
+			tray.onManageTunnels()
 		}
 	})
 	tray.MessageClicked().Attach(func() {
-		tray.clicked()
+		tray.onManageTunnels()
 	})
 
 	for _, item := range [...]struct {
@@ -337,35 +333,6 @@ func (tray *Tray) setTunnelState(tunnel *manager.Tunnel, state manager.TunnelSta
 
 	case manager.TunnelStopped:
 		tunnelAction.SetChecked(false)
-	}
-}
-
-func (tray *Tray) UpdateFound() {
-	action := walk.NewAction()
-	action.SetText(l18n.Sprintf("An Update is Available!"))
-	menuIcon, _ := loadShieldIcon(16)
-	action.SetImage(menuIcon)
-	action.SetDefault(true)
-	showUpdateTab := func() {
-		tray.mtw.showAdvanced(1)
-		raise(tray.mtw.Handle())
-	}
-	action.Triggered().Attach(showUpdateTab)
-	tray.clicked = showUpdateTab
-	tray.ContextMenu().Actions().Insert(tray.ContextMenu().Actions().Len()-2, action)
-
-	showUpdateBalloon := func() {
-		icon, _ := loadShieldIcon(128)
-		tray.ShowCustom(l18n.Sprintf("AmneziaWG Update Available"), l18n.Sprintf("An update to AmneziaWG is now available. You are advised to update as soon as possible."), icon)
-	}
-
-	timeSinceStart := time.Now().Sub(startTime)
-	if timeSinceStart < time.Second*3 {
-		time.AfterFunc(time.Second*3-timeSinceStart, func() {
-			tray.mtw.Synchronize(showUpdateBalloon)
-		})
-	} else {
-		showUpdateBalloon()
 	}
 }
 

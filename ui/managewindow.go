@@ -24,7 +24,6 @@ type ManageTunnelsWindow struct {
 	tabs                           *walk.TabWidget
 	tunnelsPage                    *TunnelsPage
 	logPage                        *LogPage
-	updatePage                     *UpdatePage
 	kaskadPage                     *kaskadPage
 	advanced                       *advancedPage
 	advancedMenu                   *walk.Composite
@@ -116,7 +115,7 @@ func newKaskadShell() (*ManageTunnelsWindow, error) {
 	}
 
 	mtw := new(ManageTunnelsWindow)
-	mtw.SetName("AmneziaWG")
+	mtw.SetName("DEEPS KASKAD")
 
 	err = walk.InitWindow(mtw, nil, manageWindowWindowClass, win.WS_OVERLAPPEDWINDOW, win.WS_EX_CONTROLPARENT)
 	if err != nil {
@@ -474,20 +473,6 @@ func (mtw *ManageTunnelsWindow) onTunnelChange(tunnel *manager.Tunnel, state, gl
 			showWarningCustom(mtw, l18n.Sprintf("Tunnel Error"), l18n.Sprintf("%s\n\nPlease consult the log for more information.", errMsg))
 		}
 	})
-}
-
-func (mtw *ManageTunnelsWindow) UpdateFound() {
-	if mtw.updatePage != nil {
-		return
-	}
-	if IsAdmin {
-		mtw.SetTitle(l18n.Sprintf("%s (out of date)", mtw.Title()))
-	}
-	updatePage, err := NewUpdatePage()
-	if err == nil {
-		mtw.updatePage = updatePage
-		mtw.tabs.Pages().Add(updatePage.TabPage)
-	}
 }
 
 func (mtw *ManageTunnelsWindow) WndProc(hwnd win.HWND, msg uint32, wParam, lParam uintptr) uintptr {

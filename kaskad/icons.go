@@ -21,6 +21,8 @@ import (
 	"strings"
 	"time"
 
+	"deepskaskad/windows/version"
+
 	"github.com/srwiley/oksvg"
 	"github.com/srwiley/rasterx"
 )
@@ -87,6 +89,7 @@ func (c *Client) downloadPresetIcon(ctx context.Context, address, path string) (
 	if err != nil {
 		return "", err
 	}
+	req.Header.Set("User-Agent", version.HTTPProduct)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("cannot reach the Kaskad panel: %w", err)

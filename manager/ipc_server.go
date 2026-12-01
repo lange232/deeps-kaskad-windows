@@ -24,9 +24,10 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 
-	"deepskaskad/windows/updater"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/services"
+
+	appvpndriver "deepskaskad/windows/installer/app-vpn-driver"
 )
 
 var (
@@ -492,24 +493,11 @@ func (s *ManagerService) Quit(stopTunnelsOnQuit bool) (alreadyQuit bool, err err
 	return false, nil
 }
 
-func (s *ManagerService) UpdateState() UpdateState {
-	return updateState
-}
-
-func (s *ManagerService) Update() {
+func (s *ManagerService) TestDriverSetup(enable bool) (restart bool, err error) {
 	if s.elevatedToken == 0 {
-		return
+		return false, windows.ERROR_ACCESS_DENIED
 	}
-	progress := updater.DownloadVerifyAndExecute(uintptr(s.elevatedToken))
-	go func() {
-		for {
-			dp := <-progress
-			IPCServerNotifyUpdateProgress(dp)
-			if dp.Complete || dp.Error != nil {
-				return
-			}
-		}
-	}()
+	return appvpndriver.ChangeSetup(enable)
 }
 
 func (s *ManagerService) ServeConn(reader io.Reader, writer io.Writer) {
@@ -714,6 +702,15 @@ func (s *ManagerService) ServeConn(reader io.Reader, writer io.Writer) {
 			if err != nil {
 				return
 			}
+		case TestDriverSetupMethodType:
+			var enable bool
+			if decoder.Decode(&enable) != nil {
+				return
+			}
+			restart, retErr := s.TestDriverSetup(enable)
+			if encoder.Encode(restart) != nil || encoder.Encode(errToString(retErr)) != nil {
+				return
+			}
 		case QuitMethodType:
 			var stopTunnelsOnQuit bool
 			err := decoder.Decode(&stopTunnelsOnQuit)
@@ -729,14 +726,6 @@ func (s *ManagerService) ServeConn(reader io.Reader, writer io.Writer) {
 			if err != nil {
 				return
 			}
-		case UpdateStateMethodType:
-			updateState := s.UpdateState()
-			err = encoder.Encode(updateState)
-			if err != nil {
-				return
-			}
-		case UpdateMethodType:
-			s.Update()
 		default:
 			return
 		}
@@ -811,14 +800,6 @@ func IPCServerNotifyTunnelChange(name string, state TunnelState, err error) {
 
 func IPCServerNotifyTunnelsChange() {
 	notifyAll(TunnelsChangeNotificationType, false)
-}
-
-func IPCServerNotifyUpdateFound(state UpdateState) {
-	notifyAll(UpdateFoundNotificationType, false, state)
-}
-
-func IPCServerNotifyUpdateProgress(dp updater.DownloadProgress) {
-	notifyAll(UpdateProgressNotificationType, true, dp.Activity, dp.BytesDownloaded, dp.BytesTotal, errToString(dp.Error), dp.Complete)
 }
 
 func IPCServerNotifyManagerStopping() {

@@ -10,8 +10,12 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-const settingsKey = `Software\AmneziaWG\Kaskad`
-const settingsName = "AmneziaWG Kaskad session"
+const (
+	settingsKey        = `Software\DEEPS KASKAD\Kaskad`
+	settingsName       = "DEEPS KASKAD session"
+	legacySettingsKey  = `Software\AmneziaWG\Kaskad`
+	legacySettingsName = "AmneziaWG Kaskad session"
+)
 
 type Settings struct {
 	Server    string
@@ -40,17 +44,11 @@ type Settings struct {
 }
 
 func LoadSettings() (s Settings, err error) {
-	key, err := registry.OpenKey(registry.CURRENT_USER, settingsKey, registry.QUERY_VALUE)
-	if err == nil {
-		defer key.Close()
-		var data []byte
-		data, _, err = key.GetBinaryValue("Settings")
-		if err == nil {
-			data, err = dpapi.Decrypt(data, settingsName)
-			if err == nil {
-				err = json.Unmarshal(data, &s)
-			}
-		}
+	s, err = loadSettings(settingsKey, settingsName)
+	migrating := false
+	if errors.Is(err, registry.ErrNotExist) {
+		s, err = loadSettings(legacySettingsKey, legacySettingsName)
+		migrating = err == nil
 	}
 	if errors.Is(err, registry.ErrNotExist) {
 		err = nil
@@ -59,9 +57,30 @@ func LoadSettings() (s Settings, err error) {
 		var id [16]byte
 		if _, err = rand.Read(id[:]); err == nil {
 			s.DeviceID = hex.EncodeToString(id[:])
-			err = s.Save()
+			migrating = true
 		}
 	}
+	if err == nil && migrating {
+		err = s.Save()
+	}
+	return
+}
+
+func loadSettings(path, description string) (s Settings, err error) {
+	key, err := registry.OpenKey(registry.CURRENT_USER, path, registry.QUERY_VALUE)
+	if err != nil {
+		return s, err
+	}
+	defer key.Close()
+	data, _, err := key.GetBinaryValue("Settings")
+	if err != nil {
+		return s, err
+	}
+	data, err = dpapi.Decrypt(data, description)
+	if err != nil {
+		return s, err
+	}
+	err = json.Unmarshal(data, &s)
 	return
 }
 

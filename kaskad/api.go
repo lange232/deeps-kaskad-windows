@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"deepskaskad/windows/version"
 )
 
 type Config struct {
@@ -132,6 +134,7 @@ func (c *Client) request(ctx context.Context, method, path string, query, form u
 	if err != nil {
 		return err
 	}
+	req.Header.Set("User-Agent", version.HTTPProduct)
 	if form != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
@@ -276,6 +279,7 @@ func (c *Client) Presets(ctx context.Context, etag string) (catalog PresetCatalo
 	if err != nil {
 		return
 	}
+	req.Header.Set("User-Agent", version.HTTPProduct)
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}

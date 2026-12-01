@@ -11,16 +11,19 @@ import (
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 )
 
+// TunnelServiceNamePrefix names the per-tunnel services owned by the client.
+const TunnelServiceNamePrefix = "DEEPSKASKADTunnel$"
+
 func ServiceNameOfTunnel(tunnelName string) (string, error) {
 	if !conf.TunnelNameIsValid(tunnelName) {
 		return "", errors.New("Tunnel name is not valid")
 	}
-	return "AmneziaWGTunnel$" + tunnelName, nil
+	return TunnelServiceNamePrefix + tunnelName, nil
 }
 
 func PipePathOfTunnel(tunnelName string) (string, error) {
 	if !conf.TunnelNameIsValid(tunnelName) {
 		return "", errors.New("Tunnel name is not valid")
 	}
-	return `\\.\pipe\ProtectedPrefix\Administrators\AmneziaWG\` + tunnelName, nil
+	return `\\.\pipe\ProtectedPrefix\Administrators\DEEPSKASKAD\` + tunnelName, nil
 }

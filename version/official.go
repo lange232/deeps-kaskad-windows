@@ -1,3 +1,5 @@
+//go:build windows
+
 /* SPDX-License-Identifier: MIT
  *
  * Copyright (C) 2019-2022 WireGuard LLC. All Rights Reserved.
@@ -14,31 +16,12 @@ import (
 )
 
 const (
-	officialCommonName = "Privacy Technologies OU"
 	evPolicyOid        = "2.23.140.1.3"
 	policyExtensionOid = "2.5.29.32"
 )
 
 // These are easily by-passable checks, which do not serve security purposes.
 // DO NOT PLACE SECURITY-SENSITIVE FUNCTIONS IN THIS FILE
-
-func IsRunningOfficialVersion() bool {
-	path, err := os.Executable()
-	if err != nil {
-		return false
-	}
-
-	names, err := extractCertificateNames(path)
-	if err != nil {
-		return false
-	}
-	for _, name := range names {
-		if name == officialCommonName {
-			return true
-		}
-	}
-	return false
-}
 
 func IsRunningEVSigned() bool {
 	path, err := os.Executable()
