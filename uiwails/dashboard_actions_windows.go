@@ -47,7 +47,6 @@ import (
 //	POST /api/apps/routing           {enabled}                         -> State
 //	POST /api/apps/mode              {vpnOnly}                         -> State
 //	POST /api/apps/apply             {}                                -> State
-//	POST /api/confirm/cancel         {}                                -> State
 //	GET  /api/log?cursor=all|N        -> {cursor, lines:[{time,text}]}
 //	POST /api/advanced/select        {name}                            -> State
 //	POST /api/advanced/tunnel        {name, action:"start"|"stop"}     -> State
@@ -57,10 +56,16 @@ import (
 //	POST /api/advanced/log/copy      {text}                            -> State
 //	POST /api/advanced/log/save      {} (opens the native save dialog) -> State
 //	POST /api/advanced/driver        {enable:bool}                     -> State
+//	POST /api/advanced/driver/refresh {}                               -> State
+//	POST /api/advanced/edit/load     {name}                            -> {name, publicKey, config}
+//	POST /api/advanced/edit/save     {name, newName, config, expectedKey} -> State
+//	POST /api/panel/signin           {server, email, password}         -> State
+//	POST /api/panel/signout          {}                                -> State
+//	POST /api/panel/setup            {}                                -> State
 //
-// A response with State.Confirm set asks the frontend to repeat the matching
-// apply call with restart=true. Long operations set State.Busy and finish in
-// the background; the frontend polls /api/state.
+// Operations that need the user's consent ask with a native Wails dialog from
+// the handler. Long operations set State.Busy and finish in the background;
+// the frontend polls /api/state.
 func (host *dashboardHost) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/state", host.handleState)
@@ -83,7 +88,6 @@ func (host *dashboardHost) handler() http.Handler {
 	mux.HandleFunc("/api/routes/custom/toggle", host.handleRouteCustomToggle)
 	mux.HandleFunc("/api/routes/selection", host.handleRouteSelection)
 	mux.HandleFunc("/api/routes/apply", host.handleRouteApply)
-	mux.HandleFunc("/api/confirm/cancel", host.handleConfirmCancel)
 
 	mux.HandleFunc("/api/apps/add", host.handleAppAdd)
 	mux.HandleFunc("/api/apps/edit", host.handleAppEdit)
@@ -102,6 +106,12 @@ func (host *dashboardHost) handler() http.Handler {
 	mux.HandleFunc("/api/advanced/log/copy", host.handleLogCopy)
 	mux.HandleFunc("/api/advanced/log/save", host.handleLogSave)
 	mux.HandleFunc("/api/advanced/driver", host.handleDriverSetup)
+	mux.HandleFunc("/api/advanced/driver/refresh", host.handleDriverRefresh)
+	mux.HandleFunc("/api/advanced/edit/load", host.handleAdvancedEditLoad)
+	mux.HandleFunc("/api/advanced/edit/save", host.handleAdvancedEditSave)
+	mux.HandleFunc("/api/panel/signin", host.handlePanelSignIn)
+	mux.HandleFunc("/api/panel/signout", host.handlePanelSignOut)
+	mux.HandleFunc("/api/panel/setup", host.handlePanelSetup)
 	return mux
 }
 
@@ -147,22 +157,11 @@ func (host *dashboardHost) handleQuit(w http.ResponseWriter, r *http.Request) {
 	go host.quit()
 }
 
-func (host *dashboardHost) handleConfirmCancel(w http.ResponseWriter, r *http.Request) {
-	if !decodeBody(w, r, nil) {
-		return
-	}
-	host.mu.Lock()
-	host.confirm = nil
-	host.mu.Unlock()
-	writeState(w, host)
-}
-
 func (host *dashboardHost) handleRefresh(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, nil) {
 		return
 	}
 	host.mu.Lock()
-	host.confirm = nil
 	host.problems = nil
 	host.mu.Unlock()
 	go host.refreshLocal()
@@ -235,7 +234,6 @@ func (host *dashboardHost) handlePrimary(w http.ResponseWriter, r *http.Request)
 	}
 	host.settings = settings
 	host.problems = nil
-	host.confirm = nil
 	host.local, host.localState, host.profile = nil, manager.TunnelUnknown, nil
 	host.exitsLoaded, host.subnetsLoaded = false, false
 	host.routes = dashboard.RouteDraft{}
@@ -262,7 +260,6 @@ func (host *dashboardHost) handleTunnel(w http.ResponseWriter, r *http.Request) 
 	}
 
 	host.mu.Lock()
-	host.confirm = nil
 	if host.busy != "" {
 		host.problems = []dashboard.Problem{{
 			Kind:    dashboard.KindBusy,
@@ -361,7 +358,6 @@ func (host *dashboardHost) handleExitPin(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	host.mu.Lock()
-	host.confirm = nil
 	if index := slices.IndexFunc(host.exits.Rows, func(row kaskad.Exit) bool { return row.ID == body.ID }); index >= 0 {
 		host.exits.TogglePin(index)
 	}
@@ -382,7 +378,6 @@ func (host *dashboardHost) handleExitMove(w http.ResponseWriter, r *http.Request
 		return
 	}
 	host.mu.Lock()
-	host.confirm = nil
 	index := slices.IndexFunc(host.exits.Rows, func(row kaskad.Exit) bool { return row.ID == body.ID })
 	if index >= 0 {
 		gap := index + body.Delta
@@ -400,7 +395,6 @@ func (host *dashboardHost) handleExitApply(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	host.mu.Lock()
-	host.confirm = nil
 	if host.busy != "" || host.client == nil || !host.panelMode() || host.own.ID <= 0 || !host.exitsLoaded || !host.exits.Dirty() {
 		host.mu.Unlock()
 		writeState(w, host)
@@ -437,7 +431,6 @@ func (host *dashboardHost) handleSubnetToggle(w http.ResponseWriter, r *http.Req
 		return
 	}
 	host.mu.Lock()
-	host.confirm = nil
 	if index := slices.IndexFunc(host.subnets.Rows, func(row kaskad.Subnet) bool { return row.ID == body.ID }); index >= 0 {
 		host.subnets.Toggle(host.subnets.Rows[index])
 		host.subnetsErr = nil
@@ -455,7 +448,6 @@ func (host *dashboardHost) handleSubnetApply(w http.ResponseWriter, r *http.Requ
 	}
 
 	host.mu.Lock()
-	host.confirm = nil
 	if host.busy != "" || host.client == nil || !host.panelMode() || host.local == nil || host.profile == nil ||
 		host.own.ID <= 0 || host.primaryKey() == "" || !host.subnetsLoaded {
 		host.mu.Unlock()
@@ -519,14 +511,24 @@ func (host *dashboardHost) handleSubnetApply(w http.ResponseWriter, r *http.Requ
 
 	restart := plan.Changed && host.localState == manager.TunnelStarted
 	if restart && !body.Restart {
-		host.confirm = &dashboard.Confirm{
-			Section: "subnets",
-			Message: ktext("The VPN will reconnect and current connections will drop. Continue?",
-				"VPN будет переподключён, текущие соединения оборвутся. Продолжить?"),
-		}
 		host.mu.Unlock()
-		writeState(w, host)
-		return
+		if !host.confirm(
+			ktext("Reconnect the VPN?", "Переподключить VPN?"),
+			ktext("The VPN will reconnect and current connections will drop. Continue?",
+				"VPN будет переподключён, текущие соединения оборвутся. Продолжить?"),
+			ktext("Reconnect", "Переподключить"), ktext("Cancel", "Отмена")) {
+			writeState(w, host)
+			return
+		}
+		host.mu.Lock()
+		if host.busy != "" || host.client != client || host.primaryKey() != key {
+			host.mu.Unlock()
+			writeState(w, host)
+			return
+		}
+		if host.localState != manager.TunnelStarted {
+			restart = false
+		}
 	}
 	serverDirty := host.subnets.Dirty()
 	ids := host.subnets.IDs()
@@ -591,7 +593,6 @@ func (host *dashboardHost) handleRouteSplit(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	host.mu.Lock()
-	host.confirm = nil
 	if host.routes.Loaded() {
 		host.routes.ToggleSplit()
 		host.routeErr = nil
@@ -613,7 +614,6 @@ func (host *dashboardHost) handleRoutePreset(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	host.mu.Lock()
-	host.confirm = nil
 	if host.routes.Loaded() {
 		selected := slices.Contains(host.routes.Draft.Presets, body.ID)
 		if selected != body.Enabled {
@@ -633,7 +633,6 @@ func (host *dashboardHost) handleRouteCustomToggle(w http.ResponseWriter, r *htt
 		return
 	}
 	host.mu.Lock()
-	host.confirm = nil
 	if host.routes.Loaded() {
 		host.routes.ToggleCustom(body.Index)
 		host.routeErr = nil
@@ -664,7 +663,6 @@ func (host *dashboardHost) handleRouteCustomSave(w http.ResponseWriter, r *http.
 		ShareApps: body.ShareApps,
 	})
 	host.mu.Lock()
-	host.confirm = nil
 	if err != nil {
 		host.routeErr = err
 	} else if host.routes.Loaded() {
@@ -687,7 +685,6 @@ func (host *dashboardHost) handleRouteCustomDelete(w http.ResponseWriter, r *htt
 		return
 	}
 	host.mu.Lock()
-	host.confirm = nil
 	if host.routes.Loaded() {
 		host.routes.RemoveCustom(body.Index)
 		host.routeErr = nil
@@ -755,7 +752,6 @@ func (host *dashboardHost) handleRouteSelection(w http.ResponseWriter, r *http.R
 	host.routes.Draft = dashboard.CopySelection(selection)
 	host.routeErr = nil
 	if !body.Apply {
-		host.confirm = nil
 		host.mu.Unlock()
 		writeState(w, host)
 		return
@@ -779,7 +775,6 @@ func (host *dashboardHost) handleRouteApply(w http.ResponseWriter, r *http.Reque
 // startRouteApplyLocked validates the current draft and starts the apply. It
 // must be called with the mutex held and always releases it.
 func (host *dashboardHost) startRouteApplyLocked(restart bool) {
-	host.confirm = nil
 	if host.busy != "" || host.client == nil || !host.panelMode() || host.local == nil || host.profile == nil ||
 		host.own.ID <= 0 || host.primaryKey() == "" || !host.routes.Loaded() || !host.routes.Dirty() {
 		host.mu.Unlock()
@@ -798,13 +793,21 @@ func (host *dashboardHost) startRouteApplyLocked(restart bool) {
 	tunnel, key := host.local, host.primaryKey()
 	started := host.localState == manager.TunnelStarted
 	if started && !restart {
-		host.confirm = &dashboard.Confirm{
-			Section: "routes",
-			Message: ktext("The VPN will reconnect and current connections will drop. Continue?",
-				"VPN будет переподключён, текущие соединения оборвутся. Продолжить?"),
-		}
 		host.mu.Unlock()
-		return
+		if !host.confirm(
+			ktext("Reconnect the VPN?", "Переподключить VPN?"),
+			ktext("The VPN will reconnect and current connections will drop. Continue?",
+				"VPN будет переподключён, текущие соединения оборвутся. Продолжить?"),
+			ktext("Reconnect", "Переподключить"), ktext("Cancel", "Отмена")) {
+			return
+		}
+		host.mu.Lock()
+		if host.busy != "" || host.client != client || host.local == nil ||
+			host.primaryKey() != key || !host.routes.Loaded() || !host.routes.Dirty() {
+			host.mu.Unlock()
+			return
+		}
+		started = host.localState == manager.TunnelStarted
 	}
 	host.busy, host.routeErr = "routes", nil
 	host.mu.Unlock()
@@ -900,7 +903,6 @@ func (host *dashboardHost) handleAppToggle(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	host.mu.Lock()
-	host.confirm = nil
 	if host.apps.Loaded() {
 		host.apps.SetEnabled(body.Path, body.Enabled)
 		host.appsErr = nil
@@ -917,7 +919,6 @@ func (host *dashboardHost) handleAppRemove(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	host.mu.Lock()
-	host.confirm = nil
 	if host.apps.Loaded() {
 		if index := slices.IndexFunc(host.apps.Paths(), func(path string) bool { return path == body.Path }); index >= 0 {
 			host.apps.Remove(index)
@@ -936,7 +937,6 @@ func (host *dashboardHost) handleAppRouting(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	host.mu.Lock()
-	host.confirm = nil
 	if host.apps.Loaded() && body.Enabled == host.apps.RoutingDisabled() {
 		host.apps.ToggleRouting()
 		host.appsErr = nil
@@ -953,7 +953,6 @@ func (host *dashboardHost) handleAppMode(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	host.mu.Lock()
-	host.confirm = nil
 	if !host.apps.Loaded() || body.VPNOnly == host.apps.VPNOnly() {
 		host.mu.Unlock()
 		writeState(w, host)
@@ -978,7 +977,6 @@ func (host *dashboardHost) handleAppAdd(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	host.mu.Lock()
-	host.confirm = nil
 	if host.profile == nil || !host.isAdmin || host.apps.VPNOnly() && !vpnOnlyAvailable() {
 		host.mu.Unlock()
 		writeState(w, host)
@@ -1021,7 +1019,6 @@ func (host *dashboardHost) handleAppEdit(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	host.mu.Lock()
-	host.confirm = nil
 	if !host.apps.Loaded() || !host.isAdmin || body.Index < 0 || body.Index >= len(host.apps.Paths()) {
 		host.mu.Unlock()
 		writeState(w, host)
@@ -1048,7 +1045,6 @@ func (host *dashboardHost) handleAppApply(w http.ResponseWriter, r *http.Request
 		return
 	}
 	host.mu.Lock()
-	host.confirm = nil
 	if host.busy != "" || host.local == nil || host.primaryKey() == "" || !host.apps.Loaded() || !host.apps.Dirty() {
 		host.mu.Unlock()
 		writeState(w, host)

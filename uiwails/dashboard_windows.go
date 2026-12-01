@@ -95,8 +95,6 @@ type dashboardHost struct {
 	// failures such as connect or primary selection.
 	busy     string
 	problems []dashboard.Problem
-
-	confirm *dashboard.Confirm
 }
 
 func newDashboardHost(app *application.App, logger *slog.Logger, isAdmin bool, quit func(), window func() *application.WebviewWindow) *dashboardHost {
@@ -486,10 +484,10 @@ func (host *dashboardHost) snapshot() dashboard.State {
 		Language:  host.language(),
 		SignedIn:  host.client != nil,
 		Email:     host.settings.Email,
+		Server:    host.settings.Server,
 		ExpiresAt: host.settings.ExpiresAt,
 		IsAdmin:   host.isAdmin,
 		Busy:      host.busy,
-		Confirm:   host.confirm,
 		Problems:  append([]dashboard.Problem(nil), host.problems...),
 	}
 	if host.panelMode() {
@@ -722,9 +720,15 @@ func localizeProblem(err error) dashboard.Problem {
 func panelProblem(failure *kaskad.HTTPError) dashboard.Problem {
 	problem := dashboard.Problem{Kind: dashboard.KindPanel}
 	switch {
+	case failure.Status == 401 && failure.Path == "/api/login":
+		problem.Message = ktext("Incorrect email or password, or the account is disabled.",
+			"Неверная почта или пароль, либо аккаунт отключён.")
 	case failure.Status == 401:
 		problem.Message = ktext("Session expired or revoked. Sign in again.",
 			"Сеанс истёк или отозван. Войдите снова.")
+	case failure.Status == 409 && failure.Path == "/api/me/configs":
+		problem.Message = ktext("The server could not create a configuration. Check your account's configuration limit.",
+			"Сервер не смог создать конфигурацию. Проверьте лимит конфигураций аккаунта.")
 	case failure.Status == 429:
 		problem.Message = ktext("Too many attempts. Wait five minutes and try again.",
 			"Слишком много попыток. Подождите пять минут и повторите.")

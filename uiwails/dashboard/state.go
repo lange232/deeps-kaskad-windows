@@ -30,14 +30,14 @@ type Problem struct {
 // State is the single JSON document the dashboard polls. Every endpoint
 // returns it, so the frontend never merges partial responses.
 type State struct {
-	Language  string   `json:"language"`
-	Mode      string   `json:"mode"`
-	SignedIn  bool     `json:"signedIn"`
-	Email     string   `json:"email,omitempty"`
-	ExpiresAt int64    `json:"expiresAt,omitempty"`
-	IsAdmin   bool     `json:"isAdmin"`
-	Busy      string   `json:"busy,omitempty"`
-	Confirm   *Confirm `json:"confirm,omitempty"`
+	Language  string `json:"language"`
+	Mode      string `json:"mode"`
+	SignedIn  bool   `json:"signedIn"`
+	Email     string `json:"email,omitempty"`
+	Server    string `json:"server,omitempty"`
+	ExpiresAt int64  `json:"expiresAt,omitempty"`
+	IsAdmin   bool   `json:"isAdmin"`
+	Busy      string `json:"busy,omitempty"`
 
 	Primary  Primary   `json:"primary"`
 	Tunnels  []Tunnel  `json:"tunnels"`
@@ -49,14 +49,6 @@ type State struct {
 	Apps    AppsSection    `json:"apps"`
 
 	Advanced Advanced `json:"advanced"`
-}
-
-// Confirm asks the frontend to confirm an operation that reconnects the VPN.
-// The matching apply endpoint is repeated with restart=true.
-type Confirm struct {
-	// Section is subnets or routes.
-	Section string `json:"section"`
-	Message string `json:"message"`
 }
 
 // Primary is the tunnel the dashboard connects and disconnects.

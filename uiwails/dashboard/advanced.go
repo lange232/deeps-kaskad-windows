@@ -56,6 +56,7 @@ type TunnelDetails struct {
 	Primary        bool     `json:"primary,omitempty"`
 	CanConnect     bool     `json:"canConnect"`
 	CanDelete      bool     `json:"canDelete"`
+	CanEdit        bool     `json:"canEdit"`
 	CanMakePrimary bool     `json:"canMakePrimary"`
 }
 

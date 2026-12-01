@@ -10,6 +10,7 @@ import (
 
 	"deepskaskad/windows/kaskad"
 	"deepskaskad/windows/manager"
+	"deepskaskad/windows/provision"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 	"github.com/lxn/walk"
 	"github.com/lxn/win"
@@ -410,7 +411,7 @@ func (p *kaskadPage) refreshDashboardStatus() {
 		ctx, cancel := context.WithTimeout(panelCtx, 7*time.Second)
 		defer cancel()
 		account, err := client.Me(ctx)
-		own := ownConfigFor(account, deviceID, previousID)
+		own := provision.OwnConfigFor(account, deviceID, previousID)
 		var rows []kaskad.Exit
 		exitErr := err
 		if err == nil && own.ID > 0 {

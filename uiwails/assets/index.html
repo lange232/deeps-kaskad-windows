@@ -178,7 +178,17 @@
       <div class="inline-select">
         <select id="tunnelSelect"></select>
         <button data-action="apply-primary" id="primaryBtn">—</button>
+        <button data-action="panel-setup" id="setupBtn" hidden>—</button>
       </div>
+    </section>
+
+    <section class="section" id="accountSection">
+      <div class="section-head">
+        <div class="section-title" id="accountTitle">PANEL ACCOUNT</div>
+        <span class="muted" id="accountState"></span>
+        <button data-action="panel-signout" id="signOutBtn" hidden>—</button>
+      </div>
+      <div class="section-body" id="accountBody"></div>
     </section>
 
     <section class="section" id="exitsSection">
@@ -232,6 +242,7 @@
         <div class="section-head">
           <div class="section-title" id="advTunnelsTitle">TUNNELS</div>
           <span class="muted" id="advTunnelsHint"></span>
+          <button data-action="add-tunnel" id="advAdd">—</button>
           <button data-action="advanced-import" id="advImport">—</button>
           <button data-action="advanced-export" id="advExport">—</button>
         </div>
@@ -273,6 +284,18 @@
   </div>
 </dialog>
 
+<dialog id="tunnelDialog">
+  <div class="dialog-head">
+    <div class="dialog-title" id="tunnelDialogTitle">—</div>
+    <button class="quiet" data-action="close-tunnel-editor">×</button>
+  </div>
+  <div class="dialog-body" id="tunnelDialogBody"></div>
+  <div class="dialog-foot">
+    <button data-action="close-tunnel-editor" id="tunnelCancel">—</button>
+    <button class="primary" data-action="save-tunnel" id="tunnelSave">—</button>
+  </div>
+</dialog>
+
 <script>
 'use strict';
 
@@ -281,15 +304,25 @@ let state = null;
 let uiError = '';
 let editor = null; // {split, presets:Set, custom:[{name,icon,prefixes,disabled,shareApps}], editing}
 let pendingRender = false;
-let confirmBusy = false;
 let view = 'dashboard';
 let advancedTab = 'tunnels';
+try {
+  if (sessionStorage.getItem('deeps.view') === 'advanced') view = 'advanced';
+  const storedTab = sessionStorage.getItem('deeps.advancedTab');
+  if (storedTab === 'log' || storedTab === 'driver' || storedTab === 'tunnels') advancedTab = storedTab;
+} catch (_) {
+  // sessionStorage can be unavailable; the defaults are still correct.
+}
 let logCursor = 'all';
 let logLines = [];
 let logTimer = 0;
 let logLoading = false;
+let driverOpened = false;
 let navSignature = '';
 let advancedSignature = '';
+let stateSignature = '';
+let tunnelEditor = null;
+let signInForm = {server: '', email: '', password: '', touched: false};
 
 function editingControl() {
   const active = document.activeElement;
@@ -324,7 +357,6 @@ async function post(path, body) {
 }
 
 function run(action) {
-  if (confirmBusy) return;
   try {
     const result = action();
     if (result && typeof result.catch === 'function') {
@@ -412,6 +444,7 @@ function renderNav() {
   $('sidebarTunnelsLabel').textContent = t('TUNNELS', 'ТУННЕЛИ');
   $('versionLine').textContent = t('Wails UI', 'Wails-интерфейс');
   const host = $('sidebarTunnels');
+  const scroll = host.scrollTop;
   clear(host);
   const tunnels = (state && state.tunnels) || [];
   if (!tunnels.length) {
@@ -428,30 +461,92 @@ function renderNav() {
     button.appendChild(el('span', 'name', tunnel.name));
     host.appendChild(button);
   }
+  host.scrollTop = scroll;
+}
+
+// applyView makes the frontend-owned view state authoritative on every
+// render: polling must never move the user back to another tab.
+function applyView() {
+  $('dashboardView').hidden = view !== 'dashboard';
+  $('advancedView').hidden = view !== 'advanced';
+  $('advTunnels').hidden = advancedTab !== 'tunnels';
+  $('advLog').hidden = advancedTab !== 'log';
+  $('advDriver').hidden = advancedTab !== 'driver';
+  $('navDashboard').classList.toggle('active', view === 'dashboard');
+  $('navAdvanced').classList.toggle('active', view === 'advanced');
+  $('tabTunnels').classList.toggle('active', advancedTab === 'tunnels');
+  $('tabLog').classList.toggle('active', advancedTab === 'log');
+  $('tabDriver').classList.toggle('active', advancedTab === 'driver');
+  try {
+    sessionStorage.setItem('deeps.view', view);
+    sessionStorage.setItem('deeps.advancedTab', advancedTab);
+  } catch (_) {
+    // Persistence is best effort.
+  }
+  const logVisible = view === 'advanced' && advancedTab === 'log';
+  if (logVisible && !logTimer) startLog();
+  if (!logVisible && logTimer) stopLog();
+  // Re-read the driver status (certificate stores, test mode) on every open.
+  if (view === 'advanced' && advancedTab === 'driver') {
+    if (!driverOpened) {
+      driverOpened = true;
+      run(() => post('/api/advanced/driver/refresh'));
+    }
+  } else {
+    driverOpened = false;
+  }
+}
+
+function captureFocus() {
+  const node = document.activeElement;
+  if (!node || node === document.body) return null;
+  return {
+    id: node.id || '',
+    action: node.dataset ? node.dataset.action || '' : '',
+    name: node.dataset ? node.dataset.name || '' : '',
+    index: node.dataset ? node.dataset.index || '' : '',
+  };
+}
+
+function restoreFocus(focus) {
+  if (!focus) return;
+  let node = null;
+  if (focus.id) node = document.getElementById(focus.id);
+  if (!node && focus.action) {
+    node = Array.from(document.querySelectorAll('[data-action="' + focus.action + '"]'))
+      .find((candidate) => (candidate.dataset.name || '') === focus.name &&
+        (candidate.dataset.index || '') === focus.index) || null;
+  }
+  if (node && typeof node.focus === 'function') {
+    try { node.focus({preventScroll: true}); } catch (_) { node.focus(); }
+  }
+}
+
+// renderPreserving keeps the page scroll position and keyboard focus across
+// the part of the DOM that a poll rebuilds.
+function renderPreserving() {
+  const scroll = window.scrollY;
+  const focus = captureFocus();
+  render();
+  if (window.scrollY !== scroll) window.scrollTo(0, scroll);
+  restoreFocus(focus);
 }
 
 function setView(next) {
   view = next;
-  $('dashboardView').hidden = next !== 'dashboard';
-  $('advancedView').hidden = next !== 'advanced';
   if (next === 'advanced') {
     setAdvancedTab(advancedTab);
   } else {
     stopLog();
   }
-  if (state) render();
+  applyView();
+  if (state) renderPreserving();
 }
 
 function setAdvancedTab(tab) {
   advancedTab = tab;
-  $('advTunnels').hidden = tab !== 'tunnels';
-  $('advLog').hidden = tab !== 'log';
-  $('advDriver').hidden = tab !== 'driver';
-  $('tabTunnels').classList.toggle('active', tab === 'tunnels');
-  $('tabLog').classList.toggle('active', tab === 'log');
-  $('tabDriver').classList.toggle('active', tab === 'driver');
-  if (tab === 'log' && view === 'advanced') startLog(); else stopLog();
-  if (state) renderAdvanced();
+  applyView();
+  if (state) renderPreserving();
 }
 
 function startLog() {
@@ -546,6 +641,8 @@ function renderAdvanced() {
   $('tabDriver').textContent = t('Test driver', 'Тестовый драйвер');
   $('advTunnelsTitle').textContent = t('TUNNELS', 'ТУННЕЛИ');
   $('advTunnelsHint').textContent = t('All local profiles.', 'Все локальные профили.');
+  $('advAdd').textContent = t('Add empty tunnel', 'Добавить пустой туннель');
+  $('advAdd').disabled = !state.isAdmin || busy();
   $('advImport').textContent = t('Import…', 'Импорт…');
   $('advImport').disabled = !state.isAdmin || busy();
   $('advExport').textContent = t('Export…', 'Экспорт…');
@@ -558,6 +655,7 @@ function renderAdvanced() {
   }
 
   const list = $('advTunnelList');
+  const listScroll = list.scrollTop;
   clear(list);
   const tunnels = advanced.tunnels || [];
   if (!tunnels.length) {
@@ -586,6 +684,7 @@ function renderAdvanced() {
     if (tunnel.primary) row.appendChild(el('span', 'tag green', t('Primary', 'Основной')));
     list.appendChild(row);
   }
+  list.scrollTop = listScroll;
 
   const details = $('advTunnelDetails');
   clear(details);
@@ -622,6 +721,13 @@ function renderAdvanced() {
       primary.dataset.action = 'advanced-primary';
       primary.disabled = busy();
       actions.appendChild(primary);
+    }
+    if (current.canEdit) {
+      const edit = el('button', 'small', t('Edit', 'Изменить'));
+      edit.dataset.action = 'edit-tunnel';
+      edit.dataset.name = current.name;
+      edit.disabled = busy();
+      actions.appendChild(edit);
     }
     if (current.canDelete) {
       const remove = el('button', 'small', t('Delete', 'Удалить'));
@@ -660,6 +766,7 @@ function renderAdvanced() {
 
 function render() {
   if (!state) return;
+  applyView();
   document.documentElement.lang = state.language === 'ru' ? 'ru' : 'en';
   $('modeLabel').textContent = state.mode === 'panel'
     ? t('Panel profile', 'Профиль панели')
@@ -698,6 +805,7 @@ function render() {
 
   renderNav();
   renderPrimary();
+  renderAccount();
   renderExits();
   renderSubnets();
   renderRoutes();
@@ -712,18 +820,6 @@ function renderBanners() {
   const problems = (state && state.problems) || [];
   for (const problem of problems) {
     host.appendChild(el('div', 'banner', problem.message));
-  }
-  if (state && state.confirm) {
-    const bar = el('div', 'banner');
-    bar.appendChild(document.createTextNode(state.confirm.message + ' '));
-    const ok = el('button', 'primary small', t('Reconnect', 'Переподключить'));
-    ok.dataset.action = 'confirm-restart';
-    ok.dataset.section = state.confirm.section;
-    const cancel = el('button', 'small', t('Cancel', 'Отмена'));
-    cancel.dataset.action = 'cancel-confirm';
-    bar.appendChild(ok);
-    bar.appendChild(cancel);
-    host.appendChild(bar);
   }
   if (uiError) {
     host.appendChild(el('div', 'banner', uiError));
@@ -754,6 +850,10 @@ function renderPrimary() {
   select.onchange = () => { select.dataset.choice = select.value; };
   $('primaryBtn').textContent = t('Use selected tunnel', 'Выбрать туннель');
   $('primaryBtn').disabled = busy();
+  const setup = $('setupBtn');
+  setup.hidden = !(state.signedIn && state.isAdmin && !state.primary.available);
+  setup.textContent = t('Set up this PC', 'Настроить этот ПК');
+  setup.disabled = busy();
 }
 
 function sectionShell(body, section, emptyText) {
@@ -776,6 +876,85 @@ function sectionShell(body, section, emptyText) {
     body.appendChild(el('div', 'empty', emptyText));
   }
   return true;
+}
+
+function renderAccount() {
+  $('accountTitle').textContent = t('PANEL ACCOUNT', 'АККАУНТ ПАНЕЛИ');
+  $('accountState').textContent = state.signedIn ? (state.email || '') : t('Not signed in', 'Вход не выполнен');
+  const signOut = $('signOutBtn');
+  signOut.hidden = !state.signedIn;
+  signOut.textContent = t('Sign out', 'Выйти');
+  signOut.disabled = busy();
+
+  const body = $('accountBody');
+  clear(body);
+  if (state.signedIn) {
+    signInForm.password = '';
+    const row = el('div', 'row');
+    const main = el('div', 'row-main');
+    main.appendChild(el('div', 'row-name', t('Signed in as ', 'Вы вошли как ') + (state.email || '—')));
+    main.appendChild(el('div', 'row-meta', sessionText()));
+    row.appendChild(main);
+    body.appendChild(row);
+    return;
+  }
+
+  if (!signInForm.touched) {
+    // Settings may arrive after the first poll; keep the form prefilled with
+    // the saved account until the user starts typing.
+    if (state.server) signInForm.server = state.server;
+    if (state.email) signInForm.email = state.email;
+  }
+  const wrap = el('div');
+  wrap.style.padding = '12px 14px';
+  wrap.appendChild(el('div', 'row-meta', t(
+    'Sign in to the Kaskad panel to manage this PC’s profile, exits and subnets.',
+    'Войдите в панель Kaskad, чтобы управлять профилем этого ПК, выходами и подсетями.')));
+
+  const serverField = el('label', 'field');
+  serverField.appendChild(el('span', null, t('Panel address', 'Адрес панели')));
+  const server = document.createElement('input');
+  server.type = 'text';
+  server.value = signInForm.server;
+  server.placeholder = 'https://panel.example.org';
+  server.oninput = () => { signInForm.server = server.value; signInForm.touched = true; refreshSignIn(); };
+  serverField.appendChild(server);
+  wrap.appendChild(serverField);
+
+  const emailField = el('label', 'field');
+  emailField.appendChild(el('span', null, t('Email', 'Электронная почта')));
+  const email = document.createElement('input');
+  email.type = 'text';
+  email.value = signInForm.email;
+  email.autocomplete = 'username';
+  email.oninput = () => { signInForm.email = email.value; signInForm.touched = true; refreshSignIn(); };
+  emailField.appendChild(email);
+  wrap.appendChild(emailField);
+
+  const passwordField = el('label', 'field');
+  passwordField.appendChild(el('span', null, t('Password', 'Пароль')));
+  const password = document.createElement('input');
+  password.type = 'password';
+  password.value = signInForm.password;
+  password.autocomplete = 'current-password';
+  password.oninput = () => { signInForm.password = password.value; signInForm.touched = true; refreshSignIn(); };
+  passwordField.appendChild(password);
+  wrap.appendChild(passwordField);
+
+  const buttons = el('div', 'detail-actions');
+  const signIn = el('button', 'primary small', t('Sign in', 'Войти'));
+  signIn.dataset.action = 'panel-signin';
+  const refreshSignIn = () => {
+    signIn.disabled = busy() || !signInForm.server.trim() || !signInForm.email.trim() || !signInForm.password;
+  };
+  refreshSignIn();
+  const local = el('button', 'small', t('Use without the panel', 'Работать без панели'));
+  local.dataset.action = 'panel-local';
+  local.disabled = busy();
+  buttons.appendChild(signIn);
+  buttons.appendChild(local);
+  wrap.appendChild(buttons);
+  body.appendChild(wrap);
 }
 
 function renderExits() {
@@ -1170,6 +1349,117 @@ function saveEditor() {
   });
 }
 
+// ---- Tunnel editor ------------------------------------------------------
+
+async function openTunnelEditor(name) {
+  if (tunnelEditor) return;
+  let view;
+  try {
+    const response = await fetch('/api/advanced/edit/load', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({name: name || ''}),
+    });
+    if (!response.ok) throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
+    view = await response.json();
+  } catch (err) {
+    uiError = err.message;
+    renderBanners();
+    return;
+  }
+  tunnelEditor = {
+    name: view.name || '',
+    newName: view.name || '',
+    publicKey: view.publicKey || '',
+    config: view.config || '',
+    error: '',
+    saving: false,
+  };
+  $('tunnelDialog').showModal();
+  renderTunnelEditor();
+}
+
+function closeTunnelEditor() {
+  tunnelEditor = null;
+  $('tunnelDialog').close();
+  renderPreserving();
+}
+
+function renderTunnelEditor() {
+  if (!tunnelEditor) return;
+  $('tunnelDialogTitle').textContent = tunnelEditor.name
+    ? t('Edit tunnel', 'Изменить туннель')
+    : t('Create new tunnel', 'Создать новый туннель');
+  $('tunnelCancel').textContent = t('Cancel', 'Отмена');
+  const save = $('tunnelSave');
+  save.textContent = t('Save', 'Сохранить');
+  save.disabled = tunnelEditor.saving;
+
+  const body = $('tunnelDialogBody');
+  clear(body);
+  if (tunnelEditor.error) body.appendChild(el('div', 'error', tunnelEditor.error));
+
+  const nameField = el('label', 'field');
+  nameField.appendChild(el('span', null, t('Name', 'Название')));
+  const name = document.createElement('input');
+  name.type = 'text';
+  name.value = tunnelEditor.newName;
+  name.oninput = () => { tunnelEditor.newName = name.value; };
+  nameField.appendChild(name);
+  body.appendChild(nameField);
+
+  const keyField = el('label', 'field');
+  keyField.appendChild(el('span', null, t('Public key', 'Открытый ключ')));
+  const key = document.createElement('input');
+  key.type = 'text';
+  key.value = tunnelEditor.publicKey || '—';
+  key.readOnly = true;
+  keyField.appendChild(key);
+  body.appendChild(keyField);
+
+  const configField = el('label', 'field');
+  configField.appendChild(el('span', null, t('Configuration', 'Конфигурация')));
+  const config = document.createElement('textarea');
+  config.value = tunnelEditor.config;
+  config.spellcheck = false;
+  config.style.minHeight = '260px';
+  config.oninput = () => { tunnelEditor.config = config.value; };
+  configField.appendChild(config);
+  body.appendChild(configField);
+
+  if (tunnelEditor.name) {
+    body.appendChild(el('div', 'row-meta', t(
+      'Application routing and local subnet choices are kept from the existing profile.',
+      'Маршрутизация приложений и локальные подсети сохраняются из текущего профиля.')));
+  }
+}
+
+async function saveTunnelEditor() {
+  if (!tunnelEditor || tunnelEditor.saving) return;
+  tunnelEditor.error = '';
+  tunnelEditor.saving = true;
+  renderTunnelEditor();
+  try {
+    const response = await fetch('/api/advanced/edit/save', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        name: tunnelEditor.name,
+        newName: tunnelEditor.newName,
+        config: tunnelEditor.config,
+        expectedKey: tunnelEditor.publicKey,
+      }),
+    });
+    if (!response.ok) throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
+    apply(await response.json());
+    closeTunnelEditor();
+  } catch (err) {
+    tunnelEditor.error = err.message;
+    tunnelEditor.saving = false;
+    renderTunnelEditor();
+  }
+}
+
 // ---- events -------------------------------------------------------------
 
 const actions = {
@@ -1232,12 +1522,6 @@ const actions = {
   'toggle-app-routing': () => post('/api/apps/routing', {enabled: !state.apps.routingEnabled}),
   'toggle-app-mode': () => post('/api/apps/mode', {vpnOnly: !state.apps.vpnOnly}),
   'apply-apps': () => post('/api/apps/apply'),
-  'confirm-restart': () => {
-    const section = state.confirm && state.confirm.section;
-    if (section === 'subnets') return post('/api/subnets/apply', {restart: true});
-    if (section === 'routes') return post('/api/routes/apply', {restart: true});
-  },
-  'cancel-confirm': () => post('/api/confirm/cancel'),
   'show-dashboard': () => setView('dashboard'),
   'show-advanced': () => setView('advanced'),
   'advanced-tunnels': () => setAdvancedTab('tunnels'),
@@ -1256,35 +1540,33 @@ const actions = {
   'advanced-delete': () => {
     const details = state.advanced && state.advanced.details;
     if (!details) return;
-    const question = t('Delete tunnel "%s"? You cannot undo this action.',
-      'Удалить туннель «%s»? Это действие нельзя отменить.').replace('%s', details.name);
-    if (!window.confirm(question)) return;
     return post('/api/advanced/delete', {name: details.name});
   },
   'advanced-import': () => post('/api/advanced/import'),
   'advanced-export': () => post('/api/advanced/export'),
   'advanced-log-copy': () => {
     const selection = window.getSelection ? window.getSelection().toString() : '';
-    return post('/api/advanced/log/copy', {text: selection || logLines.join('\n')});
+    const visible = $('logView').textContent || '';
+    return post('/api/advanced/log/copy', {text: selection || visible});
   },
   'advanced-log-save': () => post('/api/advanced/log/save'),
-  'advanced-driver-setup': () => {
-    const question = t(
-      'Install the DEEPS KASKAD test certificate into the computer\'s trusted stores and enable Windows test mode?\n\nTest mode lowers protection by allowing Windows to load test-signed drivers. If it is enabled now, restart Windows manually.',
-      'Установить тестовый сертификат DEEPS KASKAD в доверенные хранилища компьютера и включить тестовый режим Windows?\n\nТестовый режим снижает защиту: Windows сможет загружать драйверы с тестовой подписью. Если режим будет включён сейчас, перезагрузите Windows вручную.');
-    if (!window.confirm(question)) return;
-    return post('/api/advanced/driver', {enable: true});
-  },
-  'advanced-driver-rollback': () => {
-    const question = t(
-      'Remove the DEEPS KASKAD test certificate and disable Windows test mode?\n\nThis is a system-wide setting. After the change, the experimental VPN mode and other test-signed drivers may stop working. If a restart is required, restart Windows manually.',
-      'Удалить тестовый сертификат DEEPS KASKAD и выключить тестовый режим Windows?\n\nЭта настройка действует на всю систему. После изменения экспериментальный режим VPN и другие драйверы с тестовой подписью могут перестать работать. Если потребуется перезагрузка, выполните её вручную.');
-    if (!window.confirm(question)) return;
-    return post('/api/advanced/driver', {enable: false});
-  },
+  'advanced-driver-setup': () => post('/api/advanced/driver', {enable: true}),
+  'advanced-driver-rollback': () => post('/api/advanced/driver', {enable: false}),
   'sidebar-tunnel': (node) => post('/api/primary', node.dataset.own === '1'
     ? {source: 'panel'}
     : {source: 'local', name: node.dataset.name}),
+  'add-tunnel': () => openTunnelEditor(''),
+  'edit-tunnel': (node) => openTunnelEditor(node.dataset.name),
+  'close-tunnel-editor': () => closeTunnelEditor(),
+  'save-tunnel': () => saveTunnelEditor(),
+  'panel-signin': () => post('/api/panel/signin', {
+    server: signInForm.server,
+    email: signInForm.email,
+    password: signInForm.password,
+  }),
+  'panel-signout': () => post('/api/panel/signout'),
+  'panel-setup': () => post('/api/panel/setup'),
+  'panel-local': () => post('/api/primary', {source: 'local', name: ''}),
 };
 
 document.addEventListener('click', (event) => {
@@ -1310,22 +1592,31 @@ $('routeDialog').addEventListener('close', () => {
   }
 });
 
+$('tunnelDialog').addEventListener('close', () => {
+  if (tunnelEditor) {
+    tunnelEditor = null;
+    renderPreserving();
+  }
+});
+
 function apply(next) {
   state = next;
-  confirmBusy = false;
-  if (editor || editingControl()) {
+  const signature = JSON.stringify(next);
+  if (signature === stateSignature) return;
+  stateSignature = signature;
+  if (editor || tunnelEditor || editingControl()) {
     pendingRender = true;
     return;
   }
   pendingRender = false;
-  render();
+  renderPreserving();
 }
 
 document.addEventListener('focusout', () => {
   setTimeout(() => {
-    if (pendingRender && !editor && !editingControl()) {
+    if (pendingRender && !editor && !tunnelEditor && !editingControl()) {
       pendingRender = false;
-      render();
+      renderPreserving();
     }
   }, 0);
 }, true);

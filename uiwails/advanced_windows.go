@@ -34,6 +34,7 @@ func tunnelDetails(name string, state manager.TunnelState, stored, live conf.Con
 		Primary:        primary,
 		CanConnect:     state == manager.TunnelStarted || state == manager.TunnelStopped,
 		CanDelete:      isAdmin && !own,
+		CanEdit:        isAdmin && !own,
 		CanMakePrimary: own || !primary,
 	}
 	for _, address := range stored.Interface.Addresses {

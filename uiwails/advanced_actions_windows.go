@@ -24,6 +24,29 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// confirm shows a native modal question dialog and reports the choice. The
+// call blocks until the user answers, like walk.MsgBox in the native client.
+func (host *dashboardHost) confirm(title, message, yesLabel, noLabel string) bool {
+	if host.app == nil {
+		return false
+	}
+	confirmed := false
+	dialog := host.app.Dialog.Question()
+	dialog.SetTitle(title)
+	dialog.SetMessage(message)
+	if window := host.window(); window != nil {
+		dialog.AttachToWindow(window)
+	}
+	yes := dialog.AddButton(yesLabel)
+	yes.OnClick(func() { confirmed = true })
+	no := dialog.AddButton(noLabel)
+	no.OnClick(func() {})
+	dialog.SetDefaultButton(no)
+	dialog.SetCancelButton(no)
+	dialog.Show()
+	return confirmed
+}
+
 func (host *dashboardHost) setAdvancedNotice(kind, message string) {
 	host.mu.Lock()
 	host.advancedNotice = &dashboard.Message{Kind: kind, Message: message}
@@ -149,6 +172,23 @@ func (host *dashboardHost) handleAdvancedDelete(w http.ResponseWriter, r *http.R
 		writeState(w, host)
 		return
 	}
+	host.mu.Unlock()
+
+	if !host.confirm(
+		fmt.Sprintf(ktext("Delete tunnel “%s”", "Удалить туннель «%s»"), body.Name),
+		fmt.Sprintf(ktext("Are you sure you would like to delete tunnel “%s”? You cannot undo this action.",
+			"Удалить туннель «%s»? Это действие нельзя отменить."), body.Name),
+		ktext("Delete", "Удалить"), ktext("Cancel", "Отмена")) {
+		writeState(w, host)
+		return
+	}
+
+	host.mu.Lock()
+	if host.busy != "" || !tunnelExists(host.tunnels, body.Name) {
+		host.mu.Unlock()
+		writeState(w, host)
+		return
+	}
 	tunnel := manager.Tunnel{Name: body.Name}
 	if host.advancedSelected != "" && strings.EqualFold(host.advancedSelected, body.Name) {
 		host.advancedSelected = ""
@@ -208,8 +248,10 @@ func (host *dashboardHost) handleAdvancedImport(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// Create in reverse order so that the alphabetically first profile ends
+	// up selected, matching the native import flow.
 	sort.Slice(configs, func(i, j int) bool {
-		return conf.TunnelNameIsLess(configs[i].Name, configs[j].Name)
+		return conf.TunnelNameIsLess(configs[j].Name, configs[i].Name)
 	})
 
 	existing, listErr := manager.IPCClientTunnels()
@@ -224,6 +266,7 @@ func (host *dashboardHost) handleAdvancedImport(w http.ResponseWriter, r *http.R
 	}
 
 	imported := 0
+	firstImported := ""
 	var lastErr error
 	for _, file := range configs {
 		if used[strings.ToLower(file.Name)] {
@@ -242,6 +285,9 @@ func (host *dashboardHost) handleAdvancedImport(w http.ResponseWriter, r *http.R
 		}
 		used[strings.ToLower(file.Name)] = true
 		imported++
+		if firstImported == "" || conf.TunnelNameIsLess(file.Name, firstImported) {
+			firstImported = file.Name
+		}
 	}
 
 	total := len(configs)
@@ -256,7 +302,14 @@ func (host *dashboardHost) handleAdvancedImport(w http.ResponseWriter, r *http.R
 		host.setAdvancedNotice(dashboard.MessageWarning, fmt.Sprintf(
 			ktext("Imported %d of %d tunnels: %v", "Импортировано %d из %d туннелей: %v"), imported, total, lastErr))
 	}
+	if firstImported != "" {
+		host.mu.Lock()
+		host.advancedSelected = firstImported
+		host.advancedDetails = nil
+		host.mu.Unlock()
+	}
 	host.refreshLocal()
+	host.loadAdvancedDetails()
 	writeState(w, host)
 }
 
@@ -402,6 +455,16 @@ func (host *dashboardHost) handleLogSave(w http.ResponseWriter, r *http.Request)
 	writeState(w, host)
 }
 
+func (host *dashboardHost) handleDriverRefresh(w http.ResponseWriter, r *http.Request) {
+	if !decodeBody(w, r, nil) {
+		return
+	}
+	host.mu.Lock()
+	host.driverChecked = time.Time{}
+	host.mu.Unlock()
+	writeState(w, host)
+}
+
 func (host *dashboardHost) handleDriverSetup(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Enable bool `json:"enable"`
@@ -412,6 +475,29 @@ func (host *dashboardHost) handleDriverSetup(w http.ResponseWriter, r *http.Requ
 	host.mu.Lock()
 	host.advancedNotice = nil
 	if host.busy != "" || !host.isAdmin {
+		host.mu.Unlock()
+		writeState(w, host)
+		return
+	}
+	host.mu.Unlock()
+
+	title := ktext("Configure test driver", "Настроить тестовый драйвер")
+	message := ktext(
+		"Install the DEEPS KASKAD test certificate into the computer’s trusted stores and enable Windows test mode?\n\nTest mode lowers protection by allowing Windows to load test-signed drivers. If it is enabled now, restart Windows manually.",
+		"Установить тестовый сертификат DEEPS KASKAD в доверенные хранилища компьютера и включить тестовый режим Windows?\n\nТестовый режим снижает защиту: Windows сможет загружать драйверы с тестовой подписью. Если режим будет включён сейчас, перезагрузите Windows вручную.")
+	if !body.Enable {
+		title = ktext("Undo test driver setup", "Отменить настройку тестового драйвера")
+		message = ktext(
+			"Remove the DEEPS KASKAD test certificate and disable Windows test mode?\n\nThis is a system-wide setting. After the change, the experimental VPN mode and other test-signed drivers may stop working. If a restart is required, restart Windows manually.",
+			"Удалить тестовый сертификат DEEPS KASKAD и выключить тестовый режим Windows?\n\nЭта настройка действует на всю систему. После изменения экспериментальный режим VPN и другие драйверы с тестовой подписью могут перестать работать. Если потребуется перезагрузка, выполните её вручную.")
+	}
+	if !host.confirm(title, message, ktext("Continue", "Продолжить"), ktext("Cancel", "Отмена")) {
+		writeState(w, host)
+		return
+	}
+
+	host.mu.Lock()
+	if host.busy != "" {
 		host.mu.Unlock()
 		writeState(w, host)
 		return

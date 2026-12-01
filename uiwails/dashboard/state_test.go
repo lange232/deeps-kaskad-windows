@@ -35,7 +35,6 @@ func TestStateJSONShape(t *testing.T) {
 			CanAdd:           true,
 			Rows:             []App{{Path: `C:\Apps\a.exe`, Name: "a", Enabled: true, Changed: true}},
 		},
-		Confirm: &Confirm{Section: "routes", Message: "Reconnect?"},
 		Advanced: Advanced{
 			Selected: "office",
 			Details:  &TunnelDetails{Name: "office", State: "connected", Handshake: "12s", Traffic: "1.0 KiB"},
@@ -54,7 +53,7 @@ func TestStateJSONShape(t *testing.T) {
 		t.Fatalf("Unmarshal: %v", err)
 	}
 
-	assertKeys(t, document, "language", "mode", "signedIn", "isAdmin", "primary", "tunnels", "exits", "subnets", "routes", "apps", "confirm", "advanced")
+	assertKeys(t, document, "language", "mode", "signedIn", "isAdmin", "primary", "tunnels", "exits", "subnets", "routes", "apps", "advanced")
 
 	exits, _ := document["exits"].(map[string]any)
 	assertKeys(t, exits, "available", "loaded", "editable", "dirty", "canApply", "rows")
@@ -73,13 +72,10 @@ func TestStateJSONShape(t *testing.T) {
 	apps, _ := document["apps"].(map[string]any)
 	assertKeys(t, apps, "available", "loaded", "editable", "dirty", "canApply", "routingEnabled", "vpnOnly", "vpnOnlyAvailable", "canAdd", "rows")
 
-	confirm, _ := document["confirm"].(map[string]any)
-	assertKeys(t, confirm, "section", "message")
-
 	advanced, _ := document["advanced"].(map[string]any)
 	assertKeys(t, advanced, "selected", "tunnels", "details", "driver", "notice")
 	details, _ := advanced["details"].(map[string]any)
-	assertKeys(t, details, "name", "state", "handshake", "txBytes", "rxBytes", "traffic", "canConnect", "canDelete", "canMakePrimary")
+	assertKeys(t, details, "name", "state", "handshake", "txBytes", "rxBytes", "traffic", "canConnect", "canDelete", "canEdit", "canMakePrimary")
 	driver, _ := advanced["driver"].(map[string]any)
 	assertKeys(t, driver, "certificate", "testMode", "secureBoot", "driverInstalled", "ready", "canSetup", "canRollback")
 

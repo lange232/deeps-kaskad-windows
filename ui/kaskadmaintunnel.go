@@ -7,6 +7,7 @@ import (
 
 	"deepskaskad/windows/kaskad"
 	"deepskaskad/windows/manager"
+	"deepskaskad/windows/provision"
 )
 
 const (
@@ -78,7 +79,7 @@ func (p *kaskadPage) refreshMainTunnel() {
 		}
 		return
 	}
-	p.local, p.localState = tunnel, localTunnelState(tunnel)
+	p.local, p.localState = tunnel, provision.LocalTunnelState(tunnel)
 	p.loadDashboardDetails()
 	p.updateControls()
 }
