@@ -16,6 +16,7 @@ import (
 // part of the row itself.
 type appList struct {
 	*walk.ListBox
+	page   *kaskadPageView
 	rows   []appListRow
 	brush  uintptr
 	onEdit func(int)
@@ -43,12 +44,12 @@ func init() {
 	appListProc = windows.NewCallback(appListWndProc)
 }
 
-func newAppList(parent walk.Container, onEdit, onFlip, onDrop func(int)) (*appList, error) {
+func newAppList(parent walk.Container, page *kaskadPageView, onEdit, onFlip, onDrop func(int)) (*appList, error) {
 	list, err := walk.NewListBoxWithStyle(parent, win.LBS_OWNERDRAWFIXED|win.LBS_HASSTRINGS|win.LBS_NOTIFY|win.LBS_NOINTEGRALHEIGHT)
 	if err != nil {
 		return nil, err
 	}
-	d := &appList{ListBox: list, onEdit: onEdit, onFlip: onFlip, onDrop: onDrop}
+	d := &appList{ListBox: list, page: page, onEdit: onEdit, onFlip: onFlip, onDrop: onDrop}
 	if kSubclass.Find() != nil {
 		list.Dispose()
 		return nil, fmt.Errorf("native list controls are unavailable")
@@ -130,6 +131,14 @@ func appListWndProc(hwnd, msg, wp, lp, _, _ uintptr) uintptr {
 		return result
 	}
 	d := appLists[h]
+	if d != nil && msg == win.WM_MOUSEWHEEL {
+		top := int(win.SendMessage(h, win.LB_GETTOPINDEX, 0, 0))
+		visible := d.ClientBoundsPixels().Height / max(1, d.IntFrom96DPI(appListRowHeight))
+		delta := int16(win.HIWORD(uint32(wp)))
+		if (delta > 0 && top <= 0) || (delta < 0 && top+visible >= len(d.rows)) {
+			return win.SendMessage(d.page.Handle(), win.WM_MOUSEWHEEL, wp, lp)
+		}
+	}
 	if d != nil && msg == win.WM_KEYDOWN && wp == win.VK_SPACE {
 		if index := d.CurrentIndex(); index >= 0 && index < len(d.rows) {
 			if d.onFlip != nil {

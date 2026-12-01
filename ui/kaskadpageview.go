@@ -22,8 +22,8 @@ type kaskadPageView struct {
 var kaskadPageViews = make(map[win.HWND]*kaskadPageView)
 var kaskadPageViewProc uintptr
 
-// kaskadPageRelayout is posted when the scrollbar changes the client width, so
-// the content is laid out again outside the current layout pass.
+// kaskadPageRelayout lays out the content again after the scrollbar changes
+// the client width or a resize clamps the scroll offset.
 const kaskadPageRelayout = win.WM_APP + 44
 
 func init() {
@@ -56,6 +56,7 @@ func (b *kaskadUI) page(parent walk.Container) *kaskadPageView {
 	b.surface(content, kSurface)
 	page.content = content
 	content.SizeChanged().Attach(page.updateScrollBar)
+	view.SizeChanged().Attach(page.updateScrollBar)
 	if kSubclass.Find() == nil {
 		if ok, _, _ := kSubclass.Call(uintptr(view.Handle()), kaskadPageViewProc, 1, 0); ok != 0 {
 			kaskadPageViews[view.Handle()] = page
@@ -107,8 +108,10 @@ func (p *kaskadPageView) updateScrollBar() {
 	}
 	contentHeight := p.content.SizePixels().Height
 	clientHeight := p.ClientBoundsPixels().Height
-	if p.offset > max(0, contentHeight-clientHeight) {
-		p.offset = max(0, contentHeight-clientHeight)
+	offset := min(p.offset, max(0, contentHeight-clientHeight))
+	clamped := offset != p.offset
+	if clamped {
+		p.offset = offset
 		p.layout.offset = p.offset
 	}
 	var info win.SCROLLINFO
@@ -120,12 +123,12 @@ func (p *kaskadPageView) updateScrollBar() {
 	info.NPos = int32(p.offset)
 	before := p.ClientBoundsPixels().Width
 	win.SetScrollInfo(p.Handle(), win.SB_VERT, &info, true)
-	if p.ClientBoundsPixels().Width != before {
+	if clamped || p.ClientBoundsPixels().Width != before {
 		win.PostMessage(p.Handle(), kaskadPageRelayout, 0, 0)
 	}
 }
 
-func (p *kaskadPageView) onVScroll(code uintptr) {
+func (p *kaskadPageView) onVScroll(wParam uintptr) {
 	var info win.SCROLLINFO
 	info.CbSize = uint32(unsafe.Sizeof(info))
 	info.FMask = win.SIF_ALL
@@ -133,7 +136,9 @@ func (p *kaskadPageView) onVScroll(code uintptr) {
 		return
 	}
 	pos := int(info.NPos)
-	switch code {
+	// Windows puts the command in the low word and a truncated thumb
+	// position in the high word. Use SCROLLINFO for the full position.
+	switch win.LOWORD(uint32(wParam)) {
 	case win.SB_LINEUP:
 		pos -= p.IntFrom96DPI(40)
 	case win.SB_LINEDOWN:
@@ -144,6 +149,12 @@ func (p *kaskadPageView) onVScroll(code uintptr) {
 		pos += int(info.NPage)
 	case win.SB_THUMBTRACK:
 		pos = int(info.NTrackPos)
+	case win.SB_TOP:
+		pos = 0
+	case win.SB_BOTTOM:
+		pos = p.maxOffset()
+	default:
+		return
 	}
 	p.setOffset(pos)
 }

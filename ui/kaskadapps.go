@@ -90,7 +90,7 @@ func newKaskadAppsPage(p *kaskadPage, parent walk.Container, b *kaskadUI) (*kask
 		holder.Layout().SetSpacing(0)
 	}
 	if b.err == nil {
-		a.list, b.err = newAppList(holder, a.editApp, a.toggleApp, a.removeApp)
+		a.list, b.err = newAppList(holder, p.homeView, a.editApp, a.toggleApp, a.removeApp)
 	}
 	if b.err == nil {
 		a.list.SetMinMaxSize(walk.Size{Height: 44}, walk.Size{})
