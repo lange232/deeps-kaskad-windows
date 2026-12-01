@@ -9,6 +9,11 @@ on:
         description: Existing tag to build and attach the MSI to, for example v0.4.0
         required: true
         type: string
+      ref:
+        description: Source ref to build (defaults to the tag itself)
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -23,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.ref || inputs.tag || github.ref }}
           fetch-depth: 0
 
       - uses: actions/setup-go@v5
@@ -71,13 +76,19 @@ jobs:
           notes=$(mktemp)
           if [[ -f "docs/release-notes/$TAG.md" ]]; then
             cat "docs/release-notes/$TAG.md" > "$notes"
-          else
-            printf '## DEEPS KASKAD %s\n' "$TAG" > "$notes"
+            printf '\n`%s`\n\nSHA-256: `%s`\n' "$(basename "$msi")" \
+              "$(sha256sum "$msi" | cut -d' ' -f1)" >> "$notes"
+          elif gh release view "$TAG" >/dev/null 2>&1; then
+            # The tag predates its notes file; keep the published description.
+            rm -f "$notes"
           fi
-          printf '\n`%s`\n\nSHA-256: `%s`\n' "$(basename "$msi")" "$(sha256sum "$msi" | cut -d' ' -f1)" >> "$notes"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$msi" --clobber
-            gh release edit "$TAG" --notes-file "$notes"
-          else
+            if [[ -f "$notes" ]]; then
+              gh release edit "$TAG" --notes-file "$notes"
+            fi
+          elif [[ -f "$notes" ]]; then
             gh release create "$TAG" "$msi" --title "DEEPS KASKAD ${TAG#v}" --notes-file "$notes"
+          else
+            gh release create "$TAG" "$msi" --title "DEEPS KASKAD ${TAG#v}" --generate-notes
           fi
