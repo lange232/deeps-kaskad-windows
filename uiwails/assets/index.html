@@ -169,8 +169,20 @@
   .busy { color: var(--accent); font-size: 12px; }
   @media (max-width: 860px) {
     .shell { flex-direction: column; }
-    .sidebar { width: auto; flex-direction: row; align-items: center; flex-wrap: wrap; }
-    .spacer, .side-block { display: none; }
+    .sidebar {
+      width: auto; flex-direction: row; align-items: center; flex-wrap: nowrap;
+      gap: 12px; padding: 8px 12px; border-right: none;
+      border-bottom: 1px solid var(--line);
+      overflow-x: auto; overflow-y: hidden;
+    }
+    .brand-sub { flex: none; margin: 0; }
+    .side-block, .side-label, .side-tunnels, .spacer, #versionLine { display: none; }
+    .nav { flex-direction: row; gap: 2px; flex: none; }
+    .nav-item {
+      padding: 7px 12px; border-left: none; border-bottom: 2px solid transparent;
+      white-space: nowrap;
+    }
+    .nav-item.active { background: transparent; border-bottom-color: var(--accent); }
     .content { padding: 14px; }
   }
 </style>
