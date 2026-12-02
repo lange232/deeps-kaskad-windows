@@ -584,13 +584,21 @@ func (host *dashboardHost) snapshot() dashboard.State {
 		state.Routes.Error = problemOrNil(host.catalogErr)
 	}
 
+	singlePeer := host.profile != nil && host.profile.SinglePeer
 	state.Apps.Section = dashboard.Section{
 		Available: host.profile != nil,
 		Loaded:    host.apps.Loaded(),
-		Editable:  host.profile != nil && host.apps.Loaded() && host.isAdmin && canEdit,
+		Editable:  singlePeer && host.apps.Loaded() && host.isAdmin && canEdit,
 		Dirty:     host.apps.Dirty(),
-		CanApply:  host.profile != nil && host.isAdmin && host.apps.Dirty() && canEdit,
+		CanApply:  singlePeer && host.isAdmin && host.apps.Dirty() && canEdit,
 		Error:     problemOrNil(host.appsErr),
+	}
+	if host.profile != nil && !host.profile.SinglePeer && state.Apps.Section.Error == nil {
+		state.Apps.Section.Error = &dashboard.Problem{
+			Kind: dashboard.KindInvalid,
+			Message: ktext("Application routing needs a profile with one peer and automatic routes.",
+				"Для маршрутизации приложений нужен профиль с одним peer и автоматическими маршрутами."),
+		}
 	}
 	state.Apps.RoutingEnabled = host.apps.Loaded() && !host.apps.RoutingDisabled()
 	state.Apps.VPNOnly = host.apps.VPNOnly()
