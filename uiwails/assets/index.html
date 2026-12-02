@@ -526,6 +526,52 @@
     justify-content: flex-end; min-height: 40px; padding: 6px 12px;
     background-color: var(--ui-bg-layer-2);
   }
+  .device-chart {
+    flex-direction: column; align-items: stretch; gap: 0;
+    padding: 10px 12px 12px;
+    background-color: var(--ui-bg-layer-2);
+  }
+  .device-chart .empty { padding: 8px 0; text-align: left; }
+  .traffic-num { font-variant-numeric: tabular-nums; }
+  .traffic-totals {
+    display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px;
+    font-size: var(--ui-fs-sm); margin-bottom: 10px;
+  }
+  .traffic-key { width: 8px; height: 8px; border-radius: 2px; align-self: center; }
+  .traffic-key--down { background: var(--ui-state-info-fg); }
+  .traffic-key--up { background: var(--ui-state-success-fg); }
+  .traffic-wrap { position: relative; }
+  .traffic-chart { width: 100%; height: auto; display: block; overflow: visible; }
+  .traffic-chart text { fill: var(--ui-text-muted); font: 530 11px var(--ui-font-sans); }
+  .traffic-grid { stroke: var(--ui-border-muted); stroke-width: 0.5px; }
+  .traffic-line { fill: none; stroke-width: 1.5px; }
+  .traffic-line--down { stroke: var(--ui-state-info-fg); }
+  .traffic-line--up { stroke: var(--ui-state-success-fg); }
+  .traffic-area { stroke: none; }
+  .traffic-guide { stroke: var(--ui-text-muted); stroke-opacity: 0.5; stroke-width: 1px; }
+  .traffic-dot { stroke-width: 1.5px; }
+  .traffic-dot--down { fill: var(--ui-state-info-fg); stroke: var(--ui-state-info-fg); }
+  .traffic-dot--up { fill: var(--ui-state-success-fg); stroke: var(--ui-state-success-fg); }
+  .traffic-tooltip {
+    position: absolute; top: 4px; left: 0; z-index: 2;
+    padding: 6px 8px;
+    border: 0.5px solid var(--ui-border-base);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-bg-layer-2);
+    box-shadow: var(--ui-shadow-elements);
+    color: var(--ui-text-muted);
+    font-size: 11px; font-weight: 530;
+    white-space: pre-line; pointer-events: none;
+  }
+  .traffic-tooltip[hidden] { display: none; }
+  .traffic-axis {
+    display: flex; justify-content: space-between; align-items: center;
+    height: 21px; margin-top: 12px; padding: 0 8px;
+    border: 0.5px solid var(--ui-border-muted);
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-bg-layer-1);
+    color: var(--ui-text-muted); font-size: 11px; font-weight: 530;
+  }
   .empty { padding: 12px; color: var(--ui-text-faint); font-size: var(--ui-fs-sm); text-align: center; }
   .error {
     padding: 8px 12px; color: var(--ui-state-danger-fg); font-size: var(--ui-fs-xs);
@@ -971,6 +1017,7 @@ const $ = (id) => document.getElementById(id);
 let state = null;
 let selectedDevice = 0;
 let devicesCache = null;
+let deviceTraffic = null;
 let uiError = '';
 let editor = null; // {split, presets:Set, custom:[{name,icon,prefixes,disabled,shareApps}], editing}
 let pendingRender = false;
@@ -1752,23 +1799,6 @@ function deleteDevice(id) {
   deviceCommand('/api/devices/delete', {id});
 }
 
-async function showDeviceTraffic(id) {
-  try {
-    const response = await fetch('/api/devices/traffic', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({id}),
-    });
-    const data = await response.json();
-    if (data.error) throw new Error(data.error);
-    window.alert(t('Last 24 hours: ↑ ' + data.upload + ' · ↓ ' + data.download,
-      'За 24 часа: ↑ ' + data.upload + ' · ↓ ' + data.download));
-  } catch (err) {
-    uiError = err.message;
-    renderBanners();
-  }
-}
-
 function deviceStatus(device) {
   if (!device.enabled) {
     return {className: 'off', label: t('disabled', 'отключено')};
@@ -1778,6 +1808,237 @@ function deviceStatus(device) {
   return online
     ? {className: 'on', label: t('online', 'в сети')}
     : {className: 'down', label: t('offline', 'не в сети')};
+}
+
+function trafficSize(value) {
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  let n = Number(value) || 0, i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return (i === 0 ? String(Math.round(n)) : n.toFixed(1)) + ' ' + units[i];
+}
+
+function trafficRate(value) { return trafficSize(value) + '/s'; }
+
+function trafficClock(ts) {
+  const d = new Date(Number(ts) * 1000);
+  const pad = (n) => String(n).padStart(2, '0');
+  const hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
+  return d.toDateString() === new Date().toDateString()
+    ? hm
+    : pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + ' ' + hm;
+}
+
+// Mirrors the panel chart: bytes per second per bucket, newest on the left,
+// a gap in the samples breaks the line instead of drawing through it.
+function buildTrafficChart(data, width) {
+  const source = (data && data.points) || [];
+  if (!source.length) return null;
+  const step = Number(data.step) > 0 ? Number(data.step) : 300;
+  const now = Number(data.now) || Math.floor(Date.now() / 1000);
+  const since = Number(data.since) || (now - 24 * 60 * 60);
+  const span = Math.max(now - since, 1);
+  const height = Math.max(140, Math.round(width * 0.255));
+  const top = 10, bottom = height - 5, gutter = 64;
+  const plot = bottom - top;
+  const bucket = Math.max(step, Math.ceil(span / 240 / step) * step);
+
+  const sums = new Map();
+  const extent = new Map();
+  let totalRx = 0, totalTx = 0;
+  for (const raw of source) {
+    const rx = Number(raw.rx) || 0, tx = Number(raw.tx) || 0;
+    const ts = Number(raw.ts) || 0;
+    totalRx += rx;
+    totalTx += tx;
+    const key = Math.min(Math.floor((span - 1) / bucket), Math.floor((ts - since) / bucket));
+    const pair = sums.get(key) || [0, 0];
+    pair[0] += rx;
+    pair[1] += tx;
+    sums.set(key, pair);
+    const edge = extent.get(key) || [ts, ts];
+    edge[1] = Math.max(edge[1], ts);
+    extent.set(key, edge);
+  }
+  if (!sums.size) return null;
+
+  let peak = 0;
+  for (const pair of sums.values()) peak = Math.max(peak, pair[0], pair[1]);
+  peak /= bucket;
+  const scale = peak || 1;
+  const round = (value) => Math.round(value * 100) / 100;
+  const xAt = (key) => gutter + (1 - (key * bucket + bucket / 2) / span) * (width - gutter);
+  const yAt = (value) => bottom - (value / scale) * plot;
+
+  const smooth = (items, key) => {
+    if (items.length < 2) return '';
+    if (items.length === 2) return ' L ' + round(items[1].x) + ',' + round(items[1][key]);
+    const parts = [];
+    for (let index = 0; index < items.length - 1; index++) {
+      const p0 = items[Math.max(index - 1, 0)];
+      const p1 = items[index];
+      const p2 = items[index + 1];
+      const p3 = items[Math.min(index + 2, items.length - 1)];
+      const c1x = p1.x + (p2.x - p0.x) / 6;
+      const c1y = Math.min(Math.max(p1[key] + (p2[key] - p0[key]) / 6, top), bottom);
+      const c2x = p2.x - (p3.x - p1.x) / 6;
+      const c2y = Math.min(Math.max(p2[key] - (p3[key] - p1[key]) / 6, top), bottom);
+      parts.push('C ' + round(c1x) + ',' + round(c1y) + ' ' + round(c2x) + ',' + round(c2y) +
+        ' ' + round(p2.x) + ',' + round(p2[key]));
+    }
+    return ' ' + parts.join(' ');
+  };
+
+  const runs = [];
+  const points = [];
+  let run = [];
+  let previous = null;
+  const keys = Array.from(sums.keys()).sort((a, b) => a - b);
+  for (const key of keys) {
+    if (previous !== null && key - previous > 1) {
+      runs.push(run);
+      run = [];
+    }
+    const pair = sums.get(key);
+    const point = {
+      x: round(xAt(key)),
+      down: round(yAt(pair[1] / bucket)),
+      up: round(yAt(pair[0] / bucket)),
+      rx: pair[0],
+      tx: pair[1],
+      from: extent.get(key)[0],
+      to: Math.min(now, extent.get(key)[1] + step),
+    };
+    points.push(point);
+    run.push(point);
+    previous = key;
+  }
+  if (run.length) runs.push(run);
+
+  const paths = runs.filter((items) => items.length).map((items) => {
+    const first = items[0], last = items[items.length - 1];
+    const line = (key) => 'M ' + round(first.x) + ',' + round(first[key]) + smooth(items, key);
+    const area = (key) => 'M ' + round(first.x) + ',' + bottom + ' L ' + round(first.x) + ',' +
+      round(first[key]) + smooth(items, key) + ' L ' + round(last.x) + ',' + bottom + ' Z';
+    return {
+      down: line('down'),
+      up: line('up'),
+      area: items.length > 1 ? area('down') : '',
+      areaUp: items.length > 1 ? area('up') : '',
+    };
+  });
+
+  const grid = [1, 2 / 3, 1 / 3, 0].map((fraction) => {
+    const y = top + (1 - fraction) * plot;
+    return {
+      y: round(y),
+      textY: round(y + 4),
+      label: fraction ? trafficRate(peak * fraction) : '0',
+    };
+  });
+
+  return {
+    width, height, top, bottom, gutter, bucket, grid, paths, points,
+    totalRx, totalTx, peak, since, now,
+  };
+}
+
+function trafficSVG(model) {
+  const grid = model.grid.map((row) =>
+    '<line class="traffic-grid" x1="' + model.gutter + '" x2="' + model.width + '" y1="' + row.y +
+    '" y2="' + row.y + '"/><text x="0" y="' + row.textY + '">' + row.label + '</text>').join('');
+  const paths = model.paths.map((path) =>
+    (path.area ? '<path class="traffic-area" d="' + path.area + '" fill="url(#device-traffic-down)"/>' : '') +
+    (path.areaUp ? '<path class="traffic-area" d="' + path.areaUp + '" fill="url(#device-traffic-up)"/>' : '') +
+    '<path class="traffic-line traffic-line--down" d="' + path.down + '"/>' +
+    '<path class="traffic-line traffic-line--up" d="' + path.up + '"/>').join('');
+  return '<svg class="traffic-chart" viewBox="0 0 ' + model.width + ' ' + model.height +
+    '" role="img" aria-label="' + t('Traffic chart', 'График трафика') + '">' +
+    '<defs>' +
+    '<linearGradient id="device-traffic-down" x1="0" y1="0" x2="0" y2="1">' +
+    '<stop stop-color="var(--ui-state-info-fg)" stop-opacity="0.12"/>' +
+    '<stop offset="1" stop-color="var(--ui-state-info-fg)" stop-opacity="0"/>' +
+    '</linearGradient>' +
+    '<linearGradient id="device-traffic-up" x1="0" y1="0" x2="0" y2="1">' +
+    '<stop stop-color="var(--ui-state-success-fg)" stop-opacity="0.12"/>' +
+    '<stop offset="1" stop-color="var(--ui-state-success-fg)" stop-opacity="0"/>' +
+    '</linearGradient>' +
+    '</defs>' + grid + paths +
+    '<line class="traffic-guide" x1="0" x2="0" y1="' + model.top + '" y2="' + model.bottom + '" visibility="hidden"/>' +
+    '<circle class="traffic-dot traffic-dot--down" r="3.5" visibility="hidden"/>' +
+    '<circle class="traffic-dot traffic-dot--up" r="3.5" visibility="hidden"/>' +
+    '</svg>';
+}
+
+function bindTrafficChart(wrap, model) {
+  const svg = wrap.querySelector('.traffic-chart');
+  const tip = wrap.querySelector('.traffic-tooltip');
+  const guide = wrap.querySelector('.traffic-guide');
+  const dotDown = wrap.querySelector('.traffic-dot--down');
+  const dotUp = wrap.querySelector('.traffic-dot--up');
+  if (!svg || !tip || !model.points.length) return;
+  const hide = () => {
+    guide.setAttribute('visibility', 'hidden');
+    dotDown.setAttribute('visibility', 'hidden');
+    dotUp.setAttribute('visibility', 'hidden');
+    tip.hidden = true;
+  };
+  const show = (point) => {
+    guide.setAttribute('x1', point.x);
+    guide.setAttribute('x2', point.x);
+    guide.setAttribute('visibility', 'visible');
+    dotDown.setAttribute('cx', point.x);
+    dotDown.setAttribute('cy', point.down);
+    dotDown.setAttribute('visibility', 'visible');
+    dotUp.setAttribute('cx', point.x);
+    dotUp.setAttribute('cy', point.up);
+    dotUp.setAttribute('visibility', 'visible');
+    const bucket = model.bucket >= 3600
+      ? Math.round(model.bucket / 3600) + ' ' + t('h', 'ч')
+      : Math.round(model.bucket / 60) + ' ' + t('min', 'мин');
+    tip.textContent = trafficClock(point.from) +
+      ' · ↓ ' + trafficRate(point.tx / model.bucket) + ' ↑ ' + trafficRate(point.rx / model.bucket) +
+      '\n↓ ' + trafficSize(point.tx) + ' ↑ ' + trafficSize(point.rx) + ' · ' + bucket;
+    tip.hidden = false;
+    const box = svg.getBoundingClientRect();
+    const scale = box.width / model.width;
+    tip.style.left = Math.max(0,
+      Math.min(point.x * scale - tip.offsetWidth / 2, box.width - tip.offsetWidth)) + 'px';
+  };
+  const at = (event) => {
+    const box = svg.getBoundingClientRect();
+    const x = (event.clientX - box.left) * model.width / box.width;
+    let best = model.points[0];
+    for (const point of model.points) {
+      if (Math.abs(point.x - x) < Math.abs(best.x - x)) best = point;
+    }
+    show(best);
+  };
+  svg.addEventListener('pointermove', (event) => {
+    if (event.pointerType && event.pointerType !== 'mouse' && event.pointerType !== 'pen') return;
+    at(event);
+  });
+  svg.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'touch') at(event);
+  });
+  svg.addEventListener('pointerleave', hide);
+}
+
+async function loadDeviceTraffic(id) {
+  try {
+    const response = await fetch('/api/devices/traffic', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({id}),
+    });
+    const data = await response.json();
+    if (data.error) throw new Error(data.error);
+    if (selectedDevice !== id) return;
+    deviceTraffic = {id, error: '', data};
+  } catch (err) {
+    if (selectedDevice !== id) return;
+    deviceTraffic = {id, error: err.message, data: null};
+  }
+  if (devicesCache) renderDevices(devicesCache);
 }
 
 function renderDevices(data) {
@@ -1823,13 +2084,14 @@ function renderDevices(data) {
 
     // Actions live in their own row and appear for the chosen device only.
     const actions = el('div', 'row device-actions');
-    const traffic = iconButton('chart', t('Traffic', 'Трафик'), 'small');
-    traffic.dataset.action = 'device-traffic';
-    traffic.dataset.id = String(device.id);
-    actions.appendChild(traffic);
-    const toggle = el('button', 'small', device.enabled ? t('Disable', 'Выключить') : t('Enable', 'Включить'));
+    const toggle = el('button', 'small toggle' + (device.enabled ? ' on' : ''),
+      device.enabled ? t('On', 'Вкл.') : t('Off', 'Выкл.'));
     toggle.dataset.action = 'toggle-device';
     toggle.dataset.id = String(device.id);
+    toggle.title = device.enabled ? t('Turn off the device', 'Выключить устройство')
+      : t('Turn on the device', 'Включить устройство');
+    toggle.setAttribute('aria-label', toggle.title);
+    toggle.setAttribute('aria-pressed', device.enabled ? 'true' : 'false');
     actions.appendChild(toggle);
     if (!device.own) {
       const remove = iconButton('trash', t('Delete', 'Удалить'), 'small danger');
@@ -1838,6 +2100,46 @@ function renderDevices(data) {
       actions.appendChild(remove);
     }
     body.appendChild(actions);
+
+    // The 24-hour chart sits under the actions, like the panel's traffic card.
+    const chart = el('div', 'row device-chart');
+    body.appendChild(chart);
+    if (!deviceTraffic || deviceTraffic.id !== device.id) {
+      chart.appendChild(el('div', 'empty', t('Loading traffic…', 'Загрузка трафика…')));
+    } else if (deviceTraffic.error) {
+      chart.appendChild(el('div', 'empty', deviceTraffic.error));
+    } else {
+      const width = Math.max(320, (body.clientWidth || 720) - 24);
+      const model = buildTrafficChart(deviceTraffic.data, width);
+      if (!model) {
+        chart.appendChild(el('div', 'empty', t('No traffic recorded yet.', 'Трафик ещё не записан.')));
+      } else {
+        const totals = el('div', 'traffic-totals');
+        totals.innerHTML =
+          '<span class="traffic-key traffic-key--down"></span>' +
+          '<span class="muted">' + t('downloaded', 'скачано') + '</span>' +
+          '<span class="traffic-num">' + trafficSize(model.totalTx) + '</span>' +
+          '<span class="traffic-key traffic-key--up"></span>' +
+          '<span class="muted">' + t('uploaded', 'отправлено') + '</span>' +
+          '<span class="traffic-num">' + trafficSize(model.totalRx) + '</span>' +
+          '<span class="muted" style="margin-left:auto">' + t('peak', 'пик') + ' ' +
+          trafficRate(model.peak) + '</span>';
+        chart.appendChild(totals);
+        const wrap = el('div', 'traffic-wrap');
+        wrap.innerHTML = trafficSVG(model);
+        const tip = el('div', 'traffic-tooltip');
+        tip.setAttribute('role', 'status');
+        tip.setAttribute('aria-live', 'polite');
+        tip.hidden = true;
+        wrap.appendChild(tip);
+        chart.appendChild(wrap);
+        const axis = el('div', 'traffic-axis');
+        axis.appendChild(el('span', null, trafficClock(model.now)));
+        axis.appendChild(el('span', null, trafficClock(model.since)));
+        chart.appendChild(axis);
+        bindTrafficChart(wrap, model);
+      }
+    }
   }
 }
 
@@ -2655,12 +2957,20 @@ const actions = {
   'add-device': () => addDevice(),
   'select-device': (node) => {
     const id = Number(node.dataset.id);
-    selectedDevice = selectedDevice === id ? 0 : id;
+    if (selectedDevice === id) {
+      selectedDevice = 0;
+      deviceTraffic = null;
+    } else {
+      selectedDevice = id;
+      deviceTraffic = null;
+      if (devicesCache) renderDevices(devicesCache);
+      loadDeviceTraffic(id);
+      return;
+    }
     if (devicesCache) renderDevices(devicesCache);
   },
   'delete-device': (node) => deleteDevice(Number(node.dataset.id)),
   'toggle-device': (node) => deviceCommand('/api/devices/toggle', {id: Number(node.dataset.id)}),
-  'device-traffic': (node) => showDeviceTraffic(Number(node.dataset.id)),
   'advanced-tunnels': () => setAdvancedTab('tunnels'),
   'advanced-log': () => setAdvancedTab('log'),
   'advanced-driver': () => setAdvancedTab('driver'),

@@ -63,7 +63,9 @@ type Subnet struct {
 }
 
 type Traffic struct {
-	Points []struct {
+	StepSeconds int `json:"step_seconds"`
+	Points      []struct {
+		TS int64  `json:"ts"`
 		RX uint64 `json:"rx"` // Client upload.
 		TX uint64 `json:"tx"` // Client download.
 	} `json:"points"`

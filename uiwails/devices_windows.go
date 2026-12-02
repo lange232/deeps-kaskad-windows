@@ -4,7 +4,6 @@ package uiwails
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"time"
 
@@ -27,6 +26,22 @@ type devicesView struct {
 	SignedIn bool         `json:"signedIn"`
 	Devices  []deviceView `json:"devices"`
 	Error    string       `json:"error,omitempty"`
+}
+
+// trafficView carries the 24-hour series for the device chart.
+type trafficView struct {
+	Upload   string         `json:"upload"`
+	Download string         `json:"download"`
+	Step     int            `json:"step"`
+	Since    int64          `json:"since"`
+	Now      int64          `json:"now"`
+	Points   []trafficPoint `json:"points"`
+}
+
+type trafficPoint struct {
+	TS int64  `json:"ts"`
+	RX uint64 `json:"rx"`
+	TX uint64 `json:"tx"`
 }
 
 func (host *dashboardHost) devicesSnapshot() devicesView {
@@ -165,16 +180,22 @@ func (host *dashboardHost) handleDevicesTraffic(w http.ResponseWriter, r *http.R
 		writeJSON(w, map[string]string{"error": err.Error()})
 		return
 	}
+	now := time.Now().Unix()
+	view := trafficView{
+		Step:   traffic.StepSeconds,
+		Since:  now - 24*60*60,
+		Now:    now,
+		Points: make([]trafficPoint, 0, len(traffic.Points)),
+	}
 	var up, down uint64
 	for _, point := range traffic.Points {
 		up += point.RX
 		down += point.TX
+		view.Points = append(view.Points, trafficPoint{TS: point.TS, RX: point.RX, TX: point.TX})
 	}
-	writeJSON(w, map[string]string{
-		"upload":   dashboard.FormatBytes(up),
-		"download": dashboard.FormatBytes(down),
-		"points":   fmt.Sprintf("%d", len(traffic.Points)),
-	})
+	view.Upload = dashboard.FormatBytes(up)
+	view.Download = dashboard.FormatBytes(down)
+	writeJSON(w, view)
 }
 
 func (host *dashboardHost) setDeviceError(err error) {
