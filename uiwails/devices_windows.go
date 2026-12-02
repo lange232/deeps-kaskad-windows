@@ -1,0 +1,184 @@
+//go:build windows
+
+package uiwails
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"time"
+
+	"deepskaskad/windows/uiwails/dashboard"
+)
+
+type deviceView struct {
+	ID        int    `json:"id"`
+	Name      string `json:"name"`
+	IP        string `json:"ip"`
+	Enabled   bool   `json:"enabled"`
+	Internet  bool   `json:"internet"`
+	Handshake int64  `json:"handshake"`
+	RX        uint64 `json:"rx"`
+	TX        uint64 `json:"tx"`
+	Own       bool   `json:"own"`
+}
+
+type devicesView struct {
+	SignedIn bool         `json:"signedIn"`
+	Devices  []deviceView `json:"devices"`
+	Error    string       `json:"error,omitempty"`
+}
+
+func (host *dashboardHost) devicesSnapshot() devicesView {
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	view := devicesView{SignedIn: host.client != nil}
+	if host.client == nil {
+		return view
+	}
+	ownID := host.settings.OwnConfig.ID
+	for _, cfg := range host.account.Configs {
+		view.Devices = append(view.Devices, deviceView{
+			ID: cfg.ID, Name: cfg.Name, IP: cfg.IP, Enabled: cfg.Enabled, Internet: cfg.Internet,
+			Handshake: cfg.Handshake, RX: cfg.RX, TX: cfg.TX, Own: cfg.ID == ownID,
+		})
+	}
+	return view
+}
+
+func (host *dashboardHost) refreshAccount() error {
+	host.mu.Lock()
+	client := host.client
+	host.mu.Unlock()
+	if client == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	account, err := client.Me(ctx)
+	if err != nil {
+		return err
+	}
+	host.mu.Lock()
+	host.account = account
+	host.mu.Unlock()
+	return nil
+}
+
+func (host *dashboardHost) handleDevicesList(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, host.devicesSnapshot())
+}
+
+func (host *dashboardHost) handleDevicesAdd(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name string `json:"name"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	host.mu.Lock()
+	client := host.client
+	host.mu.Unlock()
+	if client == nil {
+		writeJSON(w, devicesView{Error: "not signed in"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if _, err := client.CreateNamed(ctx, body.Name); err != nil {
+		host.setDeviceError(err)
+		writeJSON(w, host.devicesSnapshot())
+		return
+	}
+	if err := host.refreshAccount(); err != nil {
+		host.setDeviceError(err)
+	}
+	writeJSON(w, host.devicesSnapshot())
+}
+
+func (host *dashboardHost) handleDevicesDelete(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID int `json:"id"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	host.mu.Lock()
+	client, ownID := host.client, host.settings.OwnConfig.ID
+	host.mu.Unlock()
+	if client == nil || body.ID <= 0 || body.ID == ownID {
+		writeJSON(w, host.devicesSnapshot())
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := client.Delete(ctx, body.ID); err != nil {
+		host.setDeviceError(err)
+	} else if err := host.refreshAccount(); err != nil {
+		host.setDeviceError(err)
+	}
+	writeJSON(w, host.devicesSnapshot())
+}
+
+func (host *dashboardHost) handleDevicesToggle(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID int `json:"id"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	host.mu.Lock()
+	client := host.client
+	host.mu.Unlock()
+	if client == nil || body.ID <= 0 {
+		writeJSON(w, host.devicesSnapshot())
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := client.Toggle(ctx, body.ID); err != nil {
+		host.setDeviceError(err)
+	} else if err := host.refreshAccount(); err != nil {
+		host.setDeviceError(err)
+	}
+	writeJSON(w, host.devicesSnapshot())
+}
+
+func (host *dashboardHost) handleDevicesTraffic(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID int `json:"id"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	host.mu.Lock()
+	client := host.client
+	host.mu.Unlock()
+	if client == nil || body.ID <= 0 {
+		writeJSON(w, map[string]string{"error": "not signed in"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	traffic, err := client.Traffic(ctx, body.ID)
+	if err != nil {
+		writeJSON(w, map[string]string{"error": err.Error()})
+		return
+	}
+	var up, down uint64
+	for _, point := range traffic.Points {
+		up += point.RX
+		down += point.TX
+	}
+	writeJSON(w, map[string]string{
+		"upload":   dashboard.FormatBytes(up),
+		"download": dashboard.FormatBytes(down),
+		"points":   fmt.Sprintf("%d", len(traffic.Points)),
+	})
+}
+
+func (host *dashboardHost) setDeviceError(err error) {
+	host.mu.Lock()
+	host.devicesErr = err
+	host.mu.Unlock()
+}

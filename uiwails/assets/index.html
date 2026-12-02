@@ -14,8 +14,8 @@
   html, body { height: 100%; margin: 0; }
   body { background: var(--bg); color: var(--text); font: 14px "Segoe UI", "Noto Sans", sans-serif; }
   button, select, input, textarea { font: inherit; }
-  .shell { display: flex; min-height: 100%; }
-  .sidebar { width: 236px; flex: none; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 18px 12px; gap: 10px; }
+  .shell { display: flex; height: 100vh; overflow: hidden; }
+  .sidebar { width: 236px; flex: none; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 18px 12px; gap: 10px; overflow-y: auto; }
   .brand { font-size: 15px; font-weight: 600; letter-spacing: .4px; }
   .brand-sub { color: var(--muted); font-size: 11px; letter-spacing: 1.1px; }
   .side-block { border: 1px solid var(--stroke); background: var(--card); padding: 10px 12px; }
@@ -52,7 +52,7 @@
     .adv-layout { grid-template-columns: 1fr; }
     .adv-list { border-right: none; border-bottom: 1px solid var(--stroke); }
   }
-  .content { flex: 1; min-width: 0; padding: 20px 26px 32px; display: flex; flex-direction: column; gap: 14px; }
+  .content { flex: 1; min-width: 0; padding: 20px 26px 32px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
   #dashboardView, #advancedView { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
   #dashboardView[hidden], #advancedView[hidden] { display: none; }
   #advancedNotice:empty { display: none; }
@@ -88,6 +88,31 @@
   .row-main { flex: 1; min-width: 0; }
   .row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row-meta { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+  .editor-wrap { position: relative; }
+  .editor-wrap pre.highlight {
+    position: absolute; inset: 0; margin: 0; padding: 7px 9px; overflow: hidden;
+    pointer-events: none; white-space: pre; tab-size: 4;
+    font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; line-height: 1.4;
+    color: var(--text);
+  }
+  .editor-wrap textarea {
+    position: relative; background: transparent; color: transparent; caret-color: var(--text);
+    font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; line-height: 1.4;
+    tab-size: 4;
+  }
+  .editor-wrap textarea::selection { background: rgba(250,178,131,.35); }
+  .hl-comment { color: #7f8c7f; }
+  .hl-section { color: var(--accent); font-weight: 600; }
+  .hl-key { color: #a3cefa; }
+  .hl-value { color: var(--text); }
+  .app-list { margin-top: 10px; max-height: 46vh; overflow: auto; border: 1px solid var(--stroke); }
+  .app-item { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--stroke); cursor: default; }
+  .app-item:last-child { border-bottom: none; }
+  .app-item:hover { background: #353535; }
+  .app-item.selected { background: #3b3b3b; }
+  .app-item .app-name { flex: none; width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .app-item .app-path { color: var(--muted); font-size: 12px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .app-empty { color: var(--muted); padding: 14px; }
   .row.dragging { opacity: .55; }
   .row.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
   .row.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
@@ -107,7 +132,7 @@
   .tag.warn { color: var(--warn); border-color: var(--warn); }
   .tag.down { color: var(--down); border-color: var(--down); }
   .inline-select { display: flex; gap: 8px; padding: 10px 14px; align-items: center; flex-wrap: wrap; }
-  select, input[type=text], input[type=password], input[type=email], input[type=url], textarea { color: var(--text); background: #1c1c1c; border: 1px solid #505050; padding: 7px 9px; }
+  select, input[type=text], input[type=password], input[type=email], input[type=url], input[type=search], textarea { color: var(--text); background: #1c1c1c; border: 1px solid #505050; padding: 7px 9px; }
   select { min-width: 220px; }
   /* Chromium paints autofilled fields with its own light background. */
   input:-webkit-autofill,
@@ -162,6 +187,7 @@
     </div>
     <nav class="nav" id="mainNav">
       <button class="nav-item active" data-action="show-dashboard" id="navDashboard">Dashboard</button>
+      <button class="nav-item" data-action="show-devices" id="navDevices">Devices</button>
       <button class="nav-item" data-action="show-advanced" id="navAdvanced">Advanced</button>
     </nav>
     <div class="side-label" id="sidebarTunnelsLabel">TUNNELS</div>
@@ -248,6 +274,15 @@
     </section>
     </div>
 
+    <div id="devicesView" hidden>
+      <div class="section-head">
+        <div class="section-title" id="devicesTitle">DEVICES</div>
+        <span class="muted" id="devicesHint"></span>
+        <button data-action="add-device" id="deviceAdd">—</button>
+      </div>
+      <div class="section-body" id="devicesBody"></div>
+      <div class="note" id="devicesNote"></div>
+    </div>
     <div id="advancedView" hidden>
       <div class="subtabs">
         <button class="subtab active" data-action="advanced-tunnels" id="tabTunnels">Tunnels</button>
@@ -299,6 +334,23 @@
   <div class="dialog-foot">
     <button data-action="close-routes" id="routeCancel">—</button>
     <button class="primary" data-action="save-routes" id="routeApply">—</button>
+  </div>
+</dialog>
+
+
+<dialog id="appsDialog">
+  <div class="dialog-head">
+    <div class="dialog-title" id="appsDialogTitle">—</div>
+    <button class="quiet" data-action="close-apps">×</button>
+  </div>
+  <div class="dialog-body">
+    <input id="appsDialogSearch" type="search" placeholder="">
+    <div id="appsDialogList" class="app-list"></div>
+  </div>
+  <div class="dialog-foot">
+    <button data-action="browse-apps" id="appsDialogBrowse">—</button>
+    <button data-action="close-apps" id="appsDialogCancel">—</button>
+    <button class="primary" data-action="add-selected-apps" id="appsDialogAdd">—</button>
   </div>
 </dialog>
 
@@ -458,6 +510,7 @@ function renderNav() {
   $('navAdvanced').textContent = t('Advanced', 'Дополнительно');
   $('navDashboard').classList.toggle('active', view === 'dashboard');
   $('navAdvanced').classList.toggle('active', view === 'advanced');
+  $('navDevices').classList.toggle('active', view === 'devices');
   $('mainNav').setAttribute('aria-label', t('Sections', 'Разделы'));
   $('sidebarTunnelsLabel').textContent = t('TUNNELS', 'ТУННЕЛИ');
   $('versionLine').textContent = t('Wails UI', 'Wails-интерфейс');
@@ -487,11 +540,13 @@ function renderNav() {
 function applyView() {
   $('dashboardView').hidden = view !== 'dashboard';
   $('advancedView').hidden = view !== 'advanced';
+  $('devicesView').hidden = view !== 'devices';
   $('advTunnels').hidden = advancedTab !== 'tunnels';
   $('advLog').hidden = advancedTab !== 'log';
   $('advDriver').hidden = advancedTab !== 'driver';
   $('navDashboard').classList.toggle('active', view === 'dashboard');
   $('navAdvanced').classList.toggle('active', view === 'advanced');
+  $('navDevices').classList.toggle('active', view === 'devices');
   $('tabTunnels').classList.toggle('active', advancedTab === 'tunnels');
   $('tabLog').classList.toggle('active', advancedTab === 'log');
   $('tabDriver').classList.toggle('active', advancedTab === 'driver');
@@ -557,6 +612,7 @@ function setView(next) {
   } else {
     stopLog();
   }
+  if (next === 'devices') refreshDevices();
   applyView();
   if (state) renderPreserving();
 }
@@ -973,6 +1029,170 @@ function renderAccount() {
   buttons.appendChild(local);
   wrap.appendChild(buttons);
   body.appendChild(wrap);
+}
+
+let installedApps = [];
+const selectedApps = new Set();
+
+function appsDialog() { return $('appsDialog'); }
+
+async function openAppsDialog() {
+  const dialog = appsDialog();
+  selectedApps.clear();
+  $('appsDialogTitle').textContent = t('Add applications', 'Добавить приложения');
+  $('appsDialogSearch').placeholder = t('Search by name or path', 'Поиск по имени или пути');
+  $('appsDialogBrowse').textContent = t('Browse…', 'Обзор…');
+  $('appsDialogCancel').textContent = t('Cancel', 'Отмена');
+  $('appsDialogAdd').textContent = t('Add selected', 'Добавить выбранные');
+  $('appsDialogSearch').value = '';
+  $('appsDialogList').textContent = t('Loading…', 'Загрузка…');
+  dialog.showModal();
+  try {
+    const response = await fetch('/api/apps/installed', {cache: 'no-store'});
+    const payload = await response.json();
+    installedApps = payload.apps || [];
+  } catch (err) {
+    installedApps = [];
+    uiError = err.message;
+    renderBanners();
+  }
+  renderInstalledApps();
+}
+
+function renderInstalledApps() {
+  const query = $('appsDialogSearch').value.trim().toLowerCase();
+  const list = $('appsDialogList');
+  const matches = installedApps.filter((app) => {
+    if (!query) return true;
+    return app.name.toLowerCase().includes(query) || app.path.toLowerCase().includes(query);
+  });
+  if (!matches.length) {
+    list.innerHTML = '<div class="app-empty">' + t('No applications found. Use Browse…', 'Приложения не найдены. Используйте «Обзор…»') + '</div>';
+    refreshAppsAdd();
+    return;
+  }
+  list.replaceChildren(...matches.map((app) => {
+    const item = el('label', 'app-item' + (selectedApps.has(app.path) ? ' selected' : ''));
+    const box = el('input');
+    box.type = 'checkbox';
+    box.checked = selectedApps.has(app.path);
+    box.addEventListener('change', () => {
+      if (box.checked) selectedApps.add(app.path); else selectedApps.delete(app.path);
+      item.classList.toggle('selected', box.checked);
+      refreshAppsAdd();
+    });
+    item.appendChild(box);
+    item.appendChild(el('span', 'app-name', app.name));
+    item.appendChild(el('span', 'app-path', app.path));
+    return item;
+  }));
+  refreshAppsAdd();
+}
+
+function refreshAppsAdd() {
+  $('appsDialogAdd').disabled = selectedApps.size === 0;
+}
+
+async function loadDevices() {
+  try {
+    const response = await fetch('/api/devices', {cache: 'no-store'});
+    return await response.json();
+  } catch (err) {
+    return {signedIn: false, devices: [], error: err.message};
+  }
+}
+
+async function deviceCommand(path, body) {
+  try {
+    const response = await fetch(path, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body),
+    });
+    renderDevices(await response.json());
+  } catch (err) {
+    uiError = err.message;
+    renderBanners();
+  }
+}
+
+async function addDevice() {
+  const name = window.prompt(t('New device name', 'Имя нового устройства'), 'windows');
+  if (!name) return;
+  await deviceCommand('/api/devices/add', {name});
+}
+
+function deleteDevice(id) {
+  if (!id) return;
+  if (!window.confirm(t('Delete this device and its keys?', 'Удалить устройство и его ключи?'))) return;
+  deviceCommand('/api/devices/delete', {id});
+}
+
+async function showDeviceTraffic(id) {
+  try {
+    const response = await fetch('/api/devices/traffic', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({id}),
+    });
+    const data = await response.json();
+    if (data.error) throw new Error(data.error);
+    window.alert(t('Last 24 hours: ↑ ' + data.upload + ' · ↓ ' + data.download,
+      'За 24 часа: ↑ ' + data.upload + ' · ↓ ' + data.download));
+  } catch (err) {
+    uiError = err.message;
+    renderBanners();
+  }
+}
+
+function renderDevices(data) {
+  $('devicesTitle').textContent = t('DEVICES', 'УСТРОЙСТВА');
+  $('devicesHint').textContent = t('Devices of the panel account', 'Устройства аккаунта панели');
+  $('deviceAdd').textContent = t('Add device', 'Добавить устройство');
+  const body = $('devicesBody');
+  clear(body);
+  $('devicesNote').textContent = data.error || '';
+  if (!data.signedIn) {
+    body.appendChild(el('div', 'row', t('Sign in to the panel to manage devices.', 'Войдите в панель, чтобы управлять устройствами.')));
+    return;
+  }
+  if (!data.devices.length) {
+    body.appendChild(el('div', 'row', t('No devices yet.', 'Устройств пока нет.')));
+    return;
+  }
+  for (const device of data.devices) {
+    const item = el('div', 'row');
+    const main = el('div', 'row-main');
+    const nameLine = el('div', 'row-name');
+    nameLine.appendChild(el('span', 'dot ' + (device.enabled ? 'on' : 'off')));
+    nameLine.appendChild(document.createTextNode(' ' + device.name + (device.own ? t(' · this PC', ' · этот ПК') : '')));
+    main.appendChild(nameLine);
+    main.appendChild(el('div', 'row-meta', (device.ip || '—') + ' · ' +
+      (device.enabled ? t('enabled', 'включено') : t('disabled', 'выключено'))));
+    item.appendChild(main);
+    const actions = el('div', 'row-actions');
+    const traffic = el('button', 'small', t('Traffic', 'Трафик'));
+    traffic.dataset.action = 'device-traffic';
+    traffic.dataset.id = String(device.id);
+    actions.appendChild(traffic);
+    const toggle = el('button', 'small', device.enabled ? t('Disable', 'Выключить') : t('Enable', 'Включить'));
+    toggle.dataset.action = 'toggle-device';
+    toggle.dataset.id = String(device.id);
+    actions.appendChild(toggle);
+    if (!device.own) {
+      const remove = el('button', 'small', t('Delete', 'Удалить'));
+      remove.dataset.action = 'delete-device';
+      remove.dataset.id = String(device.id);
+      actions.appendChild(remove);
+    }
+    item.appendChild(actions);
+    body.appendChild(item);
+  }
+}
+
+function refreshDevices() {
+  if (view !== 'devices') return;
+  loadDevices().then(renderDevices);
 }
 
 let draggedExit = null;
@@ -1530,12 +1750,26 @@ function renderTunnelEditor() {
 
   const configField = el('label', 'field');
   configField.appendChild(el('span', null, t('Configuration', 'Конфигурация')));
+  const wrap = el('div', 'editor-wrap');
+  const highlight = el('pre', 'highlight');
   const config = document.createElement('textarea');
   config.value = tunnelEditor.config;
   config.spellcheck = false;
-  config.style.minHeight = '260px';
-  config.oninput = () => { tunnelEditor.config = config.value; };
-  configField.appendChild(config);
+  config.style.minHeight = '200px';
+  const sync = () => {
+    highlight.innerHTML = highlightConf(config.value);
+    highlight.scrollTop = config.scrollTop;
+    highlight.scrollLeft = config.scrollLeft;
+  };
+  config.oninput = () => { tunnelEditor.config = config.value; sync(); };
+  config.addEventListener('scroll', () => {
+    highlight.scrollTop = config.scrollTop;
+    highlight.scrollLeft = config.scrollLeft;
+  });
+  wrap.appendChild(highlight);
+  wrap.appendChild(config);
+  sync();
+  configField.appendChild(wrap);
   body.appendChild(configField);
 
   if (tunnelEditor.blockAvailable) {
@@ -1558,6 +1792,25 @@ function renderTunnelEditor() {
   body.appendChild(el('div', 'row-meta', t(
     'Local subnet choices are kept from the existing profile; shared subnets are managed on the Dashboard.',
     'Локальные подсети сохраняются из текущего профиля; общие подсети настраиваются на панели управления.')));
+}
+
+function highlightConf(text) {
+  const escape = (value) => value.replace(/[&<>]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+  return text.split('\n').map((line) => {
+    const trimmed = line.trimStart();
+    if (trimmed.startsWith('#') || trimmed.startsWith(';')) {
+      return '<span class="hl-comment">' + escape(line) + '</span>';
+    }
+    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+      return '<span class="hl-section">' + escape(line) + '</span>';
+    }
+    const eq = line.indexOf('=');
+    if (eq > 0) {
+      return '<span class="hl-key">' + escape(line.slice(0, eq)) + '</span>=<span class="hl-value">' +
+        escape(line.slice(eq + 1)) + '</span>';
+    }
+    return escape(line);
+  }).join('\n') + '\n';
 }
 
 function editorAppName(path) {
@@ -1736,12 +1989,25 @@ const actions = {
   'toggle-app': (node) => post('/api/apps/toggle', {path: node.dataset.path, enabled: node.dataset.enabled === '1'}),
   'remove-app': (node) => post('/api/apps/remove', {path: node.dataset.path}),
   'edit-app': (node) => post('/api/apps/edit', {index: Number(node.dataset.index)}),
-  'add-app': () => post('/api/apps/add'),
+  'add-app': () => openAppsDialog(),
+  'close-apps': () => appsDialog().close(),
+  'browse-apps': () => { appsDialog().close(); run(() => post('/api/apps/add')); },
+  'add-selected-apps': () => {
+    const paths = [...selectedApps];
+    if (!paths.length) return;
+    appsDialog().close();
+    run(() => post('/api/apps/paths', {paths}));
+  },
   'toggle-app-routing': () => post('/api/apps/routing', {enabled: !state.apps.routingEnabled}),
   'toggle-app-mode': () => post('/api/apps/mode', {vpnOnly: !state.apps.vpnOnly}),
   'apply-apps': () => post('/api/apps/apply'),
   'show-dashboard': () => setView('dashboard'),
   'show-advanced': () => setView('advanced'),
+  'show-devices': () => setView('devices'),
+  'add-device': () => addDevice(),
+  'delete-device': (node) => deleteDevice(Number(node.dataset.id)),
+  'toggle-device': (node) => deviceCommand('/api/devices/toggle', {id: Number(node.dataset.id)}),
+  'device-traffic': (node) => showDeviceTraffic(Number(node.dataset.id)),
   'advanced-tunnels': () => setAdvancedTab('tunnels'),
   'advanced-log': () => setAdvancedTab('log'),
   'advanced-driver': () => setAdvancedTab('driver'),
@@ -1852,6 +2118,7 @@ async function load() {
 
 load();
 setInterval(load, 1500);
+setInterval(refreshDevices, 5000);
 </script>
 </body>
 </html>

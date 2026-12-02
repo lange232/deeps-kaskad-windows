@@ -38,7 +38,9 @@ type dashboardHost struct {
 	quit    func()
 	window  func() *application.WebviewWindow
 
-	mu sync.Mutex
+	mu         sync.Mutex
+	index      appIndex
+	devicesErr error
 
 	// Persisted session and the latest account snapshot.
 	settings   kaskad.Settings
