@@ -152,6 +152,10 @@ func assetHandler(api *atomic.Value) http.Handler {
 	}
 	files := http.FileServer(http.FS(static))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ".woff2") {
+			// Not every Windows registry maps the extension to a font type.
+			w.Header().Set("Content-Type", "font/woff2")
+		}
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			handler, _ := api.Load().(http.Handler)
 			if handler == nil {
