@@ -62,6 +62,22 @@
   .hero { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; border: 1px solid var(--stroke); background: var(--card); padding: 16px 18px; }
   h1 { font-size: 24px; margin: 0 0 6px; font-weight: 600; }
   .status { display: flex; align-items: baseline; gap: 8px; }
+  .hint {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 16px; height: 16px; flex: none; border: 1px solid var(--muted);
+    border-radius: 50%; color: var(--muted); font-size: 11px; line-height: 1;
+    position: relative; cursor: default; user-select: none;
+  }
+  .hint::after {
+    content: attr(data-tip);
+    position: absolute; top: calc(100% + 6px); right: 0; z-index: 30;
+    width: max-content; max-width: 320px; white-space: normal;
+    background: #1c1c1c; color: var(--text); border: 1px solid var(--stroke);
+    padding: 8px 10px; font-size: 12px; line-height: 1.35;
+    opacity: 0; pointer-events: none; transition: opacity .12s ease;
+  }
+  .hint:hover::after, .hint:focus-visible::after { opacity: 1; }
+  .hint:empty { display: none; }
   .dot { display: inline-block; vertical-align: middle; width: 9px; height: 9px; background: var(--muted); flex: none; }
   .dot.on { background: var(--green); }
   .dot.warn { background: var(--warn); }
@@ -234,7 +250,7 @@
     <section class="section" id="exitsSection">
       <div class="section-head">
         <div class="section-title" id="exitsTitle">INTERNET EXITS</div>
-        <span class="muted" id="exitsHint"></span>
+        <span class="hint" id="exitsHint" tabindex="0" role="img" aria-label="?">?</span>
         <button data-action="apply-exits" id="exitsApply">—</button>
       </div>
       <div class="section-body" id="exitsBody"></div>
@@ -243,7 +259,7 @@
     <section class="section" id="subnetsSection">
       <div class="section-head">
         <div class="section-title" id="subnetsTitle">SUBNETS</div>
-        <span class="muted" id="subnetsHint"></span>
+        <span class="hint" id="subnetsHint" tabindex="0" role="img" aria-label="?">?</span>
         <button data-action="apply-subnets" id="subnetsApply">—</button>
       </div>
       <div class="section-body" id="subnetsBody"></div>
@@ -252,7 +268,7 @@
     <section class="section" id="routesSection">
       <div class="section-head">
         <div class="section-title" id="routesTitle">ROUTES THROUGH VPN</div>
-        <span class="muted" id="routesHint"></span>
+        <span class="hint" id="routesHint" tabindex="0" role="img" aria-label="?">?</span>
         <button data-action="edit-routes" id="routesEdit">—</button>
         <button data-action="apply-routes" id="routesApply">—</button>
       </div>
@@ -262,7 +278,7 @@
     <section class="section" id="appsSection">
       <div class="section-head">
         <div class="section-title" id="appsTitle">APPLICATIONS</div>
-        <span class="muted" id="appsHint"></span>
+        <span class="hint" id="appsHint" tabindex="0" role="img" aria-label="?">?</span>
         <button data-action="add-app" id="appsAdd">—</button>
         <button data-action="apply-apps" id="appsApply">—</button>
       </div>
@@ -273,7 +289,7 @@
     <div id="devicesView" hidden>
       <div class="section-head">
         <div class="section-title" id="devicesTitle">DEVICES</div>
-        <span class="muted" id="devicesHint"></span>
+        <span class="hint" id="devicesHint" tabindex="0" role="img" aria-label="?">?</span>
         <button data-action="add-device" id="deviceAdd">—</button>
       </div>
       <div class="section-body" id="devicesBody"></div>
@@ -298,7 +314,7 @@
         </div>
         <div class="section-head">
           <div class="section-title" id="advTunnelsTitle">TUNNELS</div>
-          <span class="muted" id="advTunnelsHint"></span>
+          <span class="hint" id="advTunnelsHint" tabindex="0" role="img" aria-label="?">?</span>
           <button data-action="add-tunnel" id="advAdd">—</button>
           <button data-action="advanced-import" id="advImport">—</button>
           <button data-action="advanced-export" id="advExport">—</button>
@@ -729,7 +745,7 @@ function renderAdvanced() {
   $('tabLog').textContent = t('Log', 'Журнал');
   $('tabDriver').textContent = t('Test driver', 'Тестовый драйвер');
   $('advTunnelsTitle').textContent = t('TUNNELS', 'ТУННЕЛИ');
-  $('advTunnelsHint').textContent = t('All local profiles.', 'Все локальные профили.');
+  $('advTunnelsHint').dataset.tip = t('All local profiles.', 'Все локальные профили.');
   $('advAdd').textContent = t('Add empty tunnel', 'Добавить пустой туннель');
   $('advAdd').disabled = !state.isAdmin || busy();
   $('advImport').textContent = t('Import…', 'Импорт…');
@@ -1183,7 +1199,7 @@ function deviceStatus(device) {
 
 function renderDevices(data) {
   $('devicesTitle').textContent = t('DEVICES', 'УСТРОЙСТВА');
-  $('devicesHint').textContent = t('Devices of the panel account', 'Устройства аккаунта панели');
+  $('devicesHint').dataset.tip = t('Devices of the panel account', 'Устройства аккаунта панели');
   $('deviceAdd').textContent = t('Add device', 'Добавить устройство');
   const body = $('devicesBody');
   clear(body);
@@ -1240,7 +1256,7 @@ function clearDropMarks() {
 
 function renderExits() {
   $('exitsTitle').textContent = t('INTERNET EXITS', 'ИНТЕРНЕТ-ВЫХОДЫ');
-  $('exitsHint').textContent = t('Drag a row or use ↑/↓ · Pin selects',
+  $('exitsHint').dataset.tip = t('Drag a row or use ↑/↓ · Pin selects',
     'Перетащите строку или ↑/↓ · «Закрепить» — выбор');
   $('exitsApply').textContent = t('Apply', 'Применить');
   $('exitsApply').disabled = !state.exits.canApply || busy();
@@ -1331,7 +1347,7 @@ function renderExits() {
 
 function renderSubnets() {
   $('subnetsTitle').textContent = t('SUBNETS', 'ПОДСЕТИ');
-  $('subnetsHint').textContent = t('Apply saves subnets and updates local VPN routes.', '«Применить» сохраняет подсети и обновляет локальные маршруты VPN.');
+  $('subnetsHint').dataset.tip = t('Apply saves subnets and updates local VPN routes.', '«Применить» сохраняет подсети и обновляет локальные маршруты VPN.');
   $('subnetsApply').textContent = t('Apply', 'Применить');
   $('subnetsApply').disabled = !state.subnets.canApply || busy();
   const body = $('subnetsBody');
@@ -1354,7 +1370,7 @@ function renderSubnets() {
 
 function renderRoutes() {
   $('routesTitle').textContent = t('ROUTES THROUGH VPN', 'МАРШРУТЫ ЧЕРЕЗ VPN');
-  $('routesHint').textContent = t('Changes take effect after Apply.', 'Изменения вступят в силу после «Применить».');
+  $('routesHint').dataset.tip = t('Changes take effect after Apply.', 'Изменения вступят в силу после «Применить».');
   $('routesEdit').textContent = t('Edit…', 'Изменить…');
   $('routesEdit').disabled = !state.routes.editable || busy();
   $('routesApply').textContent = t('Apply', 'Применить');
@@ -1421,7 +1437,7 @@ function appIcon(path, size) {
 
 function renderApps() {
   $('appsTitle').textContent = t('APPLICATIONS', 'ПРИЛОЖЕНИЯ');
-  $('appsHint').textContent = t('Changes take effect at the next connection.', 'Изменения вступят в силу при следующем подключении.');
+  $('appsHint').dataset.tip = t('Changes take effect at the next connection.', 'Изменения вступят в силу при следующем подключении.');
   $('appsAdd').textContent = t('Add apps…', 'Добавить приложения…');
   $('appsAdd').disabled = !state.apps.canAdd || busy();
   $('appsApply').textContent = t('Apply', 'Применить');
