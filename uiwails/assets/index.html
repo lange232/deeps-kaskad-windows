@@ -17,8 +17,7 @@
   button, select, input, textarea { font: inherit; }
   .shell { display: flex; height: 100vh; overflow: hidden; }
   .sidebar { width: 236px; flex: none; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 18px 12px; gap: 10px; overflow-y: auto; }
-  .brand { font-size: 15px; font-weight: 600; letter-spacing: .4px; }
-  .brand-sub { color: var(--muted); font-size: 11px; letter-spacing: 1.1px; }
+  .brand-sub { color: var(--muted); font-size: 11px; letter-spacing: 1.1px; text-transform: uppercase; }
   .side-block { border: 1px solid var(--stroke); background: var(--card); padding: 10px 12px; }
   .side-label { color: var(--muted); font-size: 11px; letter-spacing: 1.1px; }
   .side-value { margin-top: 6px; word-break: break-word; }
@@ -179,10 +178,7 @@
 <body>
 <div class="shell">
   <aside class="sidebar">
-    <div>
-      <div class="brand">DEEPS KASKAD</div>
-      <div class="brand-sub" id="modeLabel">—</div>
-    </div>
+    <div class="brand-sub" id="modeLabel">—</div>
     <div class="side-block">
       <div class="side-label" id="accountLabel">ACCOUNT</div>
       <div class="side-value" id="accountEmail">—</div>
