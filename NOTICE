@@ -15,3 +15,7 @@ The client remains MIT-licensed; see COPYING. The tunnel module under
 third_party/amneziawg-windows and the bundled Wintun and Mullvad split-tunnel
 driver retain their own licenses, included with the MSI and documented in
 docs/app-split-tunnel.md.
+
+The Wails interface embeds the Inter and IBM Plex Mono fonts, both licensed
+under the SIL Open Font License 1.1. The license text ships with the sources
+as uiwails/assets/fonts/OFL.txt and with the MSI as fonts-OFL.txt.

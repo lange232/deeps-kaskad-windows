@@ -268,7 +268,9 @@ func (host *dashboardHost) refreshLocal() {
 	if host.settings.MainTunnelSource != settings.MainTunnelSource ||
 		host.settings.MainTunnelName != settings.MainTunnelName ||
 		host.settings.MainTunnelKey != settings.MainTunnelKey ||
-		host.settings.OwnTunnelKey != settings.OwnTunnelKey {
+		host.settings.OwnTunnelName != settings.OwnTunnelName ||
+		host.settings.OwnTunnelKey != settings.OwnTunnelKey ||
+		host.panelMode() != panel {
 		return
 	}
 	host.tunnels = tunnels

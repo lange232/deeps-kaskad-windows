@@ -97,6 +97,7 @@ export GOCACHE=${GOCACHE:-$root/.deps/gocache}
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 "$go" build -mod=readonly -trimpath -buildvcs=false -ldflags='-H windowsgui -s -w' -o "$stage/deeps-kaskad.exe" .
 
 cp -- installer/appsplit-preview.wxs COPYING docs/{app-split-tunnel,kaskad}.md ui/icon/deeps-kaskad.ico "$stage/"
+cp -- uiwails/assets/fonts/OFL.txt "$stage/fonts-OFL.txt"
 cp -- third_party/amneziawg-windows/README.md "$stage/Tunnel-LICENSE.md"
 msi="deeps-kaskad-$version-x64.msi"
 (

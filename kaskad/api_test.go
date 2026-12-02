@@ -109,7 +109,7 @@ func TestRoutingAndStatistics(t *testing.T) {
 			fmt.Fprint(w, `{"ok":true}`)
 		case "GET /api/me/configs/42/traffic":
 			want("hours", "24")
-			fmt.Fprint(w, `{"points":[{"rx":12,"tx":34}]}`)
+			fmt.Fprint(w, `{"step_seconds":300,"points":[{"ts":1700000000,"rx":12,"tx":34}]}`)
 		case "POST /api/me/configs/42/toggle", "DELETE /api/me/configs/42":
 			fmt.Fprint(w, `{"ok":true}`)
 		default:
@@ -125,7 +125,8 @@ func TestRoutingAndStatistics(t *testing.T) {
 	if subnets, err := c.Subnets(ctx, 42); err != nil || len(subnets) != 1 || !subnets[0].Enabled {
 		t.Fatalf("subnets: %+v, %v", subnets, err)
 	}
-	if traffic, err := c.Traffic(ctx, 42); err != nil || len(traffic.Points) != 1 || traffic.Points[0].RX != 12 || traffic.Points[0].TX != 34 {
+	if traffic, err := c.Traffic(ctx, 42); err != nil || traffic.StepSeconds != 300 || len(traffic.Points) != 1 ||
+		traffic.Points[0].TS != 1700000000 || traffic.Points[0].RX != 12 || traffic.Points[0].TX != 34 {
 		t.Fatalf("traffic: %+v, %v", traffic, err)
 	}
 	for _, err := range []error{

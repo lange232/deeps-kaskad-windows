@@ -13,21 +13,19 @@ import (
 )
 
 var (
-	shell32             = windows.NewLazySystemDLL("shell32.dll")
-	extractIconEx       = shell32.NewProc("ExtractIconExW")
-	gdi32               = windows.NewLazySystemDLL("gdi32.dll")
-	user32Icon          = windows.NewLazySystemDLL("user32.dll")
-	createCompatibleDC  = gdi32.NewProc("CreateCompatibleDC")
-	deleteDC            = gdi32.NewProc("DeleteDC")
-	createDIBSection    = gdi32.NewProc("CreateDIBSection")
-	selectObjectIcon    = gdi32.NewProc("SelectObject")
-	deleteObjectIcon    = gdi32.NewProc("DeleteObject")
-	drawIconEx          = user32Icon.NewProc("DrawIconEx")
-	destroyIcon         = user32Icon.NewProc("DestroyIcon")
-	destroyIconMu       sync.Mutex
-	iconCache           = make(map[string][]byte)
-	iconCacheMu         sync.Mutex
-	iconCacheGeneration int
+	shell32            = windows.NewLazySystemDLL("shell32.dll")
+	extractIconEx      = shell32.NewProc("ExtractIconExW")
+	gdi32              = windows.NewLazySystemDLL("gdi32.dll")
+	user32Icon         = windows.NewLazySystemDLL("user32.dll")
+	createCompatibleDC = gdi32.NewProc("CreateCompatibleDC")
+	deleteDC           = gdi32.NewProc("DeleteDC")
+	createDIBSection   = gdi32.NewProc("CreateDIBSection")
+	selectObjectIcon   = gdi32.NewProc("SelectObject")
+	deleteObjectIcon   = gdi32.NewProc("DeleteObject")
+	drawIconEx         = user32Icon.NewProc("DrawIconEx")
+	destroyIcon        = user32Icon.NewProc("DestroyIcon")
+	iconCache          = make(map[string][]byte)
+	iconCacheMu        sync.Mutex
 )
 
 type bitmapInfoHeader struct {
@@ -93,11 +91,17 @@ func renderIcon(path string, size int32) []byte {
 	if count == 0 {
 		return nil
 	}
+	// ExtractIconEx fills both handles; both must be released.
+	if large != 0 {
+		defer destroyIcon.Call(large)
+	}
+	if small != 0 && small != large {
+		defer destroyIcon.Call(small)
+	}
 	icon := large
 	if icon == 0 {
 		icon = small
 	}
-	defer destroyIcon.Call(icon)
 	if icon == 0 {
 		return nil
 	}

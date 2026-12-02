@@ -48,6 +48,9 @@ func (host *dashboardHost) devicesSnapshot() devicesView {
 	host.mu.Lock()
 	defer host.mu.Unlock()
 	view := devicesView{SignedIn: host.client != nil}
+	if host.devicesErr != nil {
+		view.Error = host.devicesErr.Error()
+	}
 	if host.client == nil {
 		return view
 	}
@@ -173,7 +176,7 @@ func (host *dashboardHost) handleDevicesTraffic(w http.ResponseWriter, r *http.R
 		writeJSON(w, map[string]string{"error": "not signed in"})
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	traffic, err := client.Traffic(ctx, body.ID)
 	if err != nil {

@@ -86,6 +86,8 @@ func (host *dashboardHost) handlePanelSignIn(w http.ResponseWriter, r *http.Requ
 		host.catalogFetched = time.Time{}
 		host.profile, host.local = nil, nil
 		host.localState = manager.TunnelUnknown
+		// The old local profile's card must not survive the switch to panel mode.
+		host.advancedDetails = nil
 		host.busy = ""
 		host.mu.Unlock()
 
