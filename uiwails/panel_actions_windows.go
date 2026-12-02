@@ -88,6 +88,7 @@ func (host *dashboardHost) handlePanelSignIn(w http.ResponseWriter, r *http.Requ
 		host.localState = manager.TunnelUnknown
 		// The old local profile's card must not survive the switch to panel mode.
 		host.advancedDetails = nil
+		host.devicesErr = nil
 		host.busy = ""
 		host.mu.Unlock()
 
@@ -147,6 +148,7 @@ func (host *dashboardHost) handlePanelSignOut(w http.ResponseWriter, r *http.Req
 		host.routes = dashboard.RouteDraft{}
 		host.apps = dashboard.AppsDraft{}
 		host.advancedDetails = nil
+		host.devicesErr = nil
 		host.busy = ""
 		host.mu.Unlock()
 

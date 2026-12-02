@@ -79,6 +79,7 @@ func (host *dashboardHost) refreshAccount() error {
 	}
 	host.mu.Lock()
 	host.account = account
+	host.devicesErr = nil
 	host.mu.Unlock()
 	return nil
 }

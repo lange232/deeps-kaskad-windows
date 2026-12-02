@@ -302,6 +302,7 @@
   }
   #dashboardView[hidden], #advancedView[hidden], #devicesView[hidden] { display: none; }
   #advancedNotice:empty { display: none; }
+  #banners:empty { display: none; }
   #dashboardView { gap: 16px; }
   /* Devices is a single table-like panel: header, rows and a note inside it. */
   #devicesView {
@@ -1238,7 +1239,6 @@ function renderNav() {
   const tunnels = (state && state.tunnels) || [];
   if (!tunnels.length) {
     host.appendChild(el('div', 'side-muted', t('No tunnels', 'Нет туннелей')));
-    return;
   }
   for (const tunnel of tunnels) {
     const button = el('button', 'side-tunnel' + (tunnel.primary ? ' active' : ''));
@@ -2042,8 +2042,8 @@ function trafficSVG(model) {
     '</linearGradient>' +
     '</defs>' + grid + paths + dots +
     '<line class="traffic-guide" x1="0" x2="0" y1="' + model.top + '" y2="' + model.bottom + '" visibility="hidden"/>' +
-    '<circle class="traffic-dot traffic-dot--down" r="3.5" visibility="hidden"/>' +
-    '<circle class="traffic-dot traffic-dot--up" r="3.5" visibility="hidden"/>' +
+    '<circle class="traffic-dot traffic-dot--down traffic-cursor traffic-cursor--down" r="3.5" visibility="hidden"/>' +
+    '<circle class="traffic-dot traffic-dot--up traffic-cursor traffic-cursor--up" r="3.5" visibility="hidden"/>' +
     '</svg>';
 }
 
@@ -2051,8 +2051,8 @@ function bindTrafficChart(wrap, model) {
   const svg = wrap.querySelector('.traffic-chart');
   const tip = wrap.querySelector('.traffic-tooltip');
   const guide = wrap.querySelector('.traffic-guide');
-  const dotDown = wrap.querySelector('.traffic-dot--down');
-  const dotUp = wrap.querySelector('.traffic-dot--up');
+  const dotDown = wrap.querySelector('.traffic-cursor--down');
+  const dotUp = wrap.querySelector('.traffic-cursor--up');
   if (!svg || !tip || !model.points.length) return;
   const hide = () => {
     guide.setAttribute('visibility', 'hidden');
