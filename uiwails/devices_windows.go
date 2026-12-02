@@ -4,10 +4,15 @@ package uiwails
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 
 	"deepskaskad/windows/uiwails/dashboard"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type deviceView struct {
@@ -200,6 +205,94 @@ func (host *dashboardHost) handleDevicesTraffic(w http.ResponseWriter, r *http.R
 	view.Upload = dashboard.FormatBytes(up)
 	view.Download = dashboard.FormatBytes(down)
 	writeJSON(w, view)
+}
+
+// handleDevicesExport downloads a panel configuration and writes it where the
+// user chooses. The panel audit records the download on its side.
+func (host *dashboardHost) handleDevicesExport(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID int `json:"id"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	host.mu.Lock()
+	client := host.client
+	name := ""
+	for _, cfg := range host.account.Configs {
+		if cfg.ID == body.ID {
+			name = cfg.Name
+			break
+		}
+	}
+	host.mu.Unlock()
+	if client == nil || body.ID <= 0 {
+		host.setDeviceError(errors.New(ktext("Sign in with the panel account first.",
+			"Сначала войдите с аккаунтом панели.")))
+		writeJSON(w, host.devicesSnapshot())
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	text, err := client.Download(ctx, body.ID)
+	if err != nil {
+		host.setDeviceError(err)
+		writeJSON(w, host.devicesSnapshot())
+		return
+	}
+	path, err := host.pickConfTarget(name)
+	if err != nil {
+		host.setDeviceError(err)
+		writeJSON(w, host.devicesSnapshot())
+		return
+	}
+	if path == "" {
+		writeJSON(w, host.devicesSnapshot())
+		return
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		host.setDeviceError(err)
+		writeJSON(w, host.devicesSnapshot())
+		return
+	}
+	host.mu.Lock()
+	host.devicesErr = nil
+	host.mu.Unlock()
+	writeJSON(w, host.devicesSnapshot())
+}
+
+func (host *dashboardHost) pickConfTarget(name string) (string, error) {
+	filename := "deeps-kaskad.conf"
+	clean := strings.Map(func(r rune) rune {
+		if strings.ContainsRune(`<>:"/\|?*`, r) {
+			return '-'
+		}
+		return r
+	}, strings.TrimSpace(name))
+	if clean != "" {
+		filename = clean + ".conf"
+	}
+	options := &application.SaveFileDialogOptions{
+		Title:    ktext("Export the device configuration", "Экспорт конфигурации устройства"),
+		Filename: filename,
+		Filters: []application.FileFilter{{
+			DisplayName: ktext("Configuration files (*.conf)", "Файлы конфигурации (*.conf)"),
+			Pattern:     "*.conf",
+		}},
+	}
+	if window := host.window(); window != nil {
+		options.Window = window
+	}
+	dialog := host.app.Dialog.SaveFileWithOptions(options)
+	path, err := dialog.PromptForSingleSelection()
+	if err != nil || path == "" {
+		return "", err
+	}
+	if !strings.HasSuffix(strings.ToLower(path), ".conf") {
+		path += ".conf"
+	}
+	return path, nil
 }
 
 func (host *dashboardHost) setDeviceError(err error) {

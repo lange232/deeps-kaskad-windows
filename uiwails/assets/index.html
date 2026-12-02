@@ -2175,6 +2175,10 @@ function renderDevices(data) {
     toggle.setAttribute('aria-label', toggle.title);
     toggle.setAttribute('aria-pressed', device.enabled ? 'true' : 'false');
     actions.appendChild(toggle);
+    const save = iconButton('export', t('Export configuration', 'Экспортировать конфигурацию'), 'small');
+    save.dataset.action = 'device-export';
+    save.dataset.id = String(device.id);
+    actions.appendChild(save);
     if (!device.own) {
       const remove = iconButton('trash', t('Delete', 'Удалить'), 'small danger');
       remove.dataset.action = 'delete-device';
@@ -3056,6 +3060,7 @@ const actions = {
     }
     if (devicesCache) renderDevices(devicesCache);
   },
+  'device-export': (node) => deviceCommand('/api/devices/export', {id: Number(node.dataset.id)}),
   'delete-device': (node) => deleteDevice(Number(node.dataset.id)),
   'toggle-device': (node) => deviceCommand('/api/devices/toggle', {id: Number(node.dataset.id)}),
   'advanced-tunnels': () => setAdvancedTab('tunnels'),
