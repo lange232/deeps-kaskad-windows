@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -52,6 +53,44 @@ func (host *dashboardHost) handleAppsInstalled(w http.ResponseWriter, _ *http.Re
 	writeJSON(w, struct {
 		Apps []appscan.App `json:"apps"`
 	}{Apps: host.index.list()})
+}
+
+func (host *dashboardHost) handleAppIcon(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Query().Get("path")
+	if path == "" {
+		http.NotFound(w, r)
+		return
+	}
+	size := int32(32)
+	switch r.URL.Query().Get("size") {
+	case "16":
+		size = 16
+	case "48":
+		size = 48
+	}
+	host.mu.Lock()
+	allowed := slices.Contains(host.apps.Paths(), path)
+	host.mu.Unlock()
+	if !allowed {
+		for _, app := range host.index.list() {
+			if app.Path == path {
+				allowed = true
+				break
+			}
+		}
+	}
+	if !allowed {
+		http.NotFound(w, r)
+		return
+	}
+	data := appIconPNG(path, size)
+	if len(data) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "max-age=3600")
+	_, _ = w.Write(data)
 }
 
 func (host *dashboardHost) handleAppsAddPaths(w http.ResponseWriter, r *http.Request) {

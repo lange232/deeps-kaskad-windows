@@ -106,6 +106,8 @@
   .hl-section { color: var(--accent); font-weight: 600; }
   .hl-key { color: #a3cefa; }
   .hl-value { color: var(--text); }
+  .app-icon { flex: none; border-radius: 3px; }
+  .app-list .app-icon { margin-right: 2px; }
   .app-list { margin-top: 10px; max-height: 46vh; overflow: auto; border: 1px solid var(--stroke); }
   .app-item { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--stroke); cursor: default; }
   .app-item:last-child { border-bottom: none; }
@@ -1083,6 +1085,7 @@ function renderInstalledApps() {
       refreshAppsAdd();
     });
     item.appendChild(box);
+    item.appendChild(appIcon(app.path, 20));
     item.appendChild(el('span', 'app-name', app.name));
     item.appendChild(el('span', 'app-path', app.path));
     return item;
@@ -1373,6 +1376,17 @@ function prefixCount(n) {
   return n === 1 ? '1 prefix' : n + ' prefixes';
 }
 
+function appIcon(path, size) {
+  const img = document.createElement('img');
+  img.className = 'app-icon';
+  img.width = size;
+  img.height = size;
+  img.alt = '';
+  img.src = '/api/apps/icon?size=' + size + '&path=' + encodeURIComponent(path);
+  img.addEventListener('error', () => { img.style.visibility = 'hidden'; });
+  return img;
+}
+
 function renderApps() {
   $('appsTitle').textContent = t('APPLICATIONS', 'ПРИЛОЖЕНИЯ');
   $('appsHint').textContent = t('Changes take effect at the next connection.', 'Изменения вступят в силу при следующем подключении.');
@@ -1414,6 +1428,7 @@ function renderApps() {
   }
   state.apps.rows.forEach((row, index) => {
     const item = el('div', 'row');
+    item.appendChild(appIcon(row.path, 24));
     const main = el('div', 'row-main');
     main.appendChild(el('div', 'row-name', row.name));
     main.appendChild(el('div', 'row-meta', row.path));

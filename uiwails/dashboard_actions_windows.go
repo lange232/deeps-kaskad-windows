@@ -96,6 +96,7 @@ func (host *dashboardHost) handler() http.Handler {
 	mux.HandleFunc("/api/apps/add", host.handleAppAdd)
 	mux.HandleFunc("/api/apps/installed", host.handleAppsInstalled)
 	mux.HandleFunc("/api/apps/paths", host.handleAppsAddPaths)
+	mux.HandleFunc("/api/apps/icon", host.handleAppIcon)
 
 	mux.HandleFunc("/api/devices", host.handleDevicesList)
 	mux.HandleFunc("/api/devices/add", host.handleDevicesAdd)
