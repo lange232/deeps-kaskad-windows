@@ -2121,6 +2121,10 @@ function renderDevices(data) {
   const active = document.activeElement;
   const focusAction = active && body.contains(active) && active.dataset ? (active.dataset.action || '') : '';
   const focusId = focusAction ? (active.dataset.id || '') : '';
+  // Rebuilding the rows must not move the page: focus restoration below and
+  // an empty list in between can otherwise scroll the content to the top.
+  const scroller = body.closest('.content');
+  const scrollTop = scroller ? scroller.scrollTop : 0;
   clear(body);
   $('devicesNote').textContent = data.error || '';
   if (!data.signedIn) {
@@ -2222,8 +2226,15 @@ function renderDevices(data) {
   if (focusAction) {
     const selector = '[data-action="' + focusAction + '"]' + (focusId ? '[data-id="' + focusId + '"]' : '');
     const next = body.querySelector(selector);
-    if (next) next.focus();
+    if (next) {
+      try {
+        next.focus({preventScroll: true});
+      } catch (_) {
+        next.focus();
+      }
+    }
   }
+  if (scroller && scroller.scrollTop !== scrollTop) scroller.scrollTop = scrollTop;
 }
 
 function refreshDevices() {
