@@ -1250,15 +1250,6 @@ function renderNav() {
     button.appendChild(el('span', 'name', tunnel.name));
     host.appendChild(button);
   }
-  // The narrow select has this entry too; the wide sidebar needs it as well.
-  if (state.mode === 'panel' || state.primary.selected) {
-    const none = el('button', 'side-tunnel');
-    none.dataset.action = 'clear-primary';
-    none.title = t('Keep the tunnel stopped', 'Оставить без туннеля');
-    none.appendChild(el('span', 'dot'));
-    none.appendChild(el('span', 'name', t('No tunnel', 'Без туннеля')));
-    host.appendChild(none);
-  }
   host.scrollTop = scroll;
 }
 
@@ -1619,15 +1610,16 @@ function renderTunnelPicker() {
   const select = $('tunnelSelect');
   select.setAttribute('aria-label', t('Tunnel', 'Туннель'));
   const tunnels = (state && state.tunnels) || [];
-  wrap.hidden = !(state.signedIn || tunnels.length);
+  wrap.hidden = !tunnels.length;
 
+  // The menu lists tunnels only. This PC's panel profile is one of them: while
+  // signed in it switches to panel mode, otherwise it is a local profile.
   const options = [];
-  if (state.signedIn) {
-    options.push(['panel', t('Panel profile (this PC)', 'Профиль панели (этот ПК)')]);
+  if (tunnels.length) {
+    options.push(['', t('Choose a tunnel', 'Выберите туннель')]);
   }
-  options.push(['none', t('Local — no tunnel', 'Локальный — без туннеля')]);
   for (const tunnel of tunnels) {
-    options.push(['local:' + tunnel.name, tunnel.name]);
+    options.push([state.signedIn && tunnel.own ? 'panel' : 'local:' + tunnel.name, tunnel.name]);
   }
 
   const signature = JSON.stringify(options);
@@ -1637,13 +1629,14 @@ function renderTunnelPicker() {
     for (const [value, label] of options) {
       const option = el('option', null, label);
       option.value = value;
+      option.disabled = value === '';
       select.appendChild(option);
     }
   }
 
   const desired = state.mode === 'panel'
     ? 'panel'
-    : (state.primary.selected ? 'local:' + state.primary.selected : 'none');
+    : (state.primary.selected ? 'local:' + state.primary.selected : '');
   if (options.some(([value]) => value === desired) && select.value !== desired) {
     select.value = desired;
   }
@@ -1654,7 +1647,6 @@ function renderTunnelPicker() {
     // primary is visible straight away.
     select.blur();
     if (value === 'panel') return post('/api/primary', {source: 'panel'});
-    if (value === 'none') return post('/api/primary', {source: 'local', name: ''});
     return post('/api/primary', {source: 'local', name: value.replace(/^local:/, '')});
   };
 }
@@ -3085,7 +3077,6 @@ const actions = {
   'advanced-log-save': () => post('/api/advanced/log/save'),
   'advanced-driver-setup': () => post('/api/advanced/driver', {enable: true}),
   'advanced-driver-rollback': () => post('/api/advanced/driver', {enable: false}),
-  'clear-primary': () => post('/api/primary', {source: 'local', name: ''}),
   'sidebar-tunnel': (node) => post('/api/primary', node.dataset.own === '1'
     ? {source: 'panel'}
     : {source: 'local', name: node.dataset.name}),
