@@ -322,7 +322,17 @@
   .status-main { font-size: var(--ui-fs-sm); font-weight: var(--ui-fw-medium); }
   .meta { color: var(--ui-text-muted); font-size: var(--ui-fs-xs); margin-top: 4px; }
   .note { color: var(--ui-text-accent); font-size: var(--ui-fs-xs); margin-top: 6px; }
-  .hero-actions { display: flex; flex-direction: column; gap: 8px; min-width: 180px; }
+  .hero-actions { display: flex; flex-direction: column; gap: 8px; min-width: 200px; }
+  #connectBtn { height: 40px; padding: 0 20px; font-size: var(--ui-fs-md); }
+  button.connected {
+    background: var(--ui-green-900);
+    background-image: none;
+    color: var(--ui-grey-50);
+    box-shadow: 0 1px 2px 0 var(--ui-a-dark-40), inset 0 0 0 0.5px var(--ui-a-light-20);
+  }
+  button.connected:hover:not(:disabled) {
+    background-image: linear-gradient(var(--ui-a-light-8), var(--ui-a-light-8));
+  }
   .busy { color: var(--ui-text-faint); font-size: var(--ui-fs-xs); min-height: 16px; }
 
   .dot {
@@ -855,14 +865,13 @@
     <section class="hero">
       <div style="min-width:0">
         <h1 id="tunnelTitle">—</h1>
-        <div class="status"><span class="dot" id="statusDot"></span><span class="status-main" id="statusText">—</span></div>
+        <div class="status"><span class="dot" id="statusDot"></span><span class="status-main" id="statusText">—</span><button class="icon quiet" id="refreshBtn" aria-label="Refresh">—</button></div>
         <div class="meta" id="exitSummary"></div>
         <div class="meta" id="handshake"></div>
         <div class="note" id="primaryNote"></div>
       </div>
       <div class="hero-actions">
         <button class="primary" id="connectBtn">—</button>
-        <button id="refreshBtn">—</button>
         <div class="busy" id="busyLabel"></div>
       </div>
     </section>
@@ -1070,6 +1079,7 @@ const icons = {
   copy: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="7" height="7" rx="1"/><path d="M10.5 5.5v-2h-7v7h2"/></svg>',
   save: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3h7.5L13 5.5V13H3z"/><path d="M5.5 3v3h5V3M5.5 13V9h5v4"/></svg>',
   chevron: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>',
+  refresh: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.7-3.8M13 2.6V5.2h-2.6"/></svg>',
 };
 
 function paintIcon(button, name, label) {
@@ -1501,10 +1511,14 @@ function render() {
   const connect = $('connectBtn');
   const connected = primary.state === 'connected';
   const changing = primary.state === 'connecting' || primary.state === 'disconnecting';
-  connect.textContent = connected ? t('Disconnect', 'Отключить') : t('Connect', 'Подключить');
+  connect.classList.toggle('primary', !connected);
+  connect.classList.toggle('connected', connected);
   connect.disabled = busy() || !primary.available || changing || (state.mode === 'panel' && !state.signedIn) ||
     (state.mode === 'panel' && !primary.enabled && primary.state !== 'connected');
-  $('refreshBtn').textContent = t('Refresh', 'Обновить');
+  updateConnectLabel();
+  if (connected) connect.setAttribute('aria-label', t('Disconnect', 'Отключить'));
+  else connect.removeAttribute('aria-label');
+  paintIcon($('refreshBtn'), 'refresh', t('Refresh', 'Обновить'));
   $('refreshBtn').disabled = busy();
   $('busyLabel').textContent = state.busy ? t('Working…', 'Выполняется…') : '';
 
@@ -3029,6 +3043,23 @@ document.addEventListener('click', (event) => {
   run(() => handler(node));
 });
 
+// While connected the button reads as a state; hovering turns it into the
+// action it performs.
+let connectHover = false;
+function updateConnectLabel() {
+  const connect = $('connectBtn');
+  const token = state && state.primary ? state.primary.state : '';
+  let label = t('Connect', 'Подключить');
+  if (token === 'connecting') label = t('Connecting…', 'Подключение…');
+  else if (token === 'disconnecting') label = t('Disconnecting…', 'Отключение…');
+  else if (token === 'connected') label = connectHover ? t('Disconnect', 'Отключить') : t('Connected', 'Подключено');
+  connect.textContent = label;
+}
+
+$('connectBtn').addEventListener('mouseenter', () => { connectHover = true; updateConnectLabel(); });
+$('connectBtn').addEventListener('mouseleave', () => { connectHover = false; updateConnectLabel(); });
+$('connectBtn').addEventListener('focus', () => { connectHover = true; updateConnectLabel(); });
+$('connectBtn').addEventListener('blur', () => { connectHover = false; updateConnectLabel(); });
 $('connectBtn').addEventListener('click', () => {
   const start = state.primary.state !== 'connected';
   run(() => post('/api/tunnel', {action: start ? 'start' : 'stop'}));
