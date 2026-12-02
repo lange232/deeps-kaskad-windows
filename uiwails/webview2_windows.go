@@ -25,6 +25,19 @@ func WebView2Available() bool {
 }
 
 func webView2RuntimeInstalled() bool {
+	// Diagnostic override: lets the fallback path be exercised on a machine
+	// that does have the runtime. It is not used by normal installations.
+	if os.Getenv("DEEPS_KASKAD_NO_WEBVIEW2") == "1" {
+		return false
+	}
+	if key, err := registry.OpenKey(registry.CURRENT_USER, webView2RegistryKey, registry.QUERY_VALUE); err == nil {
+		forced, _, err := key.GetIntegerValue("ForceNoWebView2")
+		key.Close()
+		if err == nil && forced == 1 {
+			return false
+		}
+	}
+
 	const clientID = `{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}`
 	for _, entry := range []struct {
 		root registry.Key
