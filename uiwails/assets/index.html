@@ -195,6 +195,8 @@
       <div class="side-label" id="accountLabel">ACCOUNT</div>
       <div class="side-value" id="accountEmail">—</div>
       <div class="side-muted" id="accountSession"></div>
+      <button class="small" data-action="open-signin" id="sideSignIn">—</button>
+      <button class="small" data-action="panel-signout" id="sideSignOut" hidden>—</button>
     </div>
     <nav class="nav" id="mainNav">
       <button class="nav-item active" data-action="show-dashboard" id="navDashboard">Dashboard</button>
@@ -225,26 +227,6 @@
     </section>
 
     <div id="banners"></div>
-
-    <section class="section">
-      <div class="section-head">
-        <div class="section-title" id="primaryTitle">PRIMARY TUNNEL</div>
-      </div>
-      <div class="inline-select">
-        <select id="tunnelSelect"></select>
-        <button data-action="apply-primary" id="primaryBtn">—</button>
-        <button data-action="panel-setup" id="setupBtn" hidden>—</button>
-      </div>
-    </section>
-
-    <section class="section" id="accountSection">
-      <div class="section-head">
-        <div class="section-title" id="accountTitle">PANEL ACCOUNT</div>
-        <span class="muted" id="accountState"></span>
-        <button data-action="panel-signout" id="signOutBtn" hidden>—</button>
-      </div>
-      <div class="section-body" id="accountBody"></div>
-    </section>
 
     <section class="section" id="exitsSection">
       <div class="section-head">
@@ -304,6 +286,14 @@
 
       <section class="section" id="advTunnels">
         <div class="section-head">
+          <div class="section-title" id="primaryTitle">PRIMARY TUNNEL</div>
+        </div>
+        <div class="inline-select" style="padding: 0 14px 12px">
+          <select id="tunnelSelect"></select>
+          <button data-action="apply-primary" id="primaryBtn">—</button>
+          <button data-action="panel-setup" id="setupBtn" hidden>—</button>
+        </div>
+        <div class="section-head">
           <div class="section-title" id="advTunnelsTitle">TUNNELS</div>
           <span class="muted" id="advTunnelsHint"></span>
           <button data-action="add-tunnel" id="advAdd">—</button>
@@ -335,6 +325,18 @@
     </div>
   </main>
 </div>
+
+<dialog id="signInDialog">
+  <div class="dialog-head">
+    <div class="dialog-title" id="accountTitle">PANEL ACCOUNT</div>
+    <button class="quiet" data-action="close-signin">×</button>
+  </div>
+  <div class="dialog-body" id="accountBody"></div>
+  <div class="dialog-foot">
+    <button data-action="panel-signout" id="signOutBtn" hidden>—</button>
+    <button data-action="close-signin" id="signInCancel">—</button>
+  </div>
+</dialog>
 
 <dialog id="routeDialog">
   <div class="dialog-head">
@@ -965,12 +967,24 @@ function sectionShell(body, section, emptyText) {
 
 function renderAccount() {
   $('accountTitle').textContent = t('PANEL ACCOUNT', 'АККАУНТ ПАНЕЛИ');
-  $('accountState').textContent = state.signedIn ? (state.email || '') : t('Not signed in', 'Вход не выполнен');
+  $('accountEmail').textContent = state.signedIn ? (state.email || '—') : t('Not signed in', 'Вход не выполнен');
+  $('accountSession').textContent = state.signedIn ? sessionText() : '';
+  const sideIn = $('sideSignIn');
+  sideIn.textContent = t('Sign in to the panel', 'Войти в панель');
+  sideIn.hidden = state.signedIn;
+  const sideOut = $('sideSignOut');
+  sideOut.textContent = t('Sign out', 'Выйти');
+  sideOut.hidden = !state.signedIn;
+  sideOut.disabled = busy();
+
   const signOut = $('signOutBtn');
   signOut.hidden = !state.signedIn;
   signOut.textContent = t('Sign out', 'Выйти');
   signOut.disabled = busy();
+  $('signInCancel').textContent = t('Cancel', 'Отмена');
 
+  const dialog = $('signInDialog');
+  if (dialog.open) return;
   const body = $('accountBody');
   clear(body);
   if (state.signedIn) {
@@ -2067,11 +2081,21 @@ const actions = {
   'edit-tunnel': (node) => openTunnelEditor(node.dataset.name),
   'close-tunnel-editor': () => closeTunnelEditor(),
   'save-tunnel': () => saveTunnelEditor(),
-  'panel-signin': () => post('/api/panel/signin', {
-    server: signInForm.server,
-    email: signInForm.email,
-    password: signInForm.password,
-  }),
+  'open-signin': () => {
+    renderAccount();
+    $('signInDialog').showModal();
+  },
+  'close-signin': () => $('signInDialog').close(),
+  'panel-signin': () => {
+    run(async () => {
+      await post('/api/panel/signin', {
+        server: signInForm.server,
+        email: signInForm.email,
+        password: signInForm.password,
+      });
+      if (state.signedIn) $('signInDialog').close();
+    });
+  },
   'panel-signout': () => post('/api/panel/signout'),
   'panel-setup': () => post('/api/panel/setup'),
   'panel-local': () => post('/api/primary', {source: 'local', name: ''}),
