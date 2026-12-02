@@ -1170,6 +1170,17 @@ async function showDeviceTraffic(id) {
   }
 }
 
+function deviceStatus(device) {
+  if (!device.enabled) {
+    return {className: 'off', label: t('disabled', 'отключено')};
+  }
+  const handshake = Number(device.handshake || 0);
+  const online = handshake > 0 && (Date.now() / 1000 - handshake) < 180;
+  return online
+    ? {className: 'on', label: t('online', 'в сети')}
+    : {className: 'down', label: t('offline', 'не в сети')};
+}
+
 function renderDevices(data) {
   $('devicesTitle').textContent = t('DEVICES', 'УСТРОЙСТВА');
   $('devicesHint').textContent = t('Devices of the panel account', 'Устройства аккаунта панели');
@@ -1189,11 +1200,11 @@ function renderDevices(data) {
     const item = el('div', 'row');
     const main = el('div', 'row-main');
     const nameLine = el('div', 'row-name');
-    nameLine.appendChild(el('span', 'dot ' + (device.enabled ? 'on' : 'off')));
+    const status = deviceStatus(device);
+    nameLine.appendChild(el('span', 'dot ' + status.className));
     nameLine.appendChild(document.createTextNode(' ' + device.name + (device.own ? t(' · this PC', ' · этот ПК') : '')));
     main.appendChild(nameLine);
-    main.appendChild(el('div', 'row-meta', (device.ip || '—') + ' · ' +
-      (device.enabled ? t('enabled', 'включено') : t('disabled', 'выключено'))));
+    main.appendChild(el('div', 'row-meta', (device.ip || '—') + ' · ' + status.label));
     item.appendChild(main);
     const actions = el('div', 'row-actions');
     const traffic = el('button', 'small', t('Traffic', 'Трафик'));
