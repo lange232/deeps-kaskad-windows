@@ -18,7 +18,10 @@
   .shell { display: flex; height: 100vh; overflow: hidden; }
   .sidebar { width: 236px; flex: none; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 18px 12px; gap: 10px; overflow-y: auto; }
   .brand-sub { color: var(--muted); font-size: 11px; letter-spacing: 1.1px; text-transform: uppercase; }
-  .side-block { border: 1px solid var(--stroke); background: var(--card); padding: 10px 12px; }
+  .side-account { display: flex; flex-direction: column; gap: 2px; }
+  .account-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  button.linklike { background: transparent; border: none; color: var(--muted); padding: 0; font-size: 12px; }
+  button.linklike:hover:not(:disabled) { color: var(--accent); text-decoration: underline; }
   .side-label { color: var(--muted); font-size: 11px; letter-spacing: 1.1px; }
   .side-value { margin-top: 6px; word-break: break-word; }
   .side-muted { color: var(--muted); font-size: 12px; margin-top: 4px; }
@@ -176,7 +179,7 @@
       overflow-x: auto; overflow-y: hidden;
     }
     .brand-sub { flex: none; margin: 0; }
-    .side-block, .side-label, .side-tunnels, .spacer, #versionLine { display: none; }
+    .side-account, .side-label, .side-tunnels, .spacer { display: none; }
     .nav { flex-direction: row; gap: 2px; flex: none; }
     .nav-item {
       padding: 7px 12px; border-left: none; border-bottom: 2px solid transparent;
@@ -190,14 +193,6 @@
 <body>
 <div class="shell">
   <aside class="sidebar">
-    <div class="brand-sub" id="modeLabel">—</div>
-    <div class="side-block">
-      <div class="side-label" id="accountLabel">ACCOUNT</div>
-      <div class="side-value" id="accountEmail">—</div>
-      <div class="side-muted" id="accountSession"></div>
-      <button class="small" data-action="open-signin" id="sideSignIn">—</button>
-      <button class="small" data-action="panel-signout" id="sideSignOut" hidden>—</button>
-    </div>
     <nav class="nav" id="mainNav">
       <button class="nav-item active" data-action="show-dashboard" id="navDashboard">Dashboard</button>
       <button class="nav-item" data-action="show-devices" id="navDevices">Devices</button>
@@ -206,7 +201,15 @@
     <div class="side-label" id="sidebarTunnelsLabel">TUNNELS</div>
     <div class="side-tunnels" id="sidebarTunnels"></div>
     <div class="spacer"></div>
-    <div class="side-muted" id="versionLine">Wails UI</div>
+    <div class="side-account" id="accountBlock">
+      <div class="account-head">
+        <div class="side-label" id="accountLabel">ACCOUNT</div>
+        <button class="linklike" data-action="panel-signout" id="sideSignOut" hidden>—</button>
+      </div>
+      <div class="side-value" id="accountEmail">—</div>
+      <div class="side-muted" id="accountSession"></div>
+      <button class="linklike" data-action="open-signin" id="sideSignIn">—</button>
+    </div>
   </aside>
 
   <main class="content">
@@ -526,7 +529,6 @@ function renderNav() {
   $('navDevices').classList.toggle('active', view === 'devices');
   $('mainNav').setAttribute('aria-label', t('Sections', 'Разделы'));
   $('sidebarTunnelsLabel').textContent = t('TUNNELS', 'ТУННЕЛИ');
-  $('versionLine').textContent = t('Wails UI', 'Wails-интерфейс');
   const host = $('sidebarTunnels');
   const scroll = host.scrollTop;
   clear(host);
@@ -855,9 +857,6 @@ function render() {
   if (!state) return;
   applyView();
   document.documentElement.lang = state.language === 'ru' ? 'ru' : 'en';
-  $('modeLabel').textContent = state.mode === 'panel'
-    ? t('Panel profile', 'Профиль панели')
-    : t('Local tunnel', 'Локальный туннель');
   $('accountLabel').textContent = t('ACCOUNT', 'АККАУНТ');
   $('accountEmail').textContent = state.signedIn ? (state.email || '—') : t('Not signed in', 'Вход не выполнен');
   $('accountSession').textContent = sessionText();
