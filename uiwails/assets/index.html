@@ -1085,6 +1085,7 @@ async function openAppsDialog() {
   $('appsDialogCancel').textContent = t('Cancel', 'Отмена');
   $('appsDialogAdd').textContent = t('Add selected', 'Добавить выбранные');
   $('appsDialogSearch').value = '';
+  $('appsDialogSearch').oninput = () => renderInstalledApps();
   $('appsDialogList').textContent = t('Loading…', 'Загрузка…');
   dialog.showModal();
   try {
