@@ -17,47 +17,31 @@ const (
 	MessageWarning = "warning"
 )
 
-// Advanced is the state of the Advanced page. Tunnel details are loaded for
-// the selected profile only; the log is served separately because it changes
-// every second.
+// Advanced is the state of the Advanced page. Details describe the primary
+// tunnel; the log is served separately because it changes every second.
 type Advanced struct {
-	Selected string           `json:"selected,omitempty"`
-	Tunnels  []AdvancedTunnel `json:"tunnels"`
-	Details  *TunnelDetails   `json:"details,omitempty"`
-	Driver   DriverStatus     `json:"driver"`
-	Notice   *Message         `json:"notice,omitempty"`
-}
-
-// AdvancedTunnel is one row of the Advanced tunnel list.
-type AdvancedTunnel struct {
-	Name  string `json:"name"`
-	State string `json:"state"`
-	// Own marks this PC's panel profile, which is edited on the dashboard.
-	Own bool `json:"own,omitempty"`
-	// Primary marks the tunnel the dashboard connects.
-	Primary    bool `json:"primary,omitempty"`
-	CanConnect bool `json:"canConnect"`
-	CanDelete  bool `json:"canDelete"`
+	Details *TunnelDetails `json:"details,omitempty"`
+	Driver  DriverStatus   `json:"driver"`
+	Notice  *Message       `json:"notice,omitempty"`
 }
 
 // TunnelDetails is the read-only detail card for one local profile.
 type TunnelDetails struct {
-	Name           string   `json:"name"`
-	State          string   `json:"state"`
-	Endpoint       string   `json:"endpoint,omitempty"`
-	Addresses      []string `json:"addresses,omitempty"`
-	DNS            []string `json:"dns,omitempty"`
-	AllowedIPs     []string `json:"allowedIps,omitempty"`
-	Handshake      string   `json:"handshake,omitempty"`
-	TxBytes        uint64   `json:"txBytes"`
-	RxBytes        uint64   `json:"rxBytes"`
-	Traffic        string   `json:"traffic,omitempty"`
-	Own            bool     `json:"own,omitempty"`
-	Primary        bool     `json:"primary,omitempty"`
-	CanConnect     bool     `json:"canConnect"`
-	CanDelete      bool     `json:"canDelete"`
-	CanEdit        bool     `json:"canEdit"`
-	CanMakePrimary bool     `json:"canMakePrimary"`
+	Name       string   `json:"name"`
+	State      string   `json:"state"`
+	Endpoint   string   `json:"endpoint,omitempty"`
+	Addresses  []string `json:"addresses,omitempty"`
+	DNS        []string `json:"dns,omitempty"`
+	AllowedIPs []string `json:"allowedIps,omitempty"`
+	Handshake  string   `json:"handshake,omitempty"`
+	TxBytes    uint64   `json:"txBytes"`
+	RxBytes    uint64   `json:"rxBytes"`
+	Traffic    string   `json:"traffic,omitempty"`
+	Own        bool     `json:"own,omitempty"`
+	Primary    bool     `json:"primary,omitempty"`
+	CanConnect bool     `json:"canConnect"`
+	CanDelete  bool     `json:"canDelete"`
+	CanEdit    bool     `json:"canEdit"`
 }
 
 // DriverStatus mirrors what the native test-driver page shows.

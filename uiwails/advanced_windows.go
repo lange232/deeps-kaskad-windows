@@ -28,14 +28,13 @@ func tunnelDetails(name string, state manager.TunnelState, stored, live conf.Con
 	own := settings.OwnTunnelName != "" && strings.EqualFold(name, settings.OwnTunnelName)
 	primary := strings.EqualFold(name, primaryName)
 	details := &dashboard.TunnelDetails{
-		Name:           name,
-		State:          stateToken(state),
-		Own:            own,
-		Primary:        primary,
-		CanConnect:     state == manager.TunnelStarted || state == manager.TunnelStopped,
-		CanDelete:      isAdmin && !own,
-		CanEdit:        isAdmin && !own,
-		CanMakePrimary: own || !primary,
+		Name:       name,
+		State:      stateToken(state),
+		Own:        own,
+		Primary:    primary,
+		CanConnect: state == manager.TunnelStarted || state == manager.TunnelStopped,
+		CanDelete:  isAdmin && !own,
+		CanEdit:    isAdmin && !own,
 	}
 	for _, address := range stored.Interface.Addresses {
 		details.Addresses = append(details.Addresses, address.String())

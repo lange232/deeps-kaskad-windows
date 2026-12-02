@@ -220,12 +220,11 @@ func (host *dashboardHost) handleAdvancedEditSave(w http.ResponseWriter, r *http
 			writeProblem(w, err, http.StatusBadRequest)
 			return
 		}
-		created, err := manager.IPCClientNewTunnel(config)
-		if err != nil {
+		if _, err := manager.IPCClientNewTunnel(config); err != nil {
 			writeProblem(w, err, http.StatusBadRequest)
 			return
 		}
-		host.finishTunnelEdit(created.Name, ktext("Tunnel created.", "Туннель создан."))
+		host.finishTunnelEdit(ktext("Tunnel created.", "Туннель создан."))
 		writeState(w, host)
 		return
 	}
@@ -280,7 +279,7 @@ func (host *dashboardHost) handleAdvancedEditSave(w http.ResponseWriter, r *http
 		writeProblem(w, errors.New(ktext("The tunnel was not saved.", "Туннель не сохранён.")), http.StatusBadRequest)
 		return
 	}
-	host.finishTunnelEdit(config.Name, ktext("Tunnel saved.", "Туннель сохранён."))
+	host.finishTunnelEdit(ktext("Tunnel saved.", "Туннель сохранён."))
 	writeState(w, host)
 }
 
@@ -307,15 +306,13 @@ func applyBlockChoice(config *conf.Config, block bool) {
 	}
 }
 
-// finishTunnelEdit selects the saved profile and refreshes its details.
-func (host *dashboardHost) finishTunnelEdit(name, message string) {
+// finishTunnelEdit reports the saved profile and refreshes the page.
+func (host *dashboardHost) finishTunnelEdit(message string) {
 	host.mu.Lock()
-	host.advancedSelected = name
 	host.advancedDetails = nil
 	host.advancedNotice = &dashboard.Message{Kind: dashboard.MessageInfo, Message: message}
 	host.problems = nil
 	host.mu.Unlock()
 	host.refreshLocal()
-	host.loadAdvancedDetails()
 	host.requestPanelRefresh()
 }

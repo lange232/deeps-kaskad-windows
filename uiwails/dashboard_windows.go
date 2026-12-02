@@ -59,7 +59,6 @@ type dashboardHost struct {
 	profileID    string
 
 	// Advanced page.
-	advancedSelected     string
 	advancedDetails      *dashboard.TunnelDetails
 	advancedNotice       *dashboard.Message
 	driverEnablePending  bool
@@ -250,27 +249,16 @@ func (host *dashboardHost) refreshLocal() {
 		}
 	}
 
-	host.mu.Lock()
-	advancedWas := host.advancedSelected
-	advancedName := advancedWas
-	host.mu.Unlock()
-	if advancedName == "" || !tunnelExists(tunnels, advancedName) {
-		advancedName = ""
-		if local != nil {
-			advancedName = local.Name
-		} else if len(tunnels) > 0 {
-			advancedName = tunnels[0].Name
-		}
-	}
+	// The Advanced card always describes the primary tunnel: the tunnel list
+	// lives in the sidebar, so there is no separate selection to honour.
 	var details *dashboard.TunnelDetails
-	if selected := findTunnel(tunnels, keys, advancedName, ""); selected != nil {
-		stored, err := selected.StoredConfig()
-		if err == nil {
+	if local != nil {
+		if stored, err := local.StoredConfig(); err == nil {
 			live := stored
-			if runtimeConfig, runtimeErr := selected.RuntimeConfig(); runtimeErr == nil {
+			if runtimeConfig, runtimeErr := local.RuntimeConfig(); runtimeErr == nil {
 				live = runtimeConfig
 			}
-			details = tunnelDetails(selected.Name, states[selected.Name], stored, live, settings, host.isAdmin)
+			details = tunnelDetails(local.Name, state, stored, live, settings, host.isAdmin)
 		}
 	}
 
@@ -286,11 +274,7 @@ func (host *dashboardHost) refreshLocal() {
 	host.tunnels = tunnels
 	host.tunnelStates = states
 	host.local, host.localState = local, state
-	// A selection made while the profiles were being read wins.
-	if host.advancedSelected == advancedWas {
-		host.advancedSelected = advancedName
-		host.advancedDetails = details
-	}
+	host.advancedDetails = details
 	if panel && local != nil && (host.settings.OwnTunnelName != local.Name || profileKey != "" && host.settings.OwnTunnelKey != profileKey) {
 		host.settings.OwnTunnelName = local.Name
 		if profileKey != "" {
@@ -618,25 +602,11 @@ func (host *dashboardHost) snapshot() dashboard.State {
 	}
 	state.Primary.ExitSummary = dashboard.ExitLabel(host.exits.Rows)
 
-	advanced := dashboard.Advanced{
-		Selected: host.advancedSelected,
-		Details:  host.advancedDetails,
-		Notice:   host.advancedNotice,
-		Driver:   host.driverStatusLocked(),
+	state.Advanced = dashboard.Advanced{
+		Details: host.advancedDetails,
+		Notice:  host.advancedNotice,
+		Driver:  host.driverStatusLocked(),
 	}
-	for _, tunnel := range host.tunnels {
-		tunnelState := host.tunnelStates[tunnel.Name]
-		own := host.settings.OwnTunnelName != "" && strings.EqualFold(tunnel.Name, host.settings.OwnTunnelName)
-		advanced.Tunnels = append(advanced.Tunnels, dashboard.AdvancedTunnel{
-			Name:       tunnel.Name,
-			State:      stateToken(tunnelState),
-			Own:        own,
-			Primary:    strings.EqualFold(tunnel.Name, host.primaryName()),
-			CanConnect: tunnelState == manager.TunnelStarted || tunnelState == manager.TunnelStopped,
-			CanDelete:  host.isAdmin && !own,
-		})
-	}
-	state.Advanced = advanced
 	return state
 }
 

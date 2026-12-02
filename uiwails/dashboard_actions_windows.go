@@ -49,7 +49,6 @@ import (
 //	POST /api/apps/mode              {vpnOnly}                         -> State
 //	POST /api/apps/apply             {}                                -> State
 //	GET  /api/log?cursor=all|N        -> {cursor, lines:[{time,text}]}
-//	POST /api/advanced/select        {name}                            -> State
 //	POST /api/advanced/tunnel        {name, action:"start"|"stop"}     -> State
 //	POST /api/advanced/delete        {name}                            -> State
 //	POST /api/advanced/import        {} (opens the native file picker) -> State
@@ -111,7 +110,6 @@ func (host *dashboardHost) handler() http.Handler {
 	mux.HandleFunc("/api/apps/apply", host.handleAppApply)
 
 	mux.HandleFunc("/api/log", host.handleLog)
-	mux.HandleFunc("/api/advanced/select", host.handleAdvancedSelect)
 	mux.HandleFunc("/api/advanced/tunnel", host.handleAdvancedTunnel)
 	mux.HandleFunc("/api/advanced/delete", host.handleAdvancedDelete)
 	mux.HandleFunc("/api/advanced/import", host.handleAdvancedImport)
@@ -249,6 +247,9 @@ func (host *dashboardHost) handlePrimary(w http.ResponseWriter, r *http.Request)
 	host.settings = settings
 	host.problems = nil
 	host.local, host.localState, host.profile = nil, manager.TunnelUnknown, nil
+	// The card belongs to the old primary tunnel until the refresh resolves
+	// the new one; never answer with the previous profile's actions.
+	host.advancedDetails = nil
 	host.exitsLoaded, host.subnetsLoaded = false, false
 	host.routes = dashboard.RouteDraft{}
 	host.apps = dashboard.AppsDraft{}

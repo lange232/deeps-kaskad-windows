@@ -261,6 +261,9 @@
     display: flex; flex-direction: column; gap: 1px; margin-top: 2px;
     max-height: 42vh; overflow-y: auto;
   }
+  /* The tunnel list is a dropdown in the narrow toolbar. */
+  .side-primary { display: none; }
+  .side-primary select { width: 220px; min-width: 180px; max-width: 46vw; }
   .side-tunnel {
     display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px;
     border: 0; border-radius: var(--ui-radius-md); background: transparent;
@@ -493,7 +496,6 @@
     border-bottom: 1px solid var(--ui-border-muted);
   }
   .empty:last-child, .error:last-child { border-bottom: 0; }
-  .inline-select { display: flex; gap: 8px; padding: 10px 12px; align-items: center; flex-wrap: wrap; }
 
   /* ── Badges ──────────────────────────────────────────────────────── */
   .tag {
@@ -623,16 +625,6 @@
     content: ""; position: absolute; left: 6px; right: 6px; bottom: 0;
     height: 1px; background: var(--ui-text-base);
   }
-  .adv-layout { display: grid; grid-template-columns: minmax(200px, 280px) 1fr; gap: 0; }
-  .adv-list { border-right: 1px solid var(--ui-border-muted); }
-  .adv-list .row {
-    width: 100%; height: auto; justify-content: flex-start;
-    border: 0; border-bottom: 1px solid var(--ui-border-muted);
-    border-radius: 0; background: transparent; box-shadow: none;
-    color: var(--ui-text-base); text-align: left;
-  }
-  .adv-list .row:last-child { border-bottom: 0; }
-  .adv-list .row.is-selected { background: var(--ui-bg-layer-2); }
   .adv-details { padding: 12px 14px; min-width: 0; }
   .detail-grid { display: grid; grid-template-columns: 104px 1fr; gap: 6px 10px; font-size: var(--ui-fs-sm); }
   .detail-grid dt { color: var(--ui-text-muted); }
@@ -734,8 +726,6 @@
 
   /* ── Narrow window: the sidebar becomes a toolbar ────────────────── */
   @media (max-width: 860px) {
-    .adv-layout { grid-template-columns: 1fr; }
-    .adv-list { border-right: 0; border-bottom: 1px solid var(--ui-border-muted); }
     .shell { flex-direction: column; }
     .sidebar {
       width: auto; flex-direction: row; align-items: center; flex-wrap: nowrap;
@@ -745,6 +735,7 @@
     }
     .brand-sub { flex: none; margin: 0; padding: 0; }
     .side-account, .side-label, .side-tunnels, .spacer { display: none; }
+    .side-primary { display: flex; flex: none; }
     .nav { flex-direction: row; gap: 2px; flex: none; }
     .nav-item { padding: 0 12px; white-space: nowrap; }
     .nav-item.active { background: var(--ui-bg-layer-2); }
@@ -762,6 +753,9 @@
     </nav>
     <div class="side-label" id="sidebarTunnelsLabel">TUNNELS</div>
     <div class="side-tunnels" id="sidebarTunnels"></div>
+    <div class="side-primary" id="sidePrimary" hidden>
+      <select id="tunnelSelect" aria-label="Tunnel"></select>
+    </div>
     <div class="spacer"></div>
     <div class="side-account" id="accountBlock">
       <div class="account-head">
@@ -851,24 +845,14 @@
 
       <section class="section" id="advTunnels">
         <div class="section-head">
-          <div class="section-title" id="primaryTitle">PRIMARY TUNNEL</div>
-        </div>
-        <div class="inline-select" style="padding: 0 12px 12px">
-          <select id="tunnelSelect"></select>
-          <button data-action="apply-primary" id="primaryBtn">—</button>
-          <button data-action="panel-setup" id="setupBtn" hidden>—</button>
-        </div>
-        <div class="section-head">
           <div class="section-title" id="advTunnelsTitle">TUNNELS</div>
           <span class="hint" id="advTunnelsHint" tabindex="0" role="img" aria-label="?">?</span>
+          <button data-action="panel-setup" id="setupBtn" hidden>—</button>
           <button data-action="add-tunnel" id="advAdd">—</button>
           <button data-action="advanced-import" id="advImport">—</button>
           <button data-action="advanced-export" id="advExport">—</button>
         </div>
-        <div class="adv-layout">
-          <div class="section-body adv-list" id="advTunnelList"></div>
-          <div class="adv-details" id="advTunnelDetails"></div>
-        </div>
+        <div class="section-body adv-details" id="advTunnelDetails"></div>
       </section>
 
       <section class="section" id="advLog" hidden>
@@ -1272,12 +1256,12 @@ function renderAdvanced() {
   const current0 = advanced.details;
   const signature = JSON.stringify([
     state.language, state.busy, state.isAdmin,
-    advanced.selected, advanced.notice, advanced.driver, advanced.tunnels,
+    advanced.notice, advanced.driver,
     current0 ? {
       name: current0.name, state: current0.state, own: current0.own, primary: current0.primary,
       endpoint: current0.endpoint, addresses: current0.addresses, dns: current0.dns,
       allowedIps: current0.allowedIps, canConnect: current0.canConnect,
-      canDelete: current0.canDelete, canMakePrimary: current0.canMakePrimary,
+      canDelete: current0.canDelete,
     } : null,
   ]);
   if (signature === advancedSignature) {
@@ -1309,40 +1293,11 @@ function renderAdvanced() {
     notice.appendChild(el('div', 'notice ' + (advanced.notice.kind === 'warning' ? 'warning' : 'info'), advanced.notice.message));
   }
 
-  const list = $('advTunnelList');
-  const listScroll = list.scrollTop;
-  clear(list);
-  const tunnels = advanced.tunnels || [];
-  if (!tunnels.length) {
-    list.appendChild(el('div', 'empty', t('No tunnels.', 'Туннелей нет.')));
-  }
-  for (const tunnel of tunnels) {
-    const selected = tunnel.name === advanced.selected;
-    const row = el('button', 'row');
-    row.type = 'button';
-    row.dataset.action = 'advanced-select';
-    row.dataset.name = tunnel.name;
-    row.style.textAlign = 'left';
-    row.style.width = '100%';
-    if (selected) row.classList.add('is-selected');
-    const main = el('div', 'row-main');
-    const nameLine = el('div', 'row-name');
-    nameLine.appendChild(el('span', 'dot ' + stateDotClass(tunnel.state)));
-    nameLine.appendChild(document.createTextNode(' ' + tunnel.name));
-    main.appendChild(nameLine);
-    main.appendChild(el('div', 'row-meta', statusText(tunnel.state)));
-    row.appendChild(main);
-    if (tunnel.own) row.appendChild(el('span', 'tag blue', t('This PC', 'Этот ПК')));
-    if (tunnel.primary) row.appendChild(el('span', 'tag green', t('Primary', 'Основной')));
-    list.appendChild(row);
-  }
-  list.scrollTop = listScroll;
-
   const details = $('advTunnelDetails');
   clear(details);
   const current = advanced.details;
   if (!current) {
-    details.appendChild(el('div', 'empty', t('Select a tunnel.', 'Выберите туннель.')));
+    details.appendChild(el('div', 'empty', t('No primary tunnel.', 'Основной туннель не выбран.')));
   } else {
     const header = el('div', 'status');
     header.appendChild(el('span', 'dot ' + stateDotClass(current.state)));
@@ -1368,12 +1323,6 @@ function renderAdvanced() {
     connect.dataset.start = running ? '0' : '1';
     connect.disabled = busy() || !current.canConnect;
     actions.appendChild(connect);
-    if (current.canMakePrimary) {
-      const primary = el('button', 'small', t('Make primary', 'Сделать основным'));
-      primary.dataset.action = 'advanced-primary';
-      primary.disabled = busy();
-      actions.appendChild(primary);
-    }
     if (current.canEdit) {
       const edit = el('button', 'small', t('Edit', 'Изменить'));
       edit.dataset.action = 'edit-tunnel';
@@ -1447,13 +1396,20 @@ function render() {
   $('refreshBtn').disabled = busy();
   $('busyLabel').textContent = state.busy ? t('Working…', 'Выполняется…') : '';
 
+  // Provisioning lives in the Tunnels header: it is only useful when the
+  // account exists but this PC has no panel profile yet.
+  const setup = $('setupBtn');
+  setup.textContent = t('Set up this PC', 'Настроить этот ПК');
+  setup.hidden = !(state.signedIn && state.isAdmin && !state.primary.available);
+  setup.disabled = busy();
+
   $('exitsSection').hidden = !state.exits.available;
   $('subnetsSection').hidden = !state.subnets.available;
   $('routesSection').hidden = !state.routes.available;
   $('appsSection').hidden = !state.apps.available;
 
   renderNav();
-  renderPrimary();
+  renderTunnelPicker();
   renderAccount();
   renderExits();
   renderSubnets();
@@ -1475,34 +1431,48 @@ function renderBanners() {
   }
 }
 
-function renderPrimary() {
-  $('primaryTitle').textContent = t('PRIMARY TUNNEL', 'ОСНОВНОЙ ТУННЕЛЬ');
+function renderTunnelPicker() {
+  const wrap = $('sidePrimary');
   const select = $('tunnelSelect');
-  const desired = state.mode === 'panel' ? 'panel' : (state.primary.selected ? 'local:' + state.primary.selected : 'none');
-  clear(select);
+  const tunnels = (state && state.tunnels) || [];
+  wrap.hidden = !(state.signedIn || tunnels.length);
+
+  const options = [];
   if (state.signedIn) {
-    const option = el('option', null, t('Panel profile (this PC)', 'Профиль панели (этот ПК)'));
-    option.value = 'panel';
-    select.appendChild(option);
+    options.push(['panel', t('Panel profile (this PC)', 'Профиль панели (этот ПК)')]);
   }
-  const none = el('option', null, t('Local — no tunnel', 'Локальный — без туннеля'));
-  none.value = 'none';
-  select.appendChild(none);
-  for (const tunnel of state.tunnels || []) {
-    const option = el('option', null, tunnel.name);
-    option.value = 'local:' + tunnel.name;
-    select.appendChild(option);
+  options.push(['none', t('Local — no tunnel', 'Локальный — без туннеля')]);
+  for (const tunnel of tunnels) {
+    options.push(['local:' + tunnel.name, tunnel.name]);
   }
-  // Preserve the user's in-progress choice when it is still available.
-  const values = Array.from(select.options).map((option) => option.value);
-  select.value = values.includes(desired) ? desired : (values.includes(select.dataset.choice || '') ? select.dataset.choice : values[0] || '');
-  select.onchange = () => { select.dataset.choice = select.value; };
-  $('primaryBtn').textContent = t('Use selected tunnel', 'Выбрать туннель');
-  $('primaryBtn').disabled = busy();
-  const setup = $('setupBtn');
-  setup.hidden = !(state.signedIn && state.isAdmin && !state.primary.available);
-  setup.textContent = t('Set up this PC', 'Настроить этот ПК');
-  setup.disabled = busy();
+
+  const signature = JSON.stringify(options);
+  if (select.dataset.options !== signature) {
+    select.dataset.options = signature;
+    clear(select);
+    for (const [value, label] of options) {
+      const option = el('option', null, label);
+      option.value = value;
+      select.appendChild(option);
+    }
+  }
+
+  const desired = state.mode === 'panel'
+    ? 'panel'
+    : (state.primary.selected ? 'local:' + state.primary.selected : 'none');
+  if (options.some(([value]) => value === desired) && select.value !== desired) {
+    select.value = desired;
+  }
+  select.disabled = busy();
+  select.onchange = () => {
+    const value = select.value;
+    // A focused select defers page rendering; release focus so the new
+    // primary is visible straight away.
+    select.blur();
+    if (value === 'panel') return post('/api/primary', {source: 'panel'});
+    if (value === 'none') return post('/api/primary', {source: 'local', name: ''});
+    return post('/api/primary', {source: 'local', name: value.replace(/^local:/, '')});
+  };
 }
 
 function sectionShell(body, section, emptyText) {
@@ -2546,12 +2516,6 @@ async function saveTunnelEditor() {
 // ---- events -------------------------------------------------------------
 
 const actions = {
-  'apply-primary': () => {
-    const value = $('tunnelSelect').value || '';
-    if (value === 'panel') return post('/api/primary', {source: 'panel'});
-    if (value === 'none') return post('/api/primary', {source: 'local', name: ''});
-    return post('/api/primary', {source: 'local', name: value.replace(/^local:/, '')});
-  },
   'pin-exit': (node) => post('/api/exits/pin', {id: Number(node.dataset.id)}),
   'move-exit': (node) => post('/api/exits/move', {id: Number(node.dataset.id), delta: Number(node.dataset.delta)}),
   'apply-exits': () => post('/api/exits/apply'),
@@ -2623,16 +2587,10 @@ const actions = {
   'advanced-tunnels': () => setAdvancedTab('tunnels'),
   'advanced-log': () => setAdvancedTab('log'),
   'advanced-driver': () => setAdvancedTab('driver'),
-  'advanced-select': (node) => post('/api/advanced/select', {name: node.dataset.name}),
   'advanced-connect': (node) => post('/api/advanced/tunnel', {
     name: node.dataset.name,
     action: node.dataset.start === '1' ? 'start' : 'stop',
   }),
-  'advanced-primary': () => {
-    const details = state.advanced && state.advanced.details;
-    if (!details) return;
-    return post('/api/primary', details.own ? {source: 'panel'} : {source: 'local', name: details.name});
-  },
   'advanced-delete': () => {
     const details = state.advanced && state.advanced.details;
     if (!details) return;

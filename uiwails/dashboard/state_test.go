@@ -36,10 +36,9 @@ func TestStateJSONShape(t *testing.T) {
 			Rows:             []App{{Path: `C:\Apps\a.exe`, Name: "a", Enabled: true, Changed: true}},
 		},
 		Advanced: Advanced{
-			Selected: "office",
-			Details:  &TunnelDetails{Name: "office", State: "connected", Handshake: "12s", Traffic: "1.0 KiB"},
-			Driver:   DriverStatus{Certificate: "installed", TestMode: "active"},
-			Notice:   &Message{Kind: MessageInfo, Message: "Imported 1 tunnel."},
+			Details: &TunnelDetails{Name: "office", State: "connected", Handshake: "12s", Traffic: "1.0 KiB"},
+			Driver:  DriverStatus{Certificate: "installed", TestMode: "active"},
+			Notice:  &Message{Kind: MessageInfo, Message: "Imported 1 tunnel."},
 		},
 		Tunnels: []Tunnel{{Name: "office", State: "connected", Own: true, Primary: true}},
 	}
@@ -73,9 +72,9 @@ func TestStateJSONShape(t *testing.T) {
 	assertKeys(t, apps, "available", "loaded", "editable", "dirty", "canApply", "routingEnabled", "vpnOnly", "vpnOnlyAvailable", "canAdd", "rows")
 
 	advanced, _ := document["advanced"].(map[string]any)
-	assertKeys(t, advanced, "selected", "tunnels", "details", "driver", "notice")
+	assertKeys(t, advanced, "details", "driver", "notice")
 	details, _ := advanced["details"].(map[string]any)
-	assertKeys(t, details, "name", "state", "handshake", "txBytes", "rxBytes", "traffic", "canConnect", "canDelete", "canEdit", "canMakePrimary")
+	assertKeys(t, details, "name", "state", "handshake", "txBytes", "rxBytes", "traffic", "canConnect", "canDelete", "canEdit")
 	driver, _ := advanced["driver"].(map[string]any)
 	assertKeys(t, driver, "certificate", "testMode", "secureBoot", "driverInstalled", "ready", "canSetup", "canRollback")
 

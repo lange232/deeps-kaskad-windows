@@ -56,60 +56,6 @@ func (host *dashboardHost) setAdvancedNotice(kind, message string) {
 	host.mu.Unlock()
 }
 
-func (host *dashboardHost) handleAdvancedSelect(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Name string `json:"name"`
-	}
-	if !decodeBody(w, r, &body) {
-		return
-	}
-	host.mu.Lock()
-	found := tunnelExists(host.tunnels, body.Name)
-	if found {
-		host.advancedSelected = body.Name
-		host.advancedNotice = nil
-	}
-	host.mu.Unlock()
-	if !found {
-		invalidRequest(w)
-		return
-	}
-	host.loadAdvancedDetails()
-	go host.refreshLocal()
-	writeState(w, host)
-}
-
-// loadAdvancedDetails reads the selected profile so the response already
-// carries its details instead of leaving an empty card until the next poll.
-func (host *dashboardHost) loadAdvancedDetails() {
-	host.mu.Lock()
-	name := host.advancedSelected
-	settings := host.settings
-	isAdmin := host.isAdmin
-	host.mu.Unlock()
-	if name == "" {
-		return
-	}
-
-	tunnel := manager.Tunnel{Name: name}
-	state, _ := tunnel.State()
-	stored, err := tunnel.StoredConfig()
-	if err != nil {
-		return
-	}
-	live := stored
-	if runtimeConfig, runtimeErr := tunnel.RuntimeConfig(); runtimeErr == nil {
-		live = runtimeConfig
-	}
-	details := tunnelDetails(name, state, stored, live, settings, isAdmin)
-
-	host.mu.Lock()
-	if host.advancedSelected == name {
-		host.advancedDetails = details
-	}
-	host.mu.Unlock()
-}
-
 func (host *dashboardHost) handleAdvancedTunnel(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name   string `json:"name"`
@@ -193,10 +139,6 @@ func (host *dashboardHost) handleAdvancedDelete(w http.ResponseWriter, r *http.R
 		return
 	}
 	tunnel := manager.Tunnel{Name: body.Name}
-	if host.advancedSelected != "" && strings.EqualFold(host.advancedSelected, body.Name) {
-		host.advancedSelected = ""
-		host.advancedDetails = nil
-	}
 	host.busy = "delete"
 	host.mu.Unlock()
 
@@ -269,7 +211,6 @@ func (host *dashboardHost) handleAdvancedImport(w http.ResponseWriter, r *http.R
 	}
 
 	imported := 0
-	firstImported := ""
 	var lastErr error
 	for _, file := range configs {
 		if used[strings.ToLower(file.Name)] {
@@ -288,9 +229,6 @@ func (host *dashboardHost) handleAdvancedImport(w http.ResponseWriter, r *http.R
 		}
 		used[strings.ToLower(file.Name)] = true
 		imported++
-		if firstImported == "" || conf.TunnelNameIsLess(file.Name, firstImported) {
-			firstImported = file.Name
-		}
 	}
 
 	total := len(configs)
@@ -305,14 +243,7 @@ func (host *dashboardHost) handleAdvancedImport(w http.ResponseWriter, r *http.R
 		host.setAdvancedNotice(dashboard.MessageWarning, fmt.Sprintf(
 			ktext("Imported %d of %d tunnels: %v", "Импортировано %d из %d туннелей: %v"), imported, total, lastErr))
 	}
-	if firstImported != "" {
-		host.mu.Lock()
-		host.advancedSelected = firstImported
-		host.advancedDetails = nil
-		host.mu.Unlock()
-	}
 	host.refreshLocal()
-	host.loadAdvancedDetails()
 	writeState(w, host)
 }
 
