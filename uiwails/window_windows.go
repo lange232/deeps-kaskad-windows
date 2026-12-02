@@ -119,6 +119,7 @@ func createWindow(app *application.App, holder *windowHolder, logger *slog.Logge
 		}
 
 		window := app.Window.NewWithOptions(options)
+		darkTitleBar(window, logger)
 		geometry := &geometryStore{window: window, logger: logger}
 		holder.set(window, geometry)
 		geometry.track()
