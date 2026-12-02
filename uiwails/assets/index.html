@@ -505,6 +505,27 @@
   .row.drop-before { box-shadow: inset 0 2px 0 var(--ui-border-focus); }
   .row.drop-after { box-shadow: inset 0 -2px 0 var(--ui-border-focus); }
   .row[draggable="true"] { cursor: grab; }
+  /* Devices: the row selects, the actions row belongs to the selection. */
+  .device-row {
+    width: 100%; height: auto; justify-content: flex-start; text-align: left;
+    border-radius: 0; background: transparent; box-shadow: none;
+    color: var(--ui-text-base);
+  }
+  .device-row:hover:not(:disabled) {
+    background-image: none; background-color: var(--ui-overlay-hover);
+  }
+  .device-row.selected { background-color: var(--ui-bg-layer-2); border-bottom-color: transparent; }
+  .device-row .chevron { margin-left: 8px; display: flex; flex: none; color: var(--ui-text-faint); }
+  .device-row .chevron svg {
+    width: 14px; height: 14px; fill: none; stroke: currentColor;
+    stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+    transition: transform 120ms ease-out;
+  }
+  .device-row.selected .chevron svg { transform: rotate(90deg); }
+  .device-actions {
+    justify-content: flex-end; min-height: 40px; padding: 6px 12px;
+    background-color: var(--ui-bg-layer-2);
+  }
   .empty { padding: 12px; color: var(--ui-text-faint); font-size: var(--ui-fs-sm); text-align: center; }
   .error {
     padding: 8px 12px; color: var(--ui-state-danger-fg); font-size: var(--ui-fs-xs);
@@ -948,6 +969,8 @@
 
 const $ = (id) => document.getElementById(id);
 let state = null;
+let selectedDevice = 0;
+let devicesCache = null;
 let uiError = '';
 let editor = null; // {split, presets:Set, custom:[{name,icon,prefixes,disabled,shareApps}], editing}
 let pendingRender = false;
@@ -999,6 +1022,7 @@ const icons = {
   export: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10.5v-7M5 6l3-3 3 3M3 13h10"/></svg>',
   copy: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="7" height="7" rx="1"/><path d="M10.5 5.5v-2h-7v7h2"/></svg>',
   save: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3h7.5L13 5.5V13H3z"/><path d="M5.5 3v3h5V3M5.5 13V9h5v4"/></svg>',
+  chevron: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>',
 };
 
 function paintIcon(button, name, label) {
@@ -1757,6 +1781,7 @@ function deviceStatus(device) {
 }
 
 function renderDevices(data) {
+  devicesCache = data;
   $('devicesTitle').textContent = t('DEVICES', 'УСТРОЙСТВА');
   $('devicesHint').dataset.tip = t('Devices of the panel account', 'Устройства аккаунта панели');
   paintIcon($('deviceAdd'), 'plus', t('Add device', 'Добавить устройство'));
@@ -1764,15 +1789,23 @@ function renderDevices(data) {
   clear(body);
   $('devicesNote').textContent = data.error || '';
   if (!data.signedIn) {
+    selectedDevice = 0;
     body.appendChild(el('div', 'row', t('Sign in to the panel to manage devices.', 'Войдите в панель, чтобы управлять устройствами.')));
     return;
   }
-  if (!data.devices.length) {
+  const devices = data.devices || [];
+  if (!devices.some((device) => device.id === selectedDevice)) selectedDevice = 0;
+  if (!devices.length) {
     body.appendChild(el('div', 'row', t('No devices yet.', 'Устройств пока нет.')));
     return;
   }
-  for (const device of data.devices) {
-    const item = el('div', 'row');
+  for (const device of devices) {
+    const selected = device.id === selectedDevice;
+    const item = el('button', 'row device-row' + (selected ? ' selected' : ''));
+    item.type = 'button';
+    item.dataset.action = 'select-device';
+    item.dataset.id = String(device.id);
+    item.setAttribute('aria-expanded', selected ? 'true' : 'false');
     const main = el('div', 'row-main');
     const nameLine = el('div', 'row-name');
     const status = deviceStatus(device);
@@ -1781,7 +1814,15 @@ function renderDevices(data) {
     main.appendChild(nameLine);
     main.appendChild(el('div', 'row-meta', (device.ip || '—') + ' · ' + status.label));
     item.appendChild(main);
-    const actions = el('div', 'row-actions');
+    const chevron = el('span', 'chevron');
+    chevron.innerHTML = icons.chevron;
+    chevron.setAttribute('aria-hidden', 'true');
+    item.appendChild(chevron);
+    body.appendChild(item);
+    if (!selected) continue;
+
+    // Actions live in their own row and appear for the chosen device only.
+    const actions = el('div', 'row device-actions');
     const traffic = iconButton('chart', t('Traffic', 'Трафик'), 'small');
     traffic.dataset.action = 'device-traffic';
     traffic.dataset.id = String(device.id);
@@ -1796,8 +1837,7 @@ function renderDevices(data) {
       remove.dataset.id = String(device.id);
       actions.appendChild(remove);
     }
-    item.appendChild(actions);
-    body.appendChild(item);
+    body.appendChild(actions);
   }
 }
 
@@ -1815,14 +1855,13 @@ function clearDropMarks() {
 
 function renderExits() {
   $('exitsTitle').textContent = t('INTERNET EXITS', 'ИНТЕРНЕТ-ВЫХОДЫ');
-  $('exitsHint').dataset.tip = t('Drag a row or use ↑/↓ · Pin selects',
-    'Перетащите строку или ↑/↓ · «Закрепить» — выбор');
+  $('exitsHint').dataset.tip = t('Drag a row or use ↑ · Pin selects',
+    'Перетащите строку или ↑ · «Закрепить» — выбор');
   paintIcon($('exitsApply'), 'check', t('Apply', 'Применить'));
   $('exitsApply').disabled = !state.exits.canApply || busy();
   const body = $('exitsBody');
   if (!sectionShell(body, state.exits, t('No exits are available.', 'Выходы недоступны.'))) return;
   state.exits.rows.forEach((row, index) => {
-    const last = index === state.exits.rows.length - 1;
     const item = el('div', 'row');
     const main = el('div', 'row-main');
     const nameLine = el('div', 'row-name');
@@ -1844,18 +1883,10 @@ function renderExits() {
     up.title = t('Move up', 'Выше');
     up.setAttribute('aria-label', t('Move up', 'Выше'));
     up.disabled = busy() || !state.exits.editable || index === 0;
-    const down = el('button', 'small', '↓');
-    down.dataset.action = 'move-exit';
-    down.dataset.id = String(row.id);
-    down.dataset.delta = '1';
-    down.title = t('Move down', 'Ниже');
-    down.setAttribute('aria-label', t('Move down', 'Ниже'));
-    down.disabled = busy() || !state.exits.editable || last;
     actions.appendChild(up);
-    actions.appendChild(down);
     item.appendChild(actions);
 
-    // Drag-and-drop reorder. Buttons above stay as a keyboard and
+    // Drag-and-drop reorder. The ↑ button stays as a keyboard and
     // accessibility fallback.
     const draggable = !busy() && state.exits.editable;
     item.draggable = draggable;
@@ -2622,6 +2653,11 @@ const actions = {
   'show-advanced': () => setView('advanced'),
   'show-devices': () => setView('devices'),
   'add-device': () => addDevice(),
+  'select-device': (node) => {
+    const id = Number(node.dataset.id);
+    selectedDevice = selectedDevice === id ? 0 : id;
+    if (devicesCache) renderDevices(devicesCache);
+  },
   'delete-device': (node) => deleteDevice(Number(node.dataset.id)),
   'toggle-device': (node) => deviceCommand('/api/devices/toggle', {id: Number(node.dataset.id)}),
   'device-traffic': (node) => showDeviceTraffic(Number(node.dataset.id)),
