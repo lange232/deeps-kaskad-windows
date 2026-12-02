@@ -384,7 +384,8 @@ func (host *dashboardHost) syncDraftsLocked(profileKey string) {
 	if profile == nil {
 		return
 	}
-	identityChanged := profileKey != "" && host.settings.OwnTunnelKey != "" && profileKey != host.settings.OwnTunnelKey
+	expectedKey := host.primaryKey()
+	identityChanged := profileKey != "" && expectedKey != "" && profileKey != expectedKey
 	ownID := host.settings.OwnConfig.ID
 
 	if host.settings.OwnConfig.ID > 0 {
