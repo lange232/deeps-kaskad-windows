@@ -290,8 +290,9 @@
 
   /* ── Content ─────────────────────────────────────────────────────── */
   .content {
+    --content-pad-top: 20px;
     flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 20px;
-    padding: 20px 24px 40px; overflow-y: auto;
+    padding: var(--content-pad-top) 24px 40px; overflow-y: auto;
   }
   #dashboardView, #advancedView, #devicesView {
     display: flex; flex-direction: column; gap: 20px; min-width: 0;
@@ -311,12 +312,31 @@
   #devicesView > .note:empty { display: none; }
 
   .hero {
+    position: sticky; top: calc(-1 * var(--content-pad-top)); z-index: 5;
     display: flex; justify-content: space-between; align-items: flex-start; gap: 24px;
     padding: 16px 20px;
     border: 1px solid var(--ui-border-muted);
     border-radius: var(--ui-radius-lg);
     background: var(--ui-bg-layer-1);
   }
+  /* Scrolled down: only the name and the two actions stay. */
+  .hero.compact {
+    align-items: center; gap: 12px; padding: 8px 14px;
+    box-shadow: 0 6px 16px 0 var(--ui-a-dark-30);
+  }
+  .hero.compact > div:first-child {
+    display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0;
+  }
+  .hero.compact h1 {
+    order: 0; flex: 1; min-width: 0; margin: 0;
+    font-size: var(--ui-fs-md); line-height: var(--ui-lh-compact);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .hero.compact .status { margin: 0; flex: none; }
+  .hero.compact .status .dot, .hero.compact .status .status-main { display: none; }
+  .hero.compact .meta, .hero.compact .note, .hero.compact .busy { display: none; }
+  .hero.compact .hero-actions { min-width: 0; flex-direction: row; align-items: center; }
+  .hero.compact #connectBtn { height: 32px; padding: 0 14px; font-size: var(--ui-fs-sm); }
   h1 { font-size: var(--ui-fs-xl); line-height: 1.2; font-weight: var(--ui-fw-bold); letter-spacing: -0.02em; margin: 0 0 8px; }
   .status { display: flex; align-items: center; gap: 8px; }
   .status-main { font-size: var(--ui-fs-sm); font-weight: var(--ui-fw-medium); }
@@ -831,7 +851,7 @@
     .nav { flex-direction: row; gap: 2px; flex: none; }
     .nav-item { padding: 0 12px; white-space: nowrap; }
     .nav-item.active { background: var(--ui-bg-layer-2); }
-    .content { padding: 16px; gap: 16px; }
+    .content { --content-pad-top: 16px; padding: var(--content-pad-top) 16px 16px; gap: 16px; }
   }
 </style>
 </head>
@@ -1221,6 +1241,19 @@ function renderNav() {
 
 // applyView makes the frontend-owned view state authoritative on every
 // render: polling must never move the user back to another tab.
+const contentScroller = document.querySelector('.content');
+let heroCompact = false;
+function syncHeroCompact() {
+  if (!contentScroller) return;
+  const y = contentScroller.scrollTop;
+  const next = heroCompact ? y >= 12 : y > 24;
+  if (next === heroCompact) return;
+  heroCompact = next;
+  const hero = document.querySelector('.hero');
+  if (hero) hero.classList.toggle('compact', heroCompact);
+}
+if (contentScroller) contentScroller.addEventListener('scroll', syncHeroCompact, {passive: true});
+
 function applyView() {
   $('dashboardView').hidden = view !== 'dashboard';
   $('advancedView').hidden = view !== 'advanced';
@@ -1234,6 +1267,7 @@ function applyView() {
   $('tabTunnels').classList.toggle('active', advancedTab === 'tunnels');
   $('tabLog').classList.toggle('active', advancedTab === 'log');
   $('tabDriver').classList.toggle('active', advancedTab === 'driver');
+  syncHeroCompact();
   try {
     sessionStorage.setItem('deeps.view', view);
     sessionStorage.setItem('deeps.advancedTab', advancedTab);
