@@ -30,6 +30,7 @@ type Problem struct {
 // State is the single JSON document the dashboard polls. Every endpoint
 // returns it, so the frontend never merges partial responses.
 type State struct {
+	Revision  uint64 `json:"revision"`
 	Language  string `json:"language"`
 	Mode      string `json:"mode"`
 	SignedIn  bool   `json:"signedIn"`
@@ -71,8 +72,17 @@ type Primary struct {
 	ExitSummary string `json:"exitSummary,omitempty"`
 	// Handshake is the last handshake time in Unix seconds.
 	Handshake int64 `json:"handshake,omitempty"`
+	// Traffic is absent when the running tunnel's counters are unavailable.
+	Traffic *TrafficSample `json:"traffic,omitempty"`
 	// Note is a localized explanation for a disabled connect button.
 	Note string `json:"note,omitempty"`
+}
+
+// TrafficSample contains cumulative byte counters and the monotonic sample time.
+type TrafficSample struct {
+	At      int64  `json:"at"`
+	RxBytes uint64 `json:"rxBytes"`
+	TxBytes uint64 `json:"txBytes"`
 }
 
 // Tunnel is one local profile in the primary-tunnel selector and the sidebar.

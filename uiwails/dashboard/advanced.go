@@ -42,6 +42,9 @@ type TunnelDetails struct {
 	CanConnect bool     `json:"canConnect"`
 	CanDelete  bool     `json:"canDelete"`
 	CanEdit    bool     `json:"canEdit"`
+
+	// Sample follows the resolved profile and is published in Primary only.
+	Sample *TrafficSample `json:"-"`
 }
 
 // DriverStatus mirrors what the native test-driver page shows.

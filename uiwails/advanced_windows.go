@@ -17,9 +17,11 @@ import (
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 )
 
+var trafficClockStart = time.Now()
+
 // tunnelDetails builds the Advanced detail card from the stored and live
 // configuration, mirroring the native Tunnels list.
-func tunnelDetails(name string, state manager.TunnelState, stored, live conf.Config, settings kaskad.Settings, isAdmin bool) *dashboard.TunnelDetails {
+func tunnelDetails(name string, state manager.TunnelState, stored conf.Config, live *conf.Config, settings kaskad.Settings, isAdmin bool) *dashboard.TunnelDetails {
 	primaryName := settings.MainTunnelName
 	if settings.MainTunnelSource == "panel" ||
 		(settings.MainTunnelSource != "local" && settings.Token != "" && settings.ExpiresAt > time.Now().Unix()) {
@@ -48,13 +50,19 @@ func tunnelDetails(name string, state manager.TunnelState, stored, live conf.Con
 			details.AllowedIPs = append(details.AllowedIPs, prefix.String())
 		}
 	}
-	if len(live.Peers) > 0 {
-		peer := live.Peers[0]
-		if !peer.LastHandshakeTime.IsEmpty() {
-			details.Handshake = peer.LastHandshakeTime.String()
+	if live != nil && len(live.Peers) > 0 {
+		if handshake := live.Peers[0].LastHandshakeTime; !handshake.IsEmpty() {
+			details.Handshake = handshake.String()
 		}
-		details.TxBytes = uint64(peer.TxBytes)
-		details.RxBytes = uint64(peer.RxBytes)
+		for _, peer := range live.Peers {
+			details.TxBytes += uint64(peer.TxBytes)
+			details.RxBytes += uint64(peer.RxBytes)
+		}
+		details.Sample = &dashboard.TrafficSample{
+			At:      time.Since(trafficClockStart).Milliseconds(),
+			RxBytes: details.RxBytes,
+			TxBytes: details.TxBytes,
+		}
 		details.Traffic = fmt.Sprintf("↑ %s  ↓ %s",
 			dashboard.FormatBytes(details.TxBytes), dashboard.FormatBytes(details.RxBytes))
 	}

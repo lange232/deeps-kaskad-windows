@@ -338,25 +338,23 @@
   .hero.compact .status { margin: 0; flex: none; }
   .hero.compact .status .dot, .hero.compact .status .status-main { display: none; }
   .hero.compact .meta, .hero.compact .note, .hero.compact .busy { display: none; }
-  .hero.compact .hero-actions { flex: 0 0 auto; flex-direction: row; align-items: center; }
+  .hero.compact .hero-traffic { display: none; }
+  .hero.compact .hero-actions { min-width: 0; flex-direction: row; align-items: center; }
   .hero.compact #connectBtn { height: 32px; padding: 0 14px; font-size: var(--ui-fs-sm); }
   h1 { font-size: var(--ui-fs-xl); line-height: 1.2; font-weight: var(--ui-fw-bold); letter-spacing: -0.02em; margin: 0 0 8px; }
   .status { display: flex; align-items: center; gap: 8px; }
   .status-main { font-size: var(--ui-fs-sm); font-weight: var(--ui-fw-medium); }
   .meta { color: var(--ui-text-muted); font-size: var(--ui-fs-xs); margin-top: 4px; }
   .note { color: var(--ui-text-accent); font-size: var(--ui-fs-xs); margin-top: 6px; }
-  .hero-actions { display: flex; flex-direction: column; gap: 8px; flex: 0 0 200px; }
-  .hero-traffic { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .hero-actions { display: flex; flex-direction: column; gap: 8px; min-width: 200px; }
+  .hero-traffic { width: 200px; }
   .hero-traffic svg { display: block; width: 100%; height: auto; }
+  .hero-traffic .row-meta { margin: 0; }
   .hero-traffic .rates {
     display: flex; justify-content: space-between; gap: 8px;
-    color: var(--ui-text-muted); font-size: var(--ui-fs-2xs);
+    color: var(--ui-text-muted); font-size: var(--ui-fs-xs);
     font-variant-numeric: tabular-nums;
   }
-  .hero-traffic-line { fill: none; stroke-width: 1.4px; }
-  .hero-traffic-line--down { stroke: var(--ui-state-info-fg); }
-  .hero-traffic-line--up { stroke: var(--ui-state-success-fg); }
-  .hero.compact .hero-traffic { display: none; }
   #connectBtn { height: 40px; padding: 0 20px; font-size: var(--ui-fs-md); }
   button.connected {
     background: var(--ui-green-900);
@@ -910,8 +908,17 @@
       </div>
       <div class="hero-actions">
         <button class="primary" id="connectBtn">—</button>
+        <div class="hero-traffic" id="heroTraffic" hidden>
+          <div class="row-meta" id="heroTrafficNotice" hidden></div>
+          <div id="heroTrafficPlot" hidden>
+            <svg viewBox="0 0 200 56" aria-hidden="true">
+              <path class="traffic-line traffic-line--down" id="heroTrafficDown"/>
+              <path class="traffic-line traffic-line--up" id="heroTrafficUp"/>
+            </svg>
+            <div class="rates"><span id="heroRateDown"></span><span id="heroRateUp"></span></div>
+          </div>
+        </div>
         <div class="busy" id="busyLabel"></div>
-        <div class="hero-traffic" id="heroTraffic" hidden></div>
       </div>
     </section>
 
@@ -1432,6 +1439,14 @@ function detailRow(list, label, value, id) {
   list.appendChild(cell);
 }
 
+function trafficUnavailable() {
+  return t('Traffic counters unavailable', 'Счётчики трафика недоступны');
+}
+
+function detailTrafficText(tunnel) {
+  return tunnel.traffic || (tunnel.state === 'connected' ? trafficUnavailable() : '—');
+}
+
 function renderAdvanced() {
   if (!state) return;
   const advanced = state.advanced || {};
@@ -1450,7 +1465,7 @@ function renderAdvanced() {
     const handshake = $('detailHandshake');
     if (handshake && current0) handshake.textContent = current0.handshake || '—';
     const traffic = $('detailTraffic');
-    if (traffic && current0) traffic.textContent = current0.traffic || '—';
+    if (traffic && current0) traffic.textContent = detailTrafficText(current0);
     return;
   }
   advancedSignature = signature;
@@ -1494,7 +1509,7 @@ function renderAdvanced() {
     detailRow(grid, 'DNS', (current.dns || []).join(', '));
     detailRow(grid, t('Allowed', 'Разрешено'), (current.allowedIps || []).join(', '));
     detailRow(grid, t('Handshake', 'Обмен'), current.handshake, 'detailHandshake');
-    detailRow(grid, t('Traffic', 'Трафик'), current.traffic, 'detailTraffic');
+    detailRow(grid, t('Traffic', 'Трафик'), detailTrafficText(current), 'detailTraffic');
     details.appendChild(grid);
 
     const actions = el('div', 'detail-actions');
@@ -1596,13 +1611,6 @@ function render() {
 
   renderNav();
   renderTunnelPicker();
-  const trafficKey = (state.mode || '') + '|' + (state.primary.name || '') + '|' + (state.signedIn ? '1' : '0');
-  if (trafficKey !== heroTrafficKey) {
-    heroTrafficKey = trafficKey;
-    heroTrafficFetched = 0;
-  }
-  renderHeroTraffic();
-  loadHeroTraffic();
   renderAccount();
   renderExits();
   renderSubnets();
@@ -1894,53 +1902,65 @@ function deviceStatus(device) {
     : {className: 'down', label: t('offline', 'не в сети')};
 }
 
-// 24-hour traffic of this PC's panel profile, shown in the connection card.
-let heroTrafficData = null;
-let heroTrafficKey = '';
-let heroTrafficFetched = 0;
-let heroTrafficPending = false;
+// Sample the running primary tunnel, not the panel's device history.
+const heroTraffic = {key: '', previous: null, rates: []};
 
-async function loadHeroTraffic(force) {
-  if (!state || view !== 'dashboard' || state.mode !== 'panel' || !state.signedIn) {
-    heroTrafficData = null;
-    renderHeroTraffic();
+function updateHeroTraffic(primary) {
+  const sample = primary.state === 'connected' && primary.traffic || null;
+  const key = sample ? JSON.stringify([primary.source, primary.name]) : '';
+  if (key !== heroTraffic.key) {
+    heroTraffic.key = key;
+    heroTraffic.previous = null;
+    heroTraffic.rates = [];
+  }
+  if (!sample) return;
+  const prev = heroTraffic.previous;
+  if (prev && sample.at <= prev.at) return;
+  heroTraffic.previous = sample;
+  if (!prev) return;
+  if (sample.rxBytes < prev.rxBytes || sample.txBytes < prev.txBytes) {
+    heroTraffic.rates = [];
     return;
   }
-  if (!force && (heroTrafficPending || Date.now() - heroTrafficFetched < 60000)) return;
-  heroTrafficPending = true;
-  heroTrafficFetched = Date.now();
-  try {
-    const response = await fetch('/api/traffic', {cache: 'no-store'});
-    const data = response.ok ? await response.json() : null;
-    heroTrafficData = data && !data.error ? data : null;
-  } catch (_) {
-    heroTrafficData = null;
-  } finally {
-    heroTrafficPending = false;
-  }
-  renderHeroTraffic();
+  const seconds = (sample.at - prev.at) / 1000;
+  heroTraffic.rates.push({
+    at: sample.at, down: (sample.rxBytes - prev.rxBytes) / seconds,
+    up: (sample.txBytes - prev.txBytes) / seconds,
+  });
+  if (heroTraffic.rates.length > 60) heroTraffic.rates.shift();
 }
 
 function renderHeroTraffic() {
   const host = $('heroTraffic');
-  if (!host) return;
-  const data = heroTrafficData;
-  if (!data || !data.points || !data.points.length) {
-    host.hidden = true;
-    host.replaceChildren();
+  const rates = heroTraffic.rates;
+  host.hidden = state.primary.state !== 'connected';
+  if (host.hidden) return;
+  $('heroTrafficPlot').hidden = !rates.length;
+  const notice = $('heroTrafficNotice');
+  notice.hidden = !!rates.length;
+  if (!rates.length) {
+    notice.textContent = heroTraffic.previous
+      ? t('Collecting traffic data…', 'Сбор данных трафика…') : trafficUnavailable();
     return;
   }
-  host.hidden = false;
-  const width = Math.max(140, Math.round(host.clientWidth || 200));
-  const model = buildTrafficChart(data, width, 62, true);
-  if (!model) {
-    host.hidden = true;
-    host.replaceChildren();
-    return;
+  const first = rates[0], last = rates[rates.length - 1];
+  const peak = Math.max(1, ...rates.map((rate) => Math.max(rate.down, rate.up)));
+  const span = last.at - first.at;
+  const y = (value) => (54 - 52 * value / peak).toFixed(1);
+  const path = (key) => span === 0 ? 'M0,' + y(first[key]) + 'H200' :
+    rates.map((rate, index) => (index ? 'L' : 'M') +
+      (200 * (rate.at - first.at) / span).toFixed(1) + ',' + y(rate[key])).join(' ');
+  $('heroTrafficDown').setAttribute('d', path('down'));
+  $('heroTrafficUp').setAttribute('d', path('up'));
+  for (const [id, arrow, label, rate] of [
+    ['heroRateDown', '↓', t('Download', 'Приём'), last.down],
+    ['heroRateUp', '↑', t('Upload', 'Отправка'), last.up],
+  ]) {
+    const node = $(id);
+    const text = trafficRate(rate);
+    node.textContent = arrow + ' ' + text;
+    node.title = label + ': ' + text;
   }
-  host.innerHTML = trafficSVG(model, true) +
-    '<div class="rates"><span>↓ ' + trafficSize(model.totalTx) + '</span>' +
-    '<span>↑ ' + trafficSize(model.totalRx) + '</span></div>';
 }
 
 function trafficSize(value) {
@@ -1963,17 +1983,15 @@ function trafficClock(ts) {
 
 // Mirrors the panel chart: bytes per second per bucket, newest on the left,
 // a gap in the samples breaks the line instead of drawing through it.
-function buildTrafficChart(data, width, height, compact) {
+function buildTrafficChart(data, width) {
   const source = (data && data.points) || [];
   if (!source.length) return null;
   const step = Number(data.step) > 0 ? Number(data.step) : 300;
   const now = Number(data.now) || Math.floor(Date.now() / 1000);
   const since = Number(data.since) || (now - 24 * 60 * 60);
   const span = Math.max(now - since, 1);
-  height = height || Math.max(140, Math.round(width * 0.255));
-  const top = compact ? 4 : 10;
-  const bottom = height - (compact ? 2 : 5);
-  const gutter = compact ? 0 : 64;
+  const height = Math.max(140, Math.round(width * 0.255));
+  const top = 10, bottom = height - 5, gutter = 64;
   const plot = bottom - top;
   const bucket = Math.max(step, Math.ceil(span / 240 / step) * step);
 
@@ -2079,11 +2097,10 @@ function buildTrafficChart(data, width, height, compact) {
   };
 }
 
-function trafficSVG(model, compact) {
+function trafficSVG(model) {
   const grid = model.grid.map((row) =>
     '<line class="traffic-grid" x1="' + model.gutter + '" x2="' + model.width + '" y1="' + row.y +
-    '" y2="' + row.y + '"/>' +
-    (compact ? '' : '<text x="0" y="' + row.textY + '">' + row.label + '</text>')).join('');
+    '" y2="' + row.y + '"/><text x="0" y="' + row.textY + '">' + row.label + '</text>').join('');
   const paths = model.paths.map((path) =>
     (path.area ? '<path class="traffic-area" d="' + path.area + '" fill="url(#device-traffic-down)"/>' : '') +
     (path.areaUp ? '<path class="traffic-area" d="' + path.areaUp + '" fill="url(#device-traffic-up)"/>' : '') +
@@ -3234,8 +3251,15 @@ $('tunnelDialog').addEventListener('close', () => {
 });
 
 function apply(next) {
+  // Polls and command responses may arrive out of snapshot order.
+  if (state && next.revision <= state.revision) return;
   state = next;
-  const signature = JSON.stringify(next);
+  updateHeroTraffic(next.primary);
+  renderHeroTraffic();
+  // The graph is updated in place; a sample alone must not repaint the page.
+  const signature = JSON.stringify({
+    ...next, revision: undefined, primary: {...next.primary, traffic: undefined},
+  });
   if (signature === stateSignature) return;
   stateSignature = signature;
   if (editor || tunnelEditor || editingControl()) {

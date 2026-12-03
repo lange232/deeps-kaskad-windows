@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"deepskaskad/windows/kaskad"
 	"deepskaskad/windows/uiwails/dashboard"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -42,7 +41,6 @@ type trafficView struct {
 	Since    int64          `json:"since"`
 	Now      int64          `json:"now"`
 	Points   []trafficPoint `json:"points"`
-	Error    string         `json:"error,omitempty"`
 }
 
 type trafficPoint struct {
@@ -181,38 +179,23 @@ func (host *dashboardHost) handleDevicesTraffic(w http.ResponseWriter, r *http.R
 	client := host.client
 	host.mu.Unlock()
 	if client == nil || body.ID <= 0 {
-		writeJSON(w, trafficView{Points: []trafficPoint{}, Error: "not signed in"})
+		writeJSON(w, map[string]string{"error": "not signed in"})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	writeJSON(w, trafficSeries(ctx, client, body.ID))
-}
-
-// handlePrimaryTraffic serves the 24-hour series of this PC's panel profile.
-func (host *dashboardHost) handlePrimaryTraffic(w http.ResponseWriter, r *http.Request) {
-	host.mu.Lock()
-	client := host.client
-	id := host.settings.OwnConfig.ID
-	host.mu.Unlock()
-	if client == nil || id <= 0 {
-		writeJSON(w, trafficView{Points: []trafficPoint{}, Error: "not signed in"})
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-	defer cancel()
-	writeJSON(w, trafficSeries(ctx, client, id))
-}
-
-func trafficSeries(ctx context.Context, client *kaskad.Client, id int) trafficView {
-	now := time.Now().Unix()
-	view := trafficView{Since: now - 24*60*60, Now: now, Points: []trafficPoint{}}
-	traffic, err := client.Traffic(ctx, id)
+	traffic, err := client.Traffic(ctx, body.ID)
 	if err != nil {
-		view.Error = err.Error()
-		return view
+		writeJSON(w, map[string]string{"error": err.Error()})
+		return
 	}
-	view.Step = traffic.StepSeconds
+	now := time.Now().Unix()
+	view := trafficView{
+		Step:   traffic.StepSeconds,
+		Since:  now - 24*60*60,
+		Now:    now,
+		Points: make([]trafficPoint, 0, len(traffic.Points)),
+	}
 	var up, down uint64
 	for _, point := range traffic.Points {
 		up += point.RX
@@ -221,7 +204,7 @@ func trafficSeries(ctx context.Context, client *kaskad.Client, id int) trafficVi
 	}
 	view.Upload = dashboard.FormatBytes(up)
 	view.Download = dashboard.FormatBytes(down)
-	return view
+	writeJSON(w, view)
 }
 
 // handleDevicesExport downloads a panel configuration and writes it where the

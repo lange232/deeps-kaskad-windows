@@ -39,6 +39,7 @@ type dashboardHost struct {
 	window  func() *application.WebviewWindow
 
 	mu         sync.Mutex
+	revision   uint64
 	index      appIndex
 	devicesErr error
 
@@ -254,9 +255,11 @@ func (host *dashboardHost) refreshLocal() {
 	var details *dashboard.TunnelDetails
 	if local != nil {
 		if stored, err := local.StoredConfig(); err == nil {
-			live := stored
-			if runtimeConfig, runtimeErr := local.RuntimeConfig(); runtimeErr == nil {
-				live = runtimeConfig
+			var live *conf.Config
+			if state == manager.TunnelStarted {
+				if runtimeConfig, runtimeErr := local.RuntimeConfig(); runtimeErr == nil {
+					live = &runtimeConfig
+				}
 			}
 			details = tunnelDetails(local.Name, state, stored, live, settings, host.isAdmin)
 		}
@@ -469,7 +472,9 @@ func (host *dashboardHost) snapshot() dashboard.State {
 	host.mu.Lock()
 	defer host.mu.Unlock()
 
+	host.revision++
 	state := dashboard.State{
+		Revision:  host.revision,
 		Language:  host.language(),
 		SignedIn:  host.client != nil,
 		Email:     host.settings.Email,
@@ -495,6 +500,10 @@ func (host *dashboardHost) snapshot() dashboard.State {
 	}
 	if host.local != nil {
 		primary.Name = host.local.Name
+		if host.localState == manager.TunnelStarted && host.advancedDetails != nil &&
+			host.advancedDetails.Name == primary.Name {
+			primary.Traffic = host.advancedDetails.Sample
+		}
 	}
 	if host.local == nil {
 		switch {

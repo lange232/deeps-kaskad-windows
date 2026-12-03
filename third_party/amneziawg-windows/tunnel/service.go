@@ -18,6 +18,7 @@ import (
 	"github.com/amnezia-vpn/amneziawg-go/v3/conn"
 	"github.com/amnezia-vpn/amneziawg-go/v3/device"
 	"github.com/amnezia-vpn/amneziawg-go/v3/ipc"
+	"github.com/amnezia-vpn/amneziawg-go/v3/ipc/namedpipe"
 	"github.com/amnezia-vpn/amneziawg-go/v3/tun"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
@@ -262,7 +263,13 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 	dev = device.NewDevice(wintun, bind, &device.Logger{log.Printf, log.Printf})
 
 	log.Println("Setting interface configuration")
-	uapi, err = ipc.UAPIListen(config.Name)
+	// Use the same product namespace as the manager's IPC dialer.
+	pipePath, err := services.PipePathOfTunnel(config.Name)
+	if err != nil {
+		serviceError = services.ErrorUAPIListen
+		return
+	}
+	uapi, err = (&namedpipe.ListenConfig{SecurityDescriptor: ipc.UAPISecurityDescriptor}).Listen(pipePath)
 	if err != nil {
 		serviceError = services.ErrorUAPIListen
 		return
@@ -321,6 +328,9 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 		for {
 			conn, err := uapi.Accept()
 			if err != nil {
+				if errors.Is(err, net.ErrClosed) {
+					return
+				}
 				continue
 			}
 			go dev.IpcHandle(conn)
