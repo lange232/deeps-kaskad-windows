@@ -16,6 +16,7 @@ import (
 
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/tunnel/firewall"
+	"github.com/amnezia-vpn/amneziawg-windows/v3/tunnel/ivpnsplit"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/tunnel/winipcfg"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
@@ -27,6 +28,12 @@ const (
 	splitDevice        = `\\.\MULLVADSPLITTUNNEL`
 	appVPNService      = "DEEPSKASKADAppVPN"
 	appVPNDevice       = `\\.\DEEPSKASKADAPPVPN`
+
+	// The signed IVPN split-tunnel driver replaces the test-signed prototype
+	// for the "only selected applications" mode. Its image is shipped by the
+	// installer; the service is created on first use.
+	ivpnSplitService = "DEEPSKASKADAppRoute"
+	ivpnSplitImage   = "ivpn-split-tunnel.sys"
 
 	splitInitialize       = 0x80000004 // Buffered ST_SUBLAYER_GUIDS input in win-split-tunnel 1.3.
 	splitRegisterProcs    = 0x8000000c
@@ -49,6 +56,11 @@ type appSplit struct {
 	subnets []netip.Prefix
 	vpnOnly bool
 	active  bool
+
+	ivpn      *ivpnsplit.Session
+	images    []string
+	ivpnLast  [40]byte
+	ivpnApply bool
 }
 
 func readSplitPaths(path string, cfg *conf.Config) ([][]uint16, error) {
@@ -284,14 +296,20 @@ func openAppSplit(paths [][]uint16, config *conf.Config, installed, vpnOnly bool
 	if d.tun4 == nil {
 		return nil, errors.New("the test requires a tunnel IPv4 address")
 	}
-	devicePath := splitDevice
-	var err error
 	if vpnOnly {
-		devicePath = appVPNDevice
-		err = appVPNDriverRunning()
-	} else {
-		err = splitDriverRunning(installed)
+		d.images = config.ActiveApps()
+		if err := ivpnSplitDriverRunning(); err != nil {
+			return nil, err
+		}
+		session, err := ivpnsplit.Open()
+		if err != nil {
+			return nil, err
+		}
+		d.ivpn = session
+		return d, nil
 	}
+	devicePath := splitDevice
+	err := splitDriverRunning(installed)
 	if err != nil {
 		return nil, err
 	}
@@ -360,10 +378,20 @@ func (d *appSplit) state() (uint64, error) {
 }
 
 func (d *appSplit) close() error {
+	if d.ivpn != nil {
+		err := d.ivpn.Stop()
+		d.ivpn.Close()
+		d.ivpn = nil
+		return err
+	}
 	return errors.Join(d.suspend(), d.command(splitReset, nil), windows.CloseHandle(d.handle))
 }
 
 func (d *appSplit) suspend() error {
+	if d.ivpn != nil {
+		d.ivpnApply = false
+		return d.ivpn.Stop()
+	}
 	if !d.active {
 		return nil
 	}
@@ -375,6 +403,9 @@ func (d *appSplit) suspend() error {
 }
 
 func (d *appSplit) refresh(luid winipcfg.LUID) error {
+	if d.ivpn != nil {
+		return d.refreshIVPN(luid)
+	}
 	if d.vpnOnly {
 		return d.refreshAppVPN(luid)
 	}
@@ -388,6 +419,11 @@ func (d *appSplit) refresh(luid winipcfg.LUID) error {
 }
 
 func (d *appSplit) applyAddresses(addresses [312]byte) error {
+	if d.ivpn != nil {
+		// The signed driver is configured from refresh, once the tunnel
+		// addresses are known.
+		return nil
+	}
 	if d.active && d.last == addresses {
 		return nil
 	}
@@ -550,4 +586,73 @@ func splitProcessSnapshot() ([]splitProcess, error) {
 
 func splitFiletime(t windows.Filetime) int64 {
 	return int64(t.HighDateTime)<<32 | int64(t.LowDateTime)
+}
+
+// ivpnSplitDriverRunning starts the signed split-tunnel driver shipped by the
+// installer, creating its service on first use.
+func ivpnSplitDriverRunning() error {
+	m, err := mgr.Connect()
+	if err != nil {
+		return err
+	}
+	defer m.Disconnect()
+	access := uint32(windows.SERVICE_QUERY_STATUS | windows.SERVICE_START)
+	name := windows.StringToUTF16Ptr(ivpnSplitService)
+	h, err := windows.OpenService(m.Handle, name, access)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		sys, e := windows.GetSystemDirectory()
+		if e != nil {
+			return e
+		}
+		if _, e = os.Stat(filepath.Join(sys, "drivers", ivpnSplitImage)); e != nil {
+			return fmt.Errorf("locate the installed application routing driver: %w", e)
+		}
+		image := windows.StringToUTF16Ptr(`\SystemRoot\System32\drivers\` + ivpnSplitImage)
+		h, err = windows.CreateService(m.Handle, name, nil, access,
+			windows.SERVICE_KERNEL_DRIVER, windows.SERVICE_DEMAND_START, windows.SERVICE_ERROR_NORMAL,
+			image, nil, nil, nil, nil, nil)
+	}
+	if err != nil {
+		return fmt.Errorf("open application routing driver service: %w", err)
+	}
+	s := mgr.Service{Name: ivpnSplitService, Handle: h}
+	defer s.Close()
+	status, err := s.Query()
+	if err != nil || status.State == svc.Running {
+		return err
+	}
+	if err := s.Start(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
+		return fmt.Errorf("start application routing driver: %w", err)
+	}
+	return nil
+}
+
+// refreshIVPN configures the signed driver so that only the selected
+// applications use the tunnel. Shared subnets stay a routing concern.
+func (d *appSplit) refreshIVPN(luid winipcfg.LUID) error {
+	addresses, err := d.ipConfiguration(luid)
+	if err != nil {
+		if errors.Is(err, errSplitAddressesUnavailable) {
+			// The caller retries this until the tunnel addresses settle.
+			return errors.Join(errAppVPNAddressesUnavailable, err)
+		}
+		return err
+	}
+	if d.ivpnApply && d.ivpnLast == addresses {
+		return nil
+	}
+	cfg := ivpnsplit.Config{
+		Mode:       ivpnsplit.ModeVPNOnly,
+		Images:     d.images,
+		TunnelIPv4: net.IP(addresses[0:4]),
+		PublicIPv4: net.IP(addresses[4:8]),
+		TunnelIPv6: net.IP(addresses[8:24]),
+		PublicIPv6: net.IP(addresses[24:40]),
+	}
+	if err := d.ivpn.Apply(cfg); err != nil {
+		return err
+	}
+	d.ivpnLast = addresses
+	d.ivpnApply = true
+	return nil
 }
