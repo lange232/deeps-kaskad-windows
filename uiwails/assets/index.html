@@ -337,7 +337,7 @@
   }
   .hero.compact .status { margin: 0; flex: none; }
   .hero.compact .status .dot, .hero.compact .status .status-main { display: none; }
-  .hero.compact .meta, .hero.compact .note, .hero.compact .busy { display: none; }
+  .hero.compact .meta, .hero.compact .note { display: none; }
   .hero.compact .hero-traffic { display: none; }
   .hero.compact .hero-actions { min-width: 0; flex-direction: row; align-items: center; }
   .hero.compact #connectBtn { height: 32px; padding: 0 14px; font-size: var(--ui-fs-sm); }
@@ -347,8 +347,22 @@
   .meta { color: var(--ui-text-muted); font-size: var(--ui-fs-xs); margin-top: 4px; }
   .note { color: var(--ui-text-accent); font-size: var(--ui-fs-xs); margin-top: 6px; }
   .hero-actions { display: flex; flex-direction: column; gap: 8px; min-width: 200px; }
-  .hero-traffic { width: 200px; }
-  .hero-traffic svg { display: block; width: 100%; height: auto; }
+  .hero-traffic { display: grid; width: 200px; }
+  .hero-traffic > * { grid-area: 1 / 1; min-width: 0; }
+  .hero-traffic-busy {
+    display: grid; place-items: center;
+    background: var(--ui-bg-layer-1);
+    color: var(--ui-text-muted); font-size: var(--ui-fs-xs);
+    pointer-events: none;
+  }
+  .hero-traffic svg { display: block; width: 100%; height: auto; overflow: hidden; }
+  .hero-traffic .traffic-area { fill-opacity: 0.5; }
+  .hero-traffic-area--down { fill: var(--ui-state-info-fg); }
+  .hero-traffic-area--up { fill: var(--ui-state-success-fg); }
+  .hero-traffic .traffic-line { stroke-linecap: round; vector-effect: non-scaling-stroke; }
+  @media (prefers-reduced-motion: no-preference) {
+    .hero-traffic circle { display: none; }
+  }
   .hero-traffic .row-meta { margin: 0; }
   .hero-traffic .rates {
     display: flex; justify-content: space-between; gap: 8px;
@@ -365,7 +379,6 @@
   button.connected:hover:not(:disabled) {
     background-image: linear-gradient(var(--ui-a-light-8), var(--ui-a-light-8));
   }
-  .busy { color: var(--ui-text-faint); font-size: var(--ui-fs-xs); min-height: 16px; }
 
   .dot {
     display: inline-block; vertical-align: middle; flex: none;
@@ -912,13 +925,19 @@
           <div class="row-meta" id="heroTrafficNotice" hidden></div>
           <div id="heroTrafficPlot" hidden>
             <svg viewBox="0 0 200 56" aria-hidden="true">
-              <path class="traffic-line traffic-line--down" id="heroTrafficDown"/>
-              <path class="traffic-line traffic-line--up" id="heroTrafficUp"/>
+              <g id="heroTrafficSeries">
+                <path class="traffic-area hero-traffic-area--down" id="heroTrafficFillDown"/>
+                <path class="traffic-area hero-traffic-area--up" id="heroTrafficFillUp"/>
+                <path class="traffic-line traffic-line--down" id="heroTrafficDown"/>
+                <path class="traffic-line traffic-line--up" id="heroTrafficUp"/>
+                <circle class="traffic-dot traffic-dot--down" id="heroTrafficDotDown" r="1.5"/>
+                <circle class="traffic-dot traffic-dot--up" id="heroTrafficDotUp" r="1.5"/>
+              </g>
             </svg>
             <div class="rates"><span id="heroRateDown"></span><span id="heroRateUp"></span></div>
           </div>
+          <div class="hero-traffic-busy" id="busyLabel" role="status" hidden></div>
         </div>
-        <div class="busy" id="busyLabel"></div>
       </div>
     </section>
 
@@ -1284,6 +1303,7 @@ function syncHeroCompact() {
   heroCompact = next;
   const hero = document.querySelector('.hero');
   if (hero) hero.classList.toggle('compact', heroCompact);
+  syncHeroTrafficMotion();
 }
 if (contentScroller) contentScroller.addEventListener('scroll', syncHeroCompact, {passive: true});
 
@@ -1301,6 +1321,7 @@ function applyView() {
   $('tabLog').classList.toggle('active', advancedTab === 'log');
   $('tabDriver').classList.toggle('active', advancedTab === 'driver');
   syncHeroCompact();
+  syncHeroTrafficMotion();
   try {
     sessionStorage.setItem('deeps.view', view);
     sessionStorage.setItem('deeps.advancedTab', advancedTab);
@@ -1595,7 +1616,6 @@ function render() {
   else connect.removeAttribute('aria-label');
   paintIcon($('refreshBtn'), 'refresh', t('Refresh', 'Обновить'));
   $('refreshBtn').disabled = busy();
-  $('busyLabel').textContent = state.busy ? t('Working…', 'Выполняется…') : '';
 
   // Provisioning lives in the Tunnels header: it is only useful when the
   // account exists but this PC has no panel profile yet.
@@ -1903,7 +1923,28 @@ function deviceStatus(device) {
 }
 
 // Sample the running primary tunnel, not the panel's device history.
-const heroTraffic = {key: '', previous: null, rates: []};
+const heroTrafficWindow = 60000;
+const heroTrafficLead = 4500;
+const heroTrafficWidth = 200;
+const heroTrafficRight = 197;
+const heroTrafficScale = heroTrafficRight / heroTrafficWindow;
+const heroTrafficBaseline = 54;
+const heroTrafficZoomDuration = 500;
+const heroTraffic = {key: '', previous: null, rates: [], anchor: null, drawn: null, zoom: null, frame: 0};
+const heroTrafficReducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+function resetHeroTrafficRates() {
+  heroTraffic.rates.length = 0;
+  heroTraffic.anchor = null;
+  heroTraffic.drawn = null;
+  heroTraffic.zoom = null;
+}
+
+function bufferedHeroTrafficTime(now) {
+  const anchor = heroTraffic.anchor;
+  // Only elapsed durations cross the browser and tunnel clock domains.
+  return anchor.at + (now - anchor.local) - heroTrafficLead;
+}
 
 function updateHeroTraffic(primary) {
   const sample = primary.state === 'connected' && primary.traffic || null;
@@ -1911,7 +1952,7 @@ function updateHeroTraffic(primary) {
   if (key !== heroTraffic.key) {
     heroTraffic.key = key;
     heroTraffic.previous = null;
-    heroTraffic.rates = [];
+    resetHeroTrafficRates();
   }
   if (!sample) return;
   const prev = heroTraffic.previous;
@@ -1919,7 +1960,7 @@ function updateHeroTraffic(primary) {
   heroTraffic.previous = sample;
   if (!prev) return;
   if (sample.rxBytes < prev.rxBytes || sample.txBytes < prev.txBytes) {
-    heroTraffic.rates = [];
+    resetHeroTrafficRates();
     return;
   }
   const seconds = (sample.at - prev.at) / 1000;
@@ -1927,31 +1968,133 @@ function updateHeroTraffic(primary) {
     at: sample.at, down: (sample.rxBytes - prev.rxBytes) / seconds,
     up: (sample.txBytes - prev.txBytes) / seconds,
   });
-  if (heroTraffic.rates.length > 60) heroTraffic.rates.shift();
+  const rates = heroTraffic.rates;
+  const now = performance.now();
+  if (!heroTraffic.anchor) heroTraffic.anchor = {at: sample.at, local: now};
+  if (rates.length === 2) {
+    // If the second rate arrived late, start the first complete segment
+    // beyond the clip edge instead of revealing it halfway across the plot.
+    const entry = rates[0].at - (heroTrafficWidth - heroTrafficRight + 1) / heroTrafficScale;
+    if (bufferedHeroTrafficTime(now) > entry) {
+      heroTraffic.anchor = {at: entry + heroTrafficLead, local: now};
+    }
+  }
+  // Keep the segment that crosses the left edge so it can be clipped.
+  const cutoff = Math.min(sample.at, bufferedHeroTrafficTime(now)) - heroTrafficWindow;
+  while (rates.length > 1 && rates[1].at <= cutoff) rates.shift();
 }
+
+function currentHeroTrafficZoom(now) {
+  if (heroTrafficReducedMotion.matches) return 1;
+  const {from, at} = heroTraffic.zoom;
+  const t = Math.max(0, Math.min(1, (now - at) / heroTrafficZoomDuration));
+  const eased = t * t * (3 - 2 * t);
+  return from * (1 - eased) + eased;
+}
+
+function heroTrafficCurve(points) {
+  if (points.length < 2) return '';
+  const slopes = points.slice(1).map(([x, y], i) => (y - points[i][1]) / (x - points[i][0]));
+  const tangent = (i) => {
+    if (i === 0) return slopes[0];
+    if (i === slopes.length) return slopes[i - 1];
+    const before = slopes[i - 1], after = slopes[i];
+    // Keep a continuous slope on hillsides and prevent overshoot at turns.
+    return before * after > 0 ? Math.sign(before) * Math.min(Math.abs(before), Math.abs(after)) : 0;
+  };
+  let path = 'M' + points[0].join(',');
+  for (let i = 1; i < points.length; i++) {
+    const [x, y] = points[i - 1], [nextX, nextY] = points[i];
+    const arm = (nextX - x) / 3;
+    path += 'C' + (x + arm) + ',' + (y + arm * tangent(i - 1)) + ' ' +
+      (nextX - arm) + ',' + (nextY - arm * tangent(i)) + ' ' + nextX + ',' + nextY;
+  }
+  return path;
+}
+
+function drawHeroTraffic(rates, last, now) {
+  const peak = Math.max(1, ...rates.map((rate) => Math.max(rate.down, rate.up)));
+  const zoom = heroTraffic.zoom;
+  if (!zoom || zoom.peak !== peak) {
+    // Compensate for the new path coordinates before easing toward the new scale.
+    const from = zoom ? currentHeroTrafficZoom(now) * peak / zoom.peak : 1;
+    heroTraffic.zoom = {peak, from, at: now};
+  }
+  for (const [key, suffix] of [['down', 'Down'], ['up', 'Up']]) {
+    const points = rates.map((rate) => [
+      heroTrafficRight + (rate.at - last.at) * heroTrafficScale, heroTrafficBaseline - 52 * rate[key] / peak,
+    ]);
+    const [x, y] = points[points.length - 1];
+    const path = heroTrafficCurve(points);
+    $('heroTraffic' + suffix).setAttribute('d', path);
+    $('heroTrafficFill' + suffix).setAttribute('d',
+      path ? path + 'L' + x + ',' + heroTrafficBaseline + 'H' + points[0][0] + 'Z' : '');
+    const dot = $('heroTrafficDot' + suffix);
+    dot.setAttribute('cx', x);
+    dot.setAttribute('cy', y);
+  }
+}
+
+function positionHeroTraffic(now) {
+  const last = heroTraffic.rates[heroTraffic.rates.length - 1];
+  const rightAt = heroTrafficReducedMotion.matches ? last.at : bufferedHeroTrafficTime(now);
+  const offset = (last.at - rightAt) * heroTrafficScale;
+  const zoom = currentHeroTrafficZoom(now);
+  const y = heroTrafficBaseline * (1 - zoom);
+  $('heroTrafficSeries').setAttribute('transform', 'matrix(1 0 0 ' + zoom + ' ' + offset.toFixed(3) + ' ' + y + ')');
+  return offset > -heroTrafficWidth;
+}
+
+function animateHeroTraffic(now) {
+  heroTraffic.frame = 0;
+  if (positionHeroTraffic(now)) heroTraffic.frame = requestAnimationFrame(animateHeroTraffic);
+}
+
+function syncHeroTrafficMotion() {
+  const visible = heroTraffic.rates.length && view === 'dashboard' && !heroCompact && !document.hidden;
+  if (!visible || heroTraffic.rates.length < 2 || heroTrafficReducedMotion.matches) {
+    if (heroTraffic.frame) cancelAnimationFrame(heroTraffic.frame);
+    heroTraffic.frame = 0;
+    if (visible && heroTrafficReducedMotion.matches) positionHeroTraffic(performance.now());
+  } else if (!heroTraffic.frame) {
+    animateHeroTraffic(performance.now());
+  }
+}
+
+document.addEventListener('visibilitychange', syncHeroTrafficMotion);
+heroTrafficReducedMotion.addEventListener('change', syncHeroTrafficMotion);
 
 function renderHeroTraffic() {
   const host = $('heroTraffic');
   const rates = heroTraffic.rates;
-  host.hidden = state.primary.state !== 'connected';
-  if (host.hidden) return;
-  $('heroTrafficPlot').hidden = !rates.length;
+  const connected = state.primary.state === 'connected';
+  const working = busy();
+  const hasPlot = connected && rates.length > 0;
+  host.hidden = !connected && !working;
+  $('heroTrafficPlot').hidden = !hasPlot;
+  const label = $('busyLabel');
+  label.hidden = !working;
+  const text = working ? t('Working…', 'Выполняется…') : '';
+  if (label.textContent !== text) label.textContent = text;
+
   const notice = $('heroTrafficNotice');
-  notice.hidden = !!rates.length;
-  if (!rates.length) {
+  notice.hidden = !connected || hasPlot || working;
+  if (!notice.hidden) {
     notice.textContent = heroTraffic.previous
       ? t('Collecting traffic data…', 'Сбор данных трафика…') : trafficUnavailable();
+  }
+  if (!hasPlot) {
+    syncHeroTrafficMotion();
     return;
   }
-  const first = rates[0], last = rates[rates.length - 1];
-  const peak = Math.max(1, ...rates.map((rate) => Math.max(rate.down, rate.up)));
-  const span = last.at - first.at;
-  const y = (value) => (54 - 52 * value / peak).toFixed(1);
-  const path = (key) => span === 0 ? 'M0,' + y(first[key]) + 'H200' :
-    rates.map((rate, index) => (index ? 'L' : 'M') +
-      (200 * (rate.at - first.at) / span).toFixed(1) + ',' + y(rate[key])).join(' ');
-  $('heroTrafficDown').setAttribute('d', path('down'));
-  $('heroTrafficUp').setAttribute('d', path('up'));
+  const last = rates[rates.length - 1];
+  if (heroTraffic.drawn !== last) {
+    const now = performance.now();
+    drawHeroTraffic(rates, last, now);
+    positionHeroTraffic(now);
+    heroTraffic.drawn = last;
+  }
+  syncHeroTrafficMotion();
   for (const [id, arrow, label, rate] of [
     ['heroRateDown', '↓', t('Download', 'Приём'), last.down],
     ['heroRateUp', '↑', t('Upload', 'Отправка'), last.up],
