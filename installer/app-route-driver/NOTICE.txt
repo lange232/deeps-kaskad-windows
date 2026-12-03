@@ -1,0 +1,31 @@
+Application routing driver (VPN-only mode)
+==========================================
+
+File: ivpn-split-tunnel.sys
+SHA-256: 2ba259683e68bd8387f2704dd0bc52dc6bcf7008e94a616336ed9e15ea5187b8
+
+This is the unmodified split-tunnel driver distributed with the IVPN client
+for Windows, version 3.15.15:
+
+    https://repo.ivpn.net/windows/bin/IVPN-Client-v3.15.15.exe
+
+The driver is signed by Microsoft Windows Hardware Compatibility Publisher,
+so it loads on a normal Windows installation without test signing.
+
+Source code
+-----------
+
+The driver is free software under the GNU General Public License, version 3
+or later (see LICENSE-GPL-3.0.txt). Complete corresponding source is published
+by the IVPN project:
+
+    https://github.com/ivpn/desktop-app
+    daemon/References/Windows/Native Projects/IVPN Split Tunnel Driver
+
+The binary above was taken from the official IVPN installer without any
+modification, so the published source corresponds to it. DEEPS KASKAD does
+not modify the driver; it only talks to it through the documented IOCTL
+interface declared in that project's Public.h.
+
+If the published source ever becomes unavailable, write to the address in
+the project's contact details and the corresponding source will be provided.

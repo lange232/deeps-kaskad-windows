@@ -57,10 +57,11 @@ type appSplit struct {
 	vpnOnly bool
 	active  bool
 
-	ivpn      *ivpnsplit.Session
-	images    []string
-	ivpnLast  [40]byte
-	ivpnApply bool
+	ivpn       *ivpnsplit.Session
+	images     []string
+	ivpnLast   [40]byte
+	ivpnApply  bool
+	ivpnUplink net.IP
 }
 
 func readSplitPaths(path string, cfg *conf.Config) ([][]uint16, error) {
@@ -389,8 +390,10 @@ func (d *appSplit) close() error {
 
 func (d *appSplit) suspend() error {
 	if d.ivpn != nil {
+		// Keep the selected applications off the plain uplink while the
+		// tunnel addresses are unavailable.
 		d.ivpnApply = false
-		return d.ivpn.Stop()
+		return d.blockIVPN()
 	}
 	if !d.active {
 		return nil
@@ -634,7 +637,9 @@ func (d *appSplit) refreshIVPN(luid winipcfg.LUID) error {
 	if err != nil {
 		if errors.Is(err, errSplitAddressesUnavailable) {
 			// The caller retries this until the tunnel addresses settle.
-			return errors.Join(errAppVPNAddressesUnavailable, err)
+			// Meanwhile the selected applications must not fall back to the
+			// plain uplink.
+			return errors.Join(errAppVPNAddressesUnavailable, err, d.blockIVPN())
 		}
 		return err
 	}
@@ -652,7 +657,27 @@ func (d *appSplit) refreshIVPN(luid winipcfg.LUID) error {
 	if err := d.ivpn.Apply(cfg); err != nil {
 		return err
 	}
+	d.ivpnUplink = net.IP(addresses[4:8])
 	d.ivpnLast = addresses
 	d.ivpnApply = true
 	return nil
+}
+
+// blockIVPN points the selected applications at a reserved dead address, the
+// way the IVPN client does when the tunnel is not usable. Traffic then fails
+// instead of leaving through the ordinary interface.
+func (d *appSplit) blockIVPN() error {
+	if d.ivpn == nil {
+		return nil
+	}
+	uplink := d.ivpnUplink
+	if uplink == nil {
+		uplink = net.IPv4(127, 0, 0, 1)
+	}
+	return d.ivpn.Apply(ivpnsplit.Config{
+		Mode:       ivpnsplit.ModeVPNOnly,
+		Images:     d.images,
+		TunnelIPv4: uplink,
+		PublicIPv4: net.IPv4(192, 0, 2, 255),
+	})
 }

@@ -14,11 +14,12 @@ for tool in "$go" "$windres" "$wixl" "$rsvg" "$msiinfo" "$msibuild" python3 curl
 done
 python3 -c 'from PIL import Image'
 
-appvpn_driver=${APP_VPN_DRIVER:-$root/installer/app-vpn-driver/mullvad-split-tunnel.sys}
-appvpn_hash=793dae44bfc91d88886b9e70a907c71978b6b2a493765d60e64b10e138de3b39
-if [[ ! -f $appvpn_driver ]] || ! printf '%s  %s\n' "$appvpn_hash" "$appvpn_driver" | sha256sum -c --status; then
-    printf 'Missing or changed experimental app VPN driver: %s\n' "$appvpn_driver" >&2
-    printf 'Rebuild it with installer/prepare-app-vpn-driver.sh and the WDK, sign it, then update installer/app-vpn-driver or set APP_VPN_DRIVER.\n' >&2
+# The VPN-only application mode uses the signed IVPN split-tunnel driver.
+approute_driver=${APP_ROUTE_DRIVER:-$root/installer/app-route-driver/ivpn-split-tunnel.sys}
+approute_hash=2ba259683e68bd8387f2704dd0bc52dc6bcf7008e94a616336ed9e15ea5187b8
+if [[ ! -f $approute_driver ]] || ! printf '%s  %s\n' "$approute_hash" "$approute_driver" | sha256sum -c --status; then
+    printf 'Missing or changed application routing driver: %s\n' "$approute_driver" >&2
+    printf 'Restore the unmodified IVPN driver (see installer/app-route-driver/NOTICE.txt) or set APP_ROUTE_DRIVER.\n' >&2
     exit 1
 fi
 
@@ -55,8 +56,9 @@ driver=$(bash installer/fetch-split-tunnel-driver.sh amd64 | tail -n 1)
 unzip -p .distfiles/wintun-0.14.1.zip wintun/bin/amd64/wintun.dll > "$stage/wintun.dll"
 unzip -p .distfiles/wintun-0.14.1.zip wintun/LICENSE.txt > "$stage/Wintun-LICENSE.txt"
 cp -- "$driver/mullvad-split-tunnel.sys" .distfiles/Mullvad-LICENSE-MPL.txt "$stage/"
-cp -- "$appvpn_driver" "$stage/app-vpn-driver.sys"
-cp -- installer/app-vpn-driver/NOTICE.txt "$stage/AppVPN-NOTICE.txt"
+cp -- "$approute_driver" "$stage/app-route-driver.sys"
+cp -- installer/app-route-driver/NOTICE.txt "$stage/AppRoute-NOTICE.txt"
+cp -- installer/app-route-driver/LICENSE-GPL-3.0.txt "$stage/AppRoute-LICENSE-GPL-3.0.txt"
 
 mkdir -p "$stage/ui/icon"
 cp -- resources.rc manifest.xml "$stage/"
@@ -121,10 +123,10 @@ for i, line in enumerate(rows):
     elif fields and fields[0] == 'DriverSys':
         fields[4] = '1.3.0.0'
         rows[i] = '\t'.join(fields) + '\r\n'
-    elif fields and fields[0] == 'AppVPNDriverSys':
-        # The image reports 1.3.0.0; a higher MSI version forces replacement
-        # of an earlier experimental build with the same binary version.
-        fields[4] = '1.3.0.1'
+    elif fields and fields[0] == 'AppRouteDriverSys':
+        # The signed image carries no version resource; give the file table a
+        # version so Windows Installer replaces the file during an upgrade.
+        fields[4] = '1.0.0.0'
         rows[i] = '\t'.join(fields) + '\r\n'
 with open(path, 'w', encoding='utf-8', newline='') as target:
     target.writelines(rows)

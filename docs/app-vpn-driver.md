@@ -1,4 +1,10 @@
-# Selected apps through VPN: driver prototype
+# Selected apps through VPN
+
+> **Update.** The "only selected applications" mode now uses the signed
+> IVPN split-tunnel driver (`installer/app-route-driver`), so it no longer
+> needs Windows test signing or the test certificate. The prototype below is
+> kept for reference; the client no longer opens its device.
+
 
 This is a separate, source-only Windows driver based on Mullvad win-split-tunnel
 1.3.0.0. The existing application exclusion mode still uses the upstream binary.
