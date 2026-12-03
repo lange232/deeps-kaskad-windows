@@ -103,6 +103,7 @@ func (host *dashboardHost) handler() http.Handler {
 	mux.HandleFunc("/api/devices/toggle", host.handleDevicesToggle)
 	mux.HandleFunc("/api/devices/traffic", host.handleDevicesTraffic)
 	mux.HandleFunc("/api/devices/export", host.handleDevicesExport)
+	mux.HandleFunc("/api/traffic", host.handlePrimaryTraffic)
 	mux.HandleFunc("/api/apps/edit", host.handleAppEdit)
 	mux.HandleFunc("/api/apps/remove", host.handleAppRemove)
 	mux.HandleFunc("/api/apps/toggle", host.handleAppToggle)

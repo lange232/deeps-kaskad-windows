@@ -1596,7 +1596,13 @@ function render() {
 
   renderNav();
   renderTunnelPicker();
+  const trafficKey = (state.mode || '') + '|' + (state.primary.name || '') + '|' + (state.signedIn ? '1' : '0');
+  if (trafficKey !== heroTrafficKey) {
+    heroTrafficKey = trafficKey;
+    heroTrafficFetched = 0;
+  }
   renderHeroTraffic();
+  loadHeroTraffic();
   renderAccount();
   renderExits();
   renderSubnets();
@@ -1888,47 +1894,29 @@ function deviceStatus(device) {
     : {className: 'down', label: t('offline', 'не в сети')};
 }
 
-// Live throughput of the primary tunnel, sampled from its byte counters.
-let heroTraffic = {name: '', rx: 0, tx: 0, at: 0, samples: []};
+// 24-hour traffic of this PC's panel profile, shown in the connection card.
+let heroTrafficData = null;
+let heroTrafficKey = '';
+let heroTrafficFetched = 0;
+let heroTrafficPending = false;
 
-function heroTrafficTick() {
-  if (!state || view !== 'dashboard') return;
-  const host = $('heroTraffic');
-  const connected = state.primary && state.primary.state === 'connected';
-  const details = state.advanced && state.advanced.details;
-  if (!connected || !details) {
-    if (heroTraffic.samples.length) {
-      heroTraffic = {name: '', rx: 0, tx: 0, at: 0, samples: []};
-    }
-    if (host && !host.hidden) {
-      host.hidden = true;
-      host.replaceChildren();
-    }
-    return;
-  }
-  const now = Date.now();
-  const rx = Number(details.rxBytes) || 0;
-  const tx = Number(details.txBytes) || 0;
-  if (heroTraffic.name !== details.name) {
-    heroTraffic = {name: details.name, rx, tx, at: now, samples: [{down: 0, up: 0}]};
+async function loadHeroTraffic(force) {
+  if (!state || view !== 'dashboard' || state.mode !== 'panel' || !state.signedIn) {
+    heroTrafficData = null;
     renderHeroTraffic();
     return;
   }
-  if (rx !== heroTraffic.rx || tx !== heroTraffic.tx) {
-    const seconds = Math.max(0.5, (now - heroTraffic.at) / 1000);
-    heroTraffic.samples.push({
-      down: Math.max(0, (tx - heroTraffic.tx) / seconds),
-      up: Math.max(0, (rx - heroTraffic.rx) / seconds),
-    });
-    if (heroTraffic.samples.length > 60) heroTraffic.samples.shift();
-    heroTraffic.rx = rx;
-    heroTraffic.tx = tx;
-    heroTraffic.at = now;
-  } else if (now - heroTraffic.at > 4000) {
-    // Idle: keep the line moving instead of freezing on the last burst.
-    heroTraffic.samples.push({down: 0, up: 0});
-    if (heroTraffic.samples.length > 60) heroTraffic.samples.shift();
-    heroTraffic.at = now;
+  if (!force && (heroTrafficPending || Date.now() - heroTrafficFetched < 60000)) return;
+  heroTrafficPending = true;
+  heroTrafficFetched = Date.now();
+  try {
+    const response = await fetch('/api/traffic', {cache: 'no-store'});
+    const data = response.ok ? await response.json() : null;
+    heroTrafficData = data && !data.error ? data : null;
+  } catch (_) {
+    heroTrafficData = null;
+  } finally {
+    heroTrafficPending = false;
   }
   renderHeroTraffic();
 }
@@ -1936,31 +1924,24 @@ function heroTrafficTick() {
 function renderHeroTraffic() {
   const host = $('heroTraffic');
   if (!host) return;
-  const samples = heroTraffic.samples;
-  if (!state || state.primary.state !== 'connected' || samples.length < 2) {
+  const data = heroTrafficData;
+  if (!data || !data.points || !data.points.length) {
     host.hidden = true;
     host.replaceChildren();
     return;
   }
   host.hidden = false;
-  const width = Math.max(140, Math.round(host.clientWidth || 220));
-  const height = 62;
-  const max = Math.max(1, ...samples.map((sample) => Math.max(sample.down, sample.up)));
-  const step = width / (samples.length - 1);
-  const y = (value) => (height - 2 - (value / max) * (height - 4)).toFixed(1);
-  const line = (key) => samples.map((sample, index) =>
-    (index ? 'L' : 'M') + (index * step).toFixed(1) + ',' + y(sample[key])).join(' ');
-  const last = samples[samples.length - 1];
-  host.innerHTML =
-    '<svg viewBox="0 0 ' + width + ' ' + height + '" aria-hidden="true">' +
-    '<path class="hero-traffic-line hero-traffic-line--down" d="' + line('down') + '"/>' +
-    '<path class="hero-traffic-line hero-traffic-line--up" d="' + line('up') + '"/>' +
-    '</svg>' +
-    '<div class="rates"><span>↓ ' + trafficRate(last.down) + '</span>' +
-    '<span>↑ ' + trafficRate(last.up) + '</span></div>';
+  const width = Math.max(140, Math.round(host.clientWidth || 200));
+  const model = buildTrafficChart(data, width, 62, true);
+  if (!model) {
+    host.hidden = true;
+    host.replaceChildren();
+    return;
+  }
+  host.innerHTML = trafficSVG(model, true) +
+    '<div class="rates"><span>↓ ' + trafficSize(model.totalTx) + '</span>' +
+    '<span>↑ ' + trafficSize(model.totalRx) + '</span></div>';
 }
-
-setInterval(heroTrafficTick, 1500);
 
 function trafficSize(value) {
   const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
@@ -1982,15 +1963,17 @@ function trafficClock(ts) {
 
 // Mirrors the panel chart: bytes per second per bucket, newest on the left,
 // a gap in the samples breaks the line instead of drawing through it.
-function buildTrafficChart(data, width) {
+function buildTrafficChart(data, width, height, compact) {
   const source = (data && data.points) || [];
   if (!source.length) return null;
   const step = Number(data.step) > 0 ? Number(data.step) : 300;
   const now = Number(data.now) || Math.floor(Date.now() / 1000);
   const since = Number(data.since) || (now - 24 * 60 * 60);
   const span = Math.max(now - since, 1);
-  const height = Math.max(140, Math.round(width * 0.255));
-  const top = 10, bottom = height - 5, gutter = 64;
+  height = height || Math.max(140, Math.round(width * 0.255));
+  const top = compact ? 4 : 10;
+  const bottom = height - (compact ? 2 : 5);
+  const gutter = compact ? 0 : 64;
   const plot = bottom - top;
   const bucket = Math.max(step, Math.ceil(span / 240 / step) * step);
 
@@ -2096,10 +2079,11 @@ function buildTrafficChart(data, width) {
   };
 }
 
-function trafficSVG(model) {
+function trafficSVG(model, compact) {
   const grid = model.grid.map((row) =>
     '<line class="traffic-grid" x1="' + model.gutter + '" x2="' + model.width + '" y1="' + row.y +
-    '" y2="' + row.y + '"/><text x="0" y="' + row.textY + '">' + row.label + '</text>').join('');
+    '" y2="' + row.y + '"/>' +
+    (compact ? '' : '<text x="0" y="' + row.textY + '">' + row.label + '</text>')).join('');
   const paths = model.paths.map((path) =>
     (path.area ? '<path class="traffic-area" d="' + path.area + '" fill="url(#device-traffic-down)"/>' : '') +
     (path.areaUp ? '<path class="traffic-area" d="' + path.areaUp + '" fill="url(#device-traffic-up)"/>' : '') +
