@@ -1562,7 +1562,7 @@ function renderAdvanced() {
   clear(driver);
   const status = advanced.driver || {};
   driver.appendChild(el('div', 'row-name', t('Test driver', 'Тестовый драйвер')));
-  driver.appendChild(el('div', 'row-meta', t('Required for the experimental “Only selected apps use VPN” mode.', 'Нужен для экспериментального режима «Только выбранные приложения через VPN».')));
+  driver.appendChild(el('div', 'row-meta', t('Only the retired prototype driver needed this. Use Undo setup to restore Windows.', 'Это требовалось только прежнему опытному драйверу. Нажмите «Отменить настройку», чтобы вернуть Windows в исходное состояние.')));
   driver.appendChild(el('div', 'row-name', driverCertificateText(status.certificate)));
   driver.appendChild(el('div', 'row-name', driverModeText(status.testMode)));
   if (status.secureBoot) {
@@ -1572,13 +1572,9 @@ function renderAdvanced() {
     driver.appendChild(el('div', 'note', status.notice));
   }
   const driverActions = el('div', 'detail-actions');
-  const setup = el('button', 'primary small', t('Configure test driver', 'Настроить тестовый драйвер'));
-  setup.dataset.action = 'advanced-driver-setup';
-  setup.disabled = busy() || !status.canSetup;
   const rollback = el('button', 'small', t('Undo setup', 'Отменить настройку'));
   rollback.dataset.action = 'advanced-driver-rollback';
   rollback.disabled = busy() || !status.canRollback;
-  driverActions.appendChild(setup);
   driverActions.appendChild(rollback);
   driver.appendChild(driverActions);
 }
@@ -3317,7 +3313,6 @@ const actions = {
     return post('/api/advanced/log/copy', {text: selection || visible});
   },
   'advanced-log-save': () => post('/api/advanced/log/save'),
-  'advanced-driver-setup': () => post('/api/advanced/driver', {enable: true}),
   'advanced-driver-rollback': () => post('/api/advanced/driver', {enable: false}),
   'sidebar-tunnel': (node) => post('/api/primary', node.dataset.own === '1'
     ? {source: 'panel'}

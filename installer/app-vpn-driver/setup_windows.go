@@ -1,10 +1,9 @@
-// Package appvpndriver configures Windows for the bundled test-signed App VPN driver.
+// Package appvpndriver removes settings left by the former test-signed driver.
 package appvpndriver
 
 import (
 	"bytes"
 	"crypto/sha256"
-	"crypto/x509"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -13,7 +12,6 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
-	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -21,7 +19,6 @@ import (
 )
 
 const (
-	SetupArg    = "/setupappvpntestdriver"
 	RollbackArg = "/rollbackappvpntestdriver"
 
 	ExitFailed        = 1
@@ -36,8 +33,7 @@ var (
 	//go:embed DEEPSKASKADAppVPNTest.cer
 	certificate []byte
 
-	ErrSecureBoot = errors.New("Secure Boot blocks test signing")
-	certStores    = [...]string{"Root", "TrustedPublisher"}
+	certStores = [...]string{"Root", "TrustedPublisher"}
 )
 
 type Status struct {
@@ -123,24 +119,20 @@ func pendingTestSigning() (enable, disable bool) {
 	return enable, disable
 }
 
-func rememberTestSigning(enable, restart bool) {
+func rememberTestSigningRollback(restart bool) {
 	key, _, err := registry.CreateKey(registry.LOCAL_MACHINE, stateKey, registry.SET_VALUE)
 	if err != nil {
 		return
 	}
 	defer key.Close()
-	value, opposite := enableBootValue, disableBootValue
-	if !enable {
-		value, opposite = opposite, value
-	}
-	_ = key.DeleteValue(opposite)
+	_ = key.DeleteValue(enableBootValue)
 	if !restart {
-		_ = key.DeleteValue(value)
+		_ = key.DeleteValue(disableBootValue)
 		return
 	}
 	// The live caller also receives the restart requirement via the exit code.
 	if bootTime, err := currentBootTime(); err == nil {
-		_ = key.SetQWordValue(value, bootTime)
+		_ = key.SetQWordValue(disableBootValue, bootTime)
 	}
 }
 
@@ -198,7 +190,7 @@ func storeHasCertificate(name string, cert *windows.CertContext) (bool, error) {
 	return found != nil, err
 }
 
-func ChangeSetup(enable bool) (bool, error) {
+func Rollback() (bool, error) {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return false, windows.ERROR_ELEVATION_REQUIRED
 	}
@@ -219,84 +211,24 @@ func ChangeSetup(enable bool) (bool, error) {
 	}
 	defer windows.ReleaseMutex(mutex)
 
-	if enable {
-		return configure()
-	}
-	return rollback()
-}
-
-// A setup failure removes only certificates inserted by this invocation.
-func configure() (restart bool, err error) {
-	active, known := testMode()
-	if !active && secureBoot() {
-		return false, ErrSecureBoot
-	}
-	x509Cert, err := x509.ParseCertificate(certificate)
-	if err != nil {
-		return false, err
-	}
-	if now := time.Now(); now.Before(x509Cert.NotBefore) || now.After(x509Cert.NotAfter) {
-		return false, windows.ERROR_TIME_SKEW
+	status := ReadStatus()
+	if !status.CertificatePresent && !status.EnablePending {
+		return status.DisablePending && (!status.TestModeKnown || status.TestMode), nil
 	}
 	cert, err := certificateContext()
 	if err != nil {
 		return false, err
 	}
 	defer windows.CertFreeCertificateContext(cert)
-	for _, name := range certStores {
-		store, openErr := openStore(name, 0)
-		if openErr != nil {
-			return false, fmt.Errorf("%s: %w", name, openErr)
-		}
-		defer windows.CertCloseStore(store, 0)
-		found, findErr := findCertificate(store, cert)
-		if findErr != nil {
-			return false, fmt.Errorf("%s: %w", name, findErr)
-		}
-		if found != nil {
-			windows.CertFreeCertificateContext(found)
-			continue
-		}
-		var added *windows.CertContext
-		if addErr := windows.CertAddCertificateContextToStore(store, cert, windows.CERT_STORE_ADD_NEW, &added); addErr != nil {
-			return false, fmt.Errorf("%s: %w", name, addErr)
-		}
-		defer func() {
-			if err == nil {
-				windows.CertFreeCertificateContext(added)
-			} else if deleteErr := windows.CertDeleteCertificateFromStore(added); deleteErr != nil {
-				err = errors.Join(err, fmt.Errorf("%s (rollback): %w", name, deleteErr))
-			}
-		}()
-	}
-	_, disablePending := pendingTestSigning()
-	if !known || !active || disablePending {
-		if err := setTestSigning(true); err != nil {
-			return false, err
-		}
-	}
-	restart = !known || !active
-	rememberTestSigning(true, restart)
-	return restart, nil
-}
-
-func rollback() (bool, error) {
-	cert, err := certificateContext()
-	if err != nil {
-		return false, err
-	}
-	defer windows.CertFreeCertificateContext(cert)
-	active, known := testMode()
-	restart := !known || active
-	enablePending, _ := pendingTestSigning()
+	restart := !status.TestModeKnown || status.TestMode
 	// Set the next boot explicitly even when test mode is off now: it may
 	// have been enabled outside the app since the current boot.
-	if restart || enablePending || !secureBoot() {
-		if err := setTestSigning(false); err != nil {
+	if !status.DisablePending && (restart || status.EnablePending || !status.SecureBoot) {
+		if err := disableTestSigning(); err != nil {
 			return false, err
 		}
 	}
-	rememberTestSigning(false, restart)
+	rememberTestSigningRollback(restart)
 
 	var result error
 	for _, name := range certStores {
@@ -323,24 +255,17 @@ func removeCertificate(name string, cert *windows.CertContext) error {
 	return windows.CertDeleteCertificateFromStore(found)
 }
 
-func setTestSigning(enable bool) error {
+func disableTestSigning() error {
 	dir, err := windows.GetSystemDirectory()
 	if err != nil {
 		return err
 	}
-	value := "off"
-	if enable {
-		value = "on"
-	}
-	cmd := exec.Command(filepath.Join(dir, "bcdedit.exe"), "/set", "{current}", "testsigning", value)
+	cmd := exec.Command(filepath.Join(dir, "bcdedit.exe"), "/set", "{current}", "testsigning", "off")
 	cmd.Dir = dir
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 	output, err := cmd.CombinedOutput()
 	if err == nil {
 		return nil
-	}
-	if enable && secureBoot() {
-		return ErrSecureBoot
 	}
 	// BCDEdit writes diagnostic text in the system OEM code page.
 	if len(output) > 0 {

@@ -56,7 +56,7 @@ func (e Error) Error() string {
 	case ErrorSplitTunnelConflict:
 		return "Application split tunneling is unavailable: another VPN client's split tunnel driver is installed"
 	case ErrorAppVPNDriver:
-		return "Unable to activate the experimental VPN-only app driver"
+		return "Unable to activate VPN-only application routing"
 	case ErrorDeviceSetConfig:
 		return "Unable to set device configuration"
 	case ErrorBindSocketsToDefaultRoutes:

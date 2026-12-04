@@ -102,3 +102,17 @@ func TestStateFromBytes(t *testing.T) {
 		t.Fatal("short state was accepted")
 	}
 }
+
+func TestStartupConfigDoesNotUseAnUplink(t *testing.T) {
+	cfg := StartupConfig([]string{`C:\app.exe`})
+	wire, err := cfg.encodeAddresses()
+	if err != nil {
+		t.Fatalf("encodeAddresses: %v", err)
+	}
+	if got := wire[0:4]; !bytes.Equal(got, []byte{192, 0, 2, 255}) {
+		t.Fatalf("redirect target = %v, want the reserved dead address", got)
+	}
+	if got := wire[4:8]; !bytes.Equal(got, []byte{127, 0, 0, 1}) {
+		t.Fatalf("fallback address = %v, want loopback", got)
+	}
+}

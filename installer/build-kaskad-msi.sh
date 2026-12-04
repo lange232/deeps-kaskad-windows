@@ -22,6 +22,12 @@ if [[ ! -f $approute_driver ]] || ! printf '%s  %s\n' "$approute_hash" "$approut
     printf 'Restore the unmodified IVPN driver (see installer/app-route-driver/NOTICE.txt) or set APP_ROUTE_DRIVER.\n' >&2
     exit 1
 fi
+approute_source=installer/app-route-driver/IVPN-3.15.15-driver-source.zip
+approute_source_hash=d70d6b96788ce44e12c7851a8293bea659c26dd36abf1e2e15a108a5688d6b4d
+if [[ ! -f $approute_source ]] || ! printf '%s  %s\n' "$approute_source_hash" "$approute_source" | sha256sum -c --status; then
+    printf 'Missing or changed corresponding IVPN source archive: %s\n' "$approute_source" >&2
+    exit 1
+fi
 
 version=$(sed -n 's/^[[:space:]]*Number[[:space:]]*=[[:space:]]*"\([0-9.]*\)"$/\1/p' version/version.go)
 [[ $version =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { printf 'Invalid MSI version: %s\n' "$version" >&2; exit 1; }
@@ -59,6 +65,7 @@ cp -- "$driver/mullvad-split-tunnel.sys" .distfiles/Mullvad-LICENSE-MPL.txt "$st
 cp -- "$approute_driver" "$stage/app-route-driver.sys"
 cp -- installer/app-route-driver/NOTICE.txt "$stage/AppRoute-NOTICE.txt"
 cp -- installer/app-route-driver/LICENSE-GPL-3.0.txt "$stage/AppRoute-LICENSE-GPL-3.0.txt"
+cp -- "$approute_source" "$stage/"
 
 mkdir -p "$stage/ui/icon"
 cp -- resources.rc manifest.xml "$stage/"

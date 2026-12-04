@@ -45,7 +45,9 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 	var watcher *interfaceWatcher
 	var nativeTun *tun.NativeTun
 	var split *appSplit
-	var vpnOnly, appRules bool
+	var appBlocks, appPermits *firewall.AppVPNRules
+	var vpnOnly bool
+	var activeApps []string
 	var config *conf.Config
 	var err error
 	serviceError := services.ErrorSuccess
@@ -93,6 +95,12 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 		if logErr == nil && dev != nil && config != nil {
 			logErr = runScriptCommand(config.Interface.PreDown, config.Name)
 		}
+		if split != nil && split.vpnOnly {
+			if blockErr := split.blockIVPN(); blockErr != nil {
+				log.Printf("Could not block VPN-only app traffic before shutdown: %v", blockErr)
+			}
+		}
+		appPermits.Close()
 		if vpnOnly && watcher != nil {
 			// Remove the tunnel routes before releasing the per-app filters.
 			watcher.Destroy()
@@ -117,6 +125,7 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 		if logErr == nil && dev != nil && config != nil {
 			_ = runScriptCommand(config.Interface.PostDown, config.Name)
 		}
+		appBlocks.Close()
 		stopIt <- true
 		log.Println("Shutting down")
 	}()
@@ -134,10 +143,15 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 	}
 	config.DeduplicateNetworkEntries()
 	vpnOnly = config.VPNOnlyRouting()
-	if !config.AppRoutingDisabled {
-		appRules = len(config.ActiveApps()) != 0 || (vpnOnly && len(config.EffectiveSharedSubnets()) != 0)
+	var splitPaths [][]uint16
+	if vpnOnly {
+		err = config.ValidateAppSelection()
+		if err == nil {
+			activeApps = config.ActiveApps()
+		}
+	} else {
+		splitPaths, err = readSplitPaths(service.Path, config)
 	}
-	splitPaths, err := readSplitPaths(service.Path, config)
 	if err != nil {
 		serviceError = services.ErrorLoadConfiguration
 		return
@@ -160,6 +174,13 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 
 	log.Println("Starting", version.UserAgent())
 
+	// A tunnel started by SCM (without the manager) also gets a local
+	// blocking session. The manager holds its own session on UI activation.
+	appBlocks, err = firewall.InstallAppVPNRules(activeApps, 0)
+	if err != nil {
+		serviceError = services.ErrorAppVPNDriver
+		return
+	}
 	if m, err := mgr.Connect(); err == nil {
 		if lockStatus, err := m.LockStatus(); err == nil && lockStatus.IsLocked {
 			/* If we don't do this, then the Wintun installation will block forever, because
@@ -217,18 +238,14 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 		return
 	}
 
-	if vpnOnly {
-		if appRules {
-			err = firewall.PrepareAppVPNSublayers()
-		}
-	} else {
+	if !vpnOnly {
 		err = enableFirewall(config, nativeTun, len(splitPaths) != 0, managementIP)
 	}
 	if err != nil {
 		serviceError = services.ErrorFirewall
 		return
 	}
-	if len(splitPaths) != 0 || (vpnOnly && appRules) {
+	if len(splitPaths) != 0 || len(activeApps) != 0 {
 		split, err = openAppSplit(splitPaths, config, conf.PathIsEncrypted(service.Path), vpnOnly)
 		if err != nil {
 			var conflict *splitDriverConflictError
@@ -241,16 +258,15 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 			}
 			return
 		}
-		if vpnOnly {
-			// Install the blocking policy before Windows can route through Wintun.
-			err = split.applyAddresses(appVPNAddressRequest(winipcfg.LUID(nativeTun.LUID()), split.subnets))
-			if err != nil {
-				serviceError = services.ErrorAppVPNDriver
-				return
-			}
-		}
 	}
 
+	if len(activeApps) != 0 {
+		appPermits, err = firewall.InstallAppVPNRules(activeApps, nativeTun.LUID())
+		if err != nil {
+			serviceError = services.ErrorAppVPNDriver
+			return
+		}
+	}
 	log.Println("Dropping privileges")
 	err = elevate.DropAllPrivileges(true)
 	if err != nil {
@@ -317,7 +333,7 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 		defer ticker.Stop()
 		splitRefresh = ticker.C
 		if split.vpnOnly {
-			log.Printf("VPN-only app routing engaged for %d executable(s)", len(splitPaths))
+			log.Printf("VPN-only app routing engaged for %d executable(s)", len(activeApps))
 		} else {
 			log.Printf("App split tunnel engaged for %d executable(s)", len(splitPaths))
 		}

@@ -76,7 +76,7 @@ func TestStateJSONShape(t *testing.T) {
 	details, _ := advanced["details"].(map[string]any)
 	assertKeys(t, details, "name", "state", "handshake", "txBytes", "rxBytes", "traffic", "canConnect", "canDelete", "canEdit")
 	driver, _ := advanced["driver"].(map[string]any)
-	assertKeys(t, driver, "certificate", "testMode", "secureBoot", "driverInstalled", "ready", "canSetup", "canRollback")
+	assertKeys(t, driver, "certificate", "testMode", "secureBoot", "canRollback")
 
 	tunnels, _ := document["tunnels"].([]any)
 	if len(tunnels) != 1 {

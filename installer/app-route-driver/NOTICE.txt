@@ -9,23 +9,27 @@ for Windows, version 3.15.15:
 
     https://repo.ivpn.net/windows/bin/IVPN-Client-v3.15.15.exe
 
-The driver is signed by Microsoft Windows Hardware Compatibility Publisher,
-so it loads on a normal Windows installation without test signing.
+The driver is signed by Microsoft Windows Hardware Compatibility Publisher.
+DEEPS KASKAD does not require Windows test signing to use it.
 
 Source code
 -----------
 
 The driver is free software under the GNU General Public License, version 3
-or later (see LICENSE-GPL-3.0.txt). Complete corresponding source is published
-by the IVPN project:
+or later (see AppRoute-LICENSE-GPL-3.0.txt in the installed application).
+The MSI includes the driver source tree, project files and build script
+in IVPN-3.15.15-driver-source.zip.
 
-    https://github.com/ivpn/desktop-app
+IVPN tag: v3.15.15
+Commit:   f8b82c6ae8b8a2adc7e6f674b0212bc824d15f54
+
+Full upstream source:
+    https://github.com/ivpn/desktop-app/archive/f8b82c6ae8b8a2adc7e6f674b0212bc824d15f54.zip
+Driver project within that archive:
     daemon/References/Windows/Native Projects/IVPN Split Tunnel Driver
+Published x64 image within the same revision:
+    daemon/References/Windows/SplitTunnelDriver/x86_64/ivpn-split-tunnel.sys
 
-The binary above was taken from the official IVPN installer without any
-modification, so the published source corresponds to it. DEEPS KASKAD does
-not modify the driver; it only talks to it through the documented IOCTL
-interface declared in that project's Public.h.
-
-If the published source ever becomes unavailable, write to the address in
-the project's contact details and the corresponding source will be provided.
+The published image at that revision matches the bundled driver byte for
+byte. DEEPS KASKAD communicates with the unmodified driver using the
+interface declared in the project's Public.h.

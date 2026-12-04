@@ -3,10 +3,8 @@
 package ivpnsplit
 
 import (
-	"encoding/binary"
 	"errors"
 	"fmt"
-	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -14,44 +12,39 @@ import (
 
 const processImageBufferSize = 32768
 
-// seedProcesses returns DWORD PID/PPID pairs for already running processes
-// whose image path matches one of images. images must be normalized.
-//
-// The driver rejects an empty buffer, so the caller must skip the seed
-// command when no process matches.
-func seedProcesses(images []string) ([]byte, error) {
-	if len(images) == 0 {
-		return nil, nil
-	}
-	wanted := make(map[string]struct{}, len(images))
-	for _, image := range images {
-		wanted[strings.ToLower(image)] = struct{}{}
-	}
-
+// seedProcesses registers already running selected applications and their
+// descendants. The driver monitors new processes before the snapshot is taken.
+func (s *Session) seedProcesses(images []string) error {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		return nil, fmt.Errorf("create process snapshot: %s", describeWinError(err))
+		return fmt.Errorf("create process snapshot: %s", describeWinError(err))
 	}
 	defer windows.CloseHandle(snapshot)
 
 	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
 	if err := windows.Process32First(snapshot, &entry); err != nil {
 		if errors.Is(err, windows.ERROR_NO_MORE_FILES) {
-			return nil, nil
+			return nil
 		}
-		return nil, fmt.Errorf("read process snapshot: %s", describeWinError(err))
+		return fmt.Errorf("read process snapshot: %s", describeWinError(err))
 	}
 
 	buf := make([]uint16, processImageBufferSize)
-	var seed []byte
+	var processes []runningProcess
 	for {
 		if entry.ProcessID != 0 {
-			if image, ok := processImagePath(entry.ProcessID, buf); ok {
-				if _, match := wanted[strings.ToLower(image)]; match {
-					var pair [8]byte
-					binary.LittleEndian.PutUint32(pair[0:4], entry.ProcessID)
-					binary.LittleEndian.PutUint32(pair[4:8], entry.ParentProcessID)
-					seed = append(seed, pair[:]...)
+			process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, entry.ProcessID)
+			if err == nil {
+				// Keep the object referenced until the seed is submitted.
+				defer windows.CloseHandle(process)
+				var created, exited, kernel, user windows.Filetime
+				if windows.GetProcessTimes(process, &created, &exited, &kernel, &user) == nil {
+					processes = append(processes, runningProcess{
+						pid:     entry.ProcessID,
+						parent:  entry.ParentProcessID,
+						created: uint64(created.HighDateTime)<<32 | uint64(created.LowDateTime),
+						image:   processImagePath(process, buf),
+					})
 				}
 			}
 		}
@@ -61,30 +54,28 @@ func seedProcesses(images []string) ([]byte, error) {
 			break
 		}
 		if err != nil {
-			return nil, fmt.Errorf("read process snapshot: %s", describeWinError(err))
+			return fmt.Errorf("read process snapshot: %s", describeWinError(err))
 		}
 	}
-	return seed, nil
+	seed := processSeed(processes, images)
+	if len(seed) == 0 {
+		return nil // the driver rejects an empty seed
+	}
+	return s.command("seed running processes", ioctlSeedProcesses, seed)
 }
 
-func processImagePath(pid uint32, buf []uint16) (string, bool) {
-	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-	if err != nil {
-		return "", false
-	}
-	defer windows.CloseHandle(process)
-
+func processImagePath(process windows.Handle, buf []uint16) string {
 	size := uint32(len(buf))
 	const processNameWin32 = 0
 	if err := windows.QueryFullProcessImageName(process, processNameWin32, &buf[0], &size); err != nil {
-		return "", false
+		return ""
 	}
 	if size == 0 || size >= uint32(len(buf)) {
-		return "", false
+		return ""
 	}
 	image, err := normalizeImagePath(windows.UTF16ToString(buf[:size]))
 	if err != nil {
-		return "", false
+		return ""
 	}
-	return image, true
+	return image
 }

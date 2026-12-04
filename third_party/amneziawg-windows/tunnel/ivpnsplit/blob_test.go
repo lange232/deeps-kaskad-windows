@@ -66,24 +66,16 @@ func TestEncodeImageBlobUsesUTF16CodeUnits(t *testing.T) {
 	}
 }
 
-func TestEncodeImageBlobEmpty(t *testing.T) {
-	blob, err := encodeImageBlob(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(blob) != imageBlobHeaderSize {
-		t.Fatalf("blob size = %d, want %d", len(blob), imageBlobHeaderSize)
-	}
-	if got := binary.LittleEndian.Uint32(blob[0:4]); got != imageBlobHeaderSize {
-		t.Fatalf("header total size = %d, want %d", got, imageBlobHeaderSize)
-	}
-	if got := binary.LittleEndian.Uint32(blob[4:8]); got != 0 {
-		t.Fatalf("header string count = %d, want 0", got)
-	}
-}
-
 func TestEncodeImageBlobRejectsEmptyPath(t *testing.T) {
 	if _, err := encodeImageBlob([]string{`C:\a.exe`, ""}); err == nil {
 		t.Fatal("empty path was accepted")
+	}
+}
+
+func TestEncodeImageBlobRejectsEmptyList(t *testing.T) {
+	// The driver refuses a list below its minimum size and will not start
+	// splitting without applications, so reject it here.
+	if _, err := encodeImageBlob(nil); err == nil {
+		t.Fatal("an empty application list was accepted")
 	}
 }

@@ -326,7 +326,7 @@ func kaskadErrorText(err error) string {
 		manager.ErrServiceStopTimeout.Error(), "Не удалось дождаться остановки службы VPN.",
 		manager.ErrAppRoutingActive.Error(), "Отключите VPN, прежде чем менять маршрутизацию приложений.",
 		"only one application routing mode may be configured", "Можно выбрать только один режим маршрутизации приложений.",
-		"VPN-only apps require the experimental x64 driver", "Для этого режима нужен экспериментальный драйвер x64.",
+		"VPN-only apps require the signed x64 routing driver", "Для этого режима нужен подписанный драйвер маршрутизации x64.",
 		"VPN-only apps require a single-peer tunnel with automatic routes", "Для этого режима нужен туннель с одним узлом и автоматической настройкой маршрутов.",
 		"VPN-only apps require one tunnel IPv4 address and at most one IPv6 address", "Для этого режима нужен один адрес IPv4 и не более одного адреса IPv6 в туннеле.",
 		"VPN-only apps require 0.0.0.0/0 in AllowedIPs and ::/0 if the tunnel has an IPv6 address", "Добавьте 0.0.0.0/0 в AllowedIPs и ::/0, если у туннеля есть адрес IPv6.",
@@ -347,7 +347,7 @@ func tunnelErrorText(err error) string {
 		services.ErrorSplitTunnelConflict.Error(),
 		"Раздельный туннель недоступен: установлен драйвер раздельного туннеля другого VPN-клиента. Удалите его и перезагрузите Windows.",
 		services.ErrorAppVPNDriver.Error(),
-		"Не удалось запустить экспериментальный драйвер режима «Только выбранные приложения через VPN».",
+		"Не удалось включить режим «Только выбранные приложения через VPN».",
 	).Replace(text)
 }
 

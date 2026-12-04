@@ -7,9 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -21,6 +18,7 @@ import (
 
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 	wgservices "github.com/amnezia-vpn/amneziawg-windows/v3/services"
+	"github.com/amnezia-vpn/amneziawg-windows/v3/tunnel/ivpnsplit"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"golang.org/x/sys/windows/registry"
 )
@@ -62,7 +60,6 @@ type dashboardHost struct {
 	// Advanced page.
 	advancedDetails      *dashboard.TunnelDetails
 	advancedNotice       *dashboard.Message
-	driverEnablePending  bool
 	driverDisablePending bool
 	driverStatus         dashboard.DriverStatus
 	driverChecked        time.Time
@@ -682,11 +679,15 @@ func localizeProblem(err error) dashboard.Problem {
 		return dashboard.Problem{Kind: dashboard.KindTunnel,
 			Message: ktext("Timed out waiting for the VPN service to stop.",
 				"Не удалось дождаться остановки службы VPN.")}
-	case errors.Is(err, wgservices.ErrorAppVPNDriver) ||
-		strings.Contains(err.Error(), "VPN-only apps require"):
+	case (errors.Is(err, wgservices.ErrorAppVPNDriver) && !vpnOnlyAvailable()) ||
+		strings.Contains(err.Error(), "VPN-only apps require the signed"):
 		return dashboard.Problem{Kind: dashboard.KindDriverMissing,
-			Message: ktext("VPN-only app routing needs the experimental x64 driver.",
-				"Для режима «только выбранные приложения через VPN» нужен экспериментальный драйвер x64.")}
+			Message: ktext("VPN-only app routing needs the signed x64 routing driver.",
+				"Для режима «Только выбранные приложения через VPN» нужен подписанный драйвер маршрутизации x64.")}
+	case errors.Is(err, wgservices.ErrorAppVPNDriver):
+		return dashboard.Problem{Kind: dashboard.KindTunnel,
+			Message: ktext("Could not activate VPN-only application routing. See the log for details.",
+				"Не удалось включить режим «Только выбранные приложения через VPN». Подробности в журнале.")}
 	case errors.Is(err, wgservices.ErrorSplitTunnelConflict):
 		return dashboard.Problem{Kind: dashboard.KindDriverMissing,
 			Message: ktext("Application split tunneling is unavailable: another VPN client's driver is installed.",
@@ -756,25 +757,7 @@ func localizeErrorText(text string) string {
 	).Replace(text)
 }
 
-// vpnOnlyAvailable reports whether this PC can run the experimental
-// VPN-only application routing driver, matching the native page. The lookup
-// hits the registry, so it is cached for the process lifetime.
-var vpnOnlyAvailable = sync.OnceValue(func() bool {
-	if runtime.GOARCH != "amd64" {
-		return false
-	}
-	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\DEEPSKASKADAppVPN`, registry.QUERY_VALUE)
-	if err == nil {
-		key.Close()
-		return true
-	}
-	root := os.Getenv("SystemRoot")
-	if root == "" {
-		return false
-	}
-	_, err = os.Stat(filepath.Join(root, "System32", "drivers", "DEEPSKASKADAppVPN.sys"))
-	return err == nil
-})
+var vpnOnlyAvailable = sync.OnceValue(ivpnsplit.DriverInstalled)
 
 // splitTunnelConflict names a split-tunnel driver installed by another VPN
 // client, which blocks the application exclusions.

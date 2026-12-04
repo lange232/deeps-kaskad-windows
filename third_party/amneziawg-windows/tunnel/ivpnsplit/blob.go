@@ -20,6 +20,11 @@ const imageBlobHeaderSize = 8
 // Paths are expected to be in driver form already; call normalizeImagePaths
 // first when accepting user input.
 func encodeImageBlob(paths []string) ([]byte, error) {
+	if len(paths) == 0 {
+		// The driver rejects a list shorter than its header plus one
+		// character, and refuses to start splitting without applications.
+		return nil, errors.New("at least one application is required")
+	}
 	if uint64(len(paths)) > math.MaxUint32 {
 		return nil, errors.New("too many application paths")
 	}

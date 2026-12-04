@@ -140,3 +140,17 @@ func stateFromBytes(b []byte) (State, error) {
 		ConfigOK:  b[2] != 0,
 	}, nil
 }
+
+// StartupConfig satisfies the driver's initial address validation without
+// targeting an uplink. Once splitting starts, Session.Block can clear the
+// redirect targets without unregistering the callouts.
+func StartupConfig(images []string) Config {
+	return Config{
+		Mode:   ModeVPNOnly,
+		Images: images,
+		// ModeVPNOnly swaps the fields, so the tunnel field carries the
+		// address the driver redirects to.
+		TunnelIPv4: net.IPv4(192, 0, 2, 255),
+		PublicIPv4: net.IPv4(127, 0, 0, 1),
+	}
+}

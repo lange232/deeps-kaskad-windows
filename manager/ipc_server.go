@@ -26,6 +26,7 @@ import (
 
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 	"github.com/amnezia-vpn/amneziawg-windows/v3/services"
+	"github.com/amnezia-vpn/amneziawg-windows/v3/tunnel/firewall"
 
 	appvpndriver "deepskaskad/windows/installer/app-vpn-driver"
 )
@@ -36,6 +37,9 @@ var (
 	haveQuit            uint32
 	quitManagersChan    = make(chan struct{}, 1)
 	tunnelOperations    sync.Mutex
+	// Holds blocks after a tunnel error until the user disconnects or changes
+	// the offline policy. Access is serialized by tunnelOperations.
+	appVPNBlocks = make(map[string]*firewall.AppVPNRules)
 )
 
 type ManagerService struct {
@@ -131,6 +135,39 @@ func (s *ManagerService) start(tunnelName string) error {
 		return fmt.Errorf("Please allow the tunnel ‘%s’ to finish activating", inTransition)
 	}
 
+	path, err := c.Path()
+	if err != nil {
+		return err
+	}
+	if c.VPNOnlyRouting() || appVPNBlocks[strings.ToLower(tunnelName)] != nil {
+		state, err := s.State(tunnelName)
+		if err != nil {
+			return err
+		}
+		if state != TunnelStopped {
+			return ErrTunnelChanging
+		}
+	}
+	if c.VPNOnlyRouting() {
+		if err := c.ValidateAppSelection(); err != nil {
+			return err
+		}
+		if err := replaceAppVPNBlocks(tunnelName, c.ActiveApps()); err != nil {
+			return err
+		}
+		// IVPN has a single exclusive control device. Wait until the old
+		// tunnel releases it; starting concurrently can lose the switch.
+		for _, t := range tt {
+			if err := s.stop(t); err != nil {
+				return err
+			}
+			if err := s.WaitForStop(t); err != nil {
+				return err
+			}
+		}
+		return InstallTunnel(path)
+	}
+
 	// Stop those intersecting tunnels asynchronously.
 	go func() {
 		for _, t := range tt {
@@ -146,11 +183,54 @@ func (s *ManagerService) start(tunnelName string) error {
 		}
 	}()
 	// After the stop process has begun, but before it's finished, we install the new one.
-	path, err := c.Path()
+	if err := InstallTunnel(path); err != nil {
+		return err
+	}
+	releaseAppVPNBlocks(tunnelName)
+	return nil
+}
+
+func replaceAppVPNBlocks(name string, paths []string) error {
+	rules, err := firewall.InstallAppVPNRules(paths, 0)
 	if err != nil {
 		return err
 	}
-	return InstallTunnel(path)
+	releaseAppVPNBlocks(name)
+	if rules != nil {
+		appVPNBlocks[strings.ToLower(name)] = rules
+	}
+	return nil
+}
+
+func releaseAppVPNBlocks(name string) {
+	key := strings.ToLower(name)
+	appVPNBlocks[key].Close()
+	delete(appVPNBlocks, key)
+}
+
+// saveOfflineAppSelection changes the retained firewall policy only after the
+// profile is saved. The old session remains active if either operation fails.
+func saveOfflineAppSelection(name string, updated *conf.Config, save func() error) error {
+	if appVPNBlocks[strings.ToLower(name)] == nil {
+		return save()
+	}
+	var paths []string
+	if updated.VPNOnlyRouting() {
+		paths = updated.ActiveApps()
+	}
+	rules, err := firewall.InstallAppVPNRules(paths, 0)
+	if err != nil {
+		return err
+	}
+	if err := save(); err != nil {
+		rules.Close()
+		return err
+	}
+	releaseAppVPNBlocks(name)
+	if rules != nil {
+		appVPNBlocks[strings.ToLower(updated.Name)] = rules
+	}
+	return nil
 }
 
 func (s *ManagerService) setRunning(tunnelName, expectedKey string, running bool) error {
@@ -176,6 +256,16 @@ func (s *ManagerService) setRunning(tunnelName, expectedKey string, running bool
 
 func (s *ManagerService) stop(tunnelName string) error {
 	err := UninstallTunnel(tunnelName)
+	if appVPNBlocks[strings.ToLower(tunnelName)] != nil {
+		if err != nil && err != windows.ERROR_SERVICE_DOES_NOT_EXIST && err != windows.ERROR_SERVICE_MARKED_FOR_DELETE {
+			return err
+		}
+		if err := s.WaitForStop(tunnelName); err != nil {
+			return err
+		}
+		releaseAppVPNBlocks(tunnelName)
+		return nil
+	}
 	if err == windows.ERROR_SERVICE_DOES_NOT_EXIST {
 		_, notExistsError := conf.LoadFromName(tunnelName)
 		if notExistsError == nil {
@@ -285,6 +375,18 @@ func (s *ManagerService) setAppSelection(name, expectedKey string, apps, offApps
 	cfg.SetAppSelection(apps, vpnOnly)
 	cfg.DisabledApps = offApps
 	cfg.AppRoutingDisabled = disabled
+	if appVPNBlocks[strings.ToLower(name)] != nil {
+		state, err := s.State(name)
+		if err != nil {
+			return err
+		}
+		if state == TunnelStopped {
+			if err := cfg.ValidateAppSelection(); err != nil {
+				return err
+			}
+			return saveOfflineAppSelection(name, cfg, func() error { return cfg.Save(true) })
+		}
+	}
 	return cfg.Save(true)
 }
 
@@ -300,7 +402,7 @@ func (s *ManagerService) changeConfig(name, updatedName string, allowRestart boo
 		if !allowRestart {
 			return false, false, ErrRestartApproval
 		}
-		if err = s.stop(name); err != nil {
+		if err = UninstallTunnel(name); err != nil {
 			return false, false, err
 		}
 		if err = s.WaitForStop(name); err != nil {
@@ -317,9 +419,15 @@ func (s *ManagerService) changeConfig(name, updatedName string, allowRestart boo
 		return false, false, err
 	}
 	if state != TunnelStarted {
+		if !strings.EqualFold(name, updatedName) {
+			releaseAppVPNBlocks(name)
+		}
 		return true, false, nil
 	}
 	err = s.start(updatedName)
+	if err == nil && !strings.EqualFold(name, updatedName) {
+		releaseAppVPNBlocks(name)
+	}
 	return true, err == nil, err
 }
 
@@ -347,8 +455,9 @@ func (s *ManagerService) replaceConfig(name, expectedKey string, updated *conf.C
 	if err = updated.ValidateAppSelection(); err != nil {
 		return false, false, err
 	}
-	if !slices.Equal(current.IncludedApps, updated.IncludedApps) || current.AppRoutingDisabled != updated.AppRoutingDisabled ||
-		!slices.Equal(current.DisabledApps, updated.DisabledApps) {
+	appsChanged := !slices.Equal(current.IncludedApps, updated.IncludedApps) || current.AppRoutingDisabled != updated.AppRoutingDisabled ||
+		!slices.Equal(current.DisabledApps, updated.DisabledApps)
+	if appsChanged {
 		state, err := s.State(name)
 		if err != nil {
 			return false, false, err
@@ -362,7 +471,7 @@ func (s *ManagerService) replaceConfig(name, expectedKey string, updated *conf.C
 		// Keep the canonical name and the storage encryption context.
 		updated.Name = name
 	}
-	return s.changeConfig(name, updated.Name, true, func() error {
+	save := func() error {
 		if err := updated.Save(sameName); err != nil || sameName {
 			return err
 		}
@@ -371,7 +480,13 @@ func (s *ManagerService) replaceConfig(name, expectedKey string, updated *conf.C
 			return errors.Join(err, updated.Delete())
 		}
 		return nil
-	})
+	}
+	if appsChanged {
+		return s.changeConfig(name, updated.Name, true, func() error {
+			return saveOfflineAppSelection(name, updated, save)
+		})
+	}
+	return s.changeConfig(name, updated.Name, true, save)
 }
 
 func (s *ManagerService) setSharedSubnets(name, expectedKey string, subnets []string) error {
@@ -500,7 +615,10 @@ func (s *ManagerService) TestDriverSetup(enable bool) (restart bool, err error) 
 	if s.elevatedToken == 0 {
 		return false, windows.ERROR_ACCESS_DENIED
 	}
-	return appvpndriver.ChangeSetup(enable)
+	if enable {
+		return false, windows.ERROR_NOT_SUPPORTED
+	}
+	return appvpndriver.Rollback()
 }
 
 func (s *ManagerService) ServeConn(reader io.Reader, writer io.Writer) {

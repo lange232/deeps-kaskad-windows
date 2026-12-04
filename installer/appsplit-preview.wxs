@@ -41,6 +41,7 @@
           <File Id="KaskadNotes" Source="kaskad.md"/>
           <File Id="AppRouteNotice" Source="AppRoute-NOTICE.txt"/>
           <File Id="AppRouteLicense" Source="AppRoute-LICENSE-GPL-3.0.txt"/>
+          <File Id="AppRouteSource" Source="IVPN-3.15.15-driver-source.zip"/>
           <File Id="FontsOFL" Source="fonts-OFL.txt"/>
         </Component>
       </Directory></Directory>

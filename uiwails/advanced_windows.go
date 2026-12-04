@@ -88,14 +88,11 @@ func (host *dashboardHost) driverStatusLocked() dashboard.DriverStatus {
 	}
 
 	status := appvpndriver.ReadStatus()
-	installed := vpnOnlyAvailable()
 	disabling := (status.DisablePending || host.driverDisablePending) && (!status.TestModeKnown || status.TestMode)
-	enabling := (status.EnablePending || host.driverEnablePending) && (!status.TestModeKnown || !status.TestMode)
+	enabling := status.EnablePending && (!status.TestModeKnown || !status.TestMode)
 
 	view := dashboard.DriverStatus{
-		SecureBoot:      status.SecureBoot,
-		DriverInstalled: installed,
-		Ready:           status.TestMode && status.CertificateInstalled,
+		SecureBoot: status.SecureBoot,
 	}
 	switch {
 	case status.CertificateInstalled:
@@ -120,31 +117,17 @@ func (host *dashboardHost) driverStatusLocked() dashboard.DriverStatus {
 		view.TestMode = "unknown"
 	}
 
-	blocked := status.SecureBoot && !status.TestMode
-	view.CanSetup = host.isAdmin && installed && !blocked && !view.Ready && !disabling &&
-		!(enabling && status.CertificateInstalled) && host.busy == ""
-	view.CanRollback = host.isAdmin && host.busy == "" &&
-		(status.CertificatePresent || enabling || (status.TestMode && !disabling))
+	legacySetup := status.CertificatePresent || status.EnablePending
+	view.CanRollback = host.isAdmin && host.busy == "" && legacySetup
 	switch {
 	case host.busy == "driver":
 		view.Notice = ktext("Configuring…", "Выполняется настройка…")
-	case enabling || disabling:
+	case disabling:
 		view.Notice = ktext("Restart Windows to apply the change.",
 			"Перезагрузите Windows, чтобы применить настройку.")
-	case !installed:
-		view.Notice = ktext("The test driver is missing from this installation.",
-			"Тестовый драйвер отсутствует в этой установке.")
-	case blocked:
-		view.Notice = ktext("Secure Boot blocks Windows test mode.",
-			"Безопасная загрузка (Secure Boot) блокирует тестовый режим Windows.")
-	case view.Ready:
-		view.Notice = ""
-	case !host.isAdmin:
-		view.Notice = ktext("An administrator account is required to configure the test driver.",
-			"Настроить тестовый драйвер можно из учётной записи администратора.")
-	default:
-		view.Notice = ktext("Setup requires administrator rights and may require restarting Windows.",
-			"Для настройки нужны права администратора. Может потребоваться перезагрузка Windows.")
+	case legacySetup && !host.isAdmin:
+		view.Notice = ktext("Administrator rights are required to undo the old setup.",
+			"Для отмены прежней настройки нужны права администратора.")
 	}
 
 	host.driverStatus = view

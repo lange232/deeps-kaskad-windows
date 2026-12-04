@@ -5,6 +5,8 @@ package ivpnsplit
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"runtime"
 	"syscall"
 
@@ -12,6 +14,22 @@ import (
 )
 
 var errSessionClosed = errors.New("session is closed")
+
+const DriverImage = "ivpn-split-tunnel.sys"
+
+// DriverInstalled checks for the image installed by MSI. The kernel service
+// is created only on first use, so it need not exist yet.
+func DriverInstalled() bool {
+	if runtime.GOARCH != "amd64" {
+		return false
+	}
+	dir, err := windows.GetSystemDirectory()
+	if err != nil {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(dir, "drivers", DriverImage))
+	return err == nil && info.Mode().IsRegular()
+}
 
 // IOCTLError reports a failed driver command. Code is the value passed to
 // DeviceIoControl, exactly as the driver expects it (without CTL_CODE).
@@ -97,22 +115,32 @@ func (s *Session) Apply(cfg Config) error {
 		}
 	}
 
-	seed, err := seedProcesses(images)
-	if err != nil {
-		return errors.Join(fmt.Errorf("collect running applications: %w", err), s.stopAll())
-	}
-	if len(seed) != 0 {
-		// The driver rejects an empty seed buffer; new processes are caught
-		// by the process monitor itself.
-		if err := s.command("seed running processes", ioctlSeedProcesses, seed); err != nil {
-			return errors.Join(err, s.stopAll())
-		}
+	if err := s.seedProcesses(images); err != nil {
+		return errors.Join(err, s.stopAll())
 	}
 
 	if err := s.command("start split tunnel", ioctlStartSplit, nil); err != nil {
 		return errors.Join(err, s.stopAll())
 	}
 	return nil
+}
+
+// UpdateAddresses changes the redirect targets without removing filters or
+// restarting the process monitor.
+func (s *Session) UpdateAddresses(cfg Config) error {
+	addresses, err := cfg.encodeAddresses()
+	if err != nil {
+		return err
+	}
+	return s.command("update addresses", ioctlSetAddresses, addresses[:])
+}
+
+// Block keeps the filters and process monitor active but clears their redirect
+// targets. IVPN's authorization callouts block tracked processes when their
+// address family has no redirect target.
+func (s *Session) Block() error {
+	var addresses [addressConfigSize]byte
+	return s.command("block selected processes", ioctlSetAddresses, addresses[:])
 }
 
 // State returns the current driver state.

@@ -103,10 +103,9 @@ func configureInterface(family winipcfg.AddressFamily, conf *conf.Config, tun *t
 	if vpnOnly {
 		// Only sockets bound to the tunnel source should need this high-cost
 		// default route. AllowedIPs still applies inside WireGuard. With every
-		// application switched off there are no such sockets, so no route is
-		// installed and nothing is captured by the tunnel.
+		// application switched off, install only the explicit shared routes.
 		subnets := conf.EffectiveSharedSubnets()
-		if len(conf.ActiveApps()) == 0 && len(subnets) == 0 {
+		if len(conf.ActiveApps()) == 0 {
 			haveV4Address, haveV6Address = false, false
 		}
 		if haveV4Address {
