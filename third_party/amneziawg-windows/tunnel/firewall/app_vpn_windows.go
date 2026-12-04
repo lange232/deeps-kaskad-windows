@@ -15,6 +15,14 @@ var appVPNGuardLayer = windows.GUID{Data1: 0x18407eee, Data2: 0x56ef, Data3: 0x4
 var appVPNNextHop = windows.GUID{Data1: 0x93ae8f5b, Data2: 0x7f6f, Data3: 0x4719, Data4: [8]byte{0x98, 0xc8, 0x14, 0xe9, 0x74, 0x29, 0xef, 0x04}}
 var appVPNArrival = windows.GUID{Data1: 0x618a9b6d, Data2: 0x386b, Data3: 0x4136, Data4: [8]byte{0xad, 0x6e, 0xb5, 0x15, 0x87, 0xcf, 0xb1, 0xcd}}
 
+// The IVPN split-tunnel driver rewrites bind(0.0.0.0) at these layers, which
+// breaks loopback for the selected applications (CASC, game launchers). A
+// hard permit with the same weight stops the driver's callout from modifying
+// the bind request; the connect redirect still selects the tunnel for
+// non-local destinations.
+var appVPNBindV4 = windows.GUID{Data1: 0x66978cad, Data2: 0xc704, Data3: 0x42ac, Data4: [8]byte{0x86, 0xac, 0x7c, 0x1a, 0x23, 0x1b, 0xd2, 0x53}}
+var appVPNBindV6 = windows.GUID{Data1: 0xbef02c9c, Data2: 0x606b, Data3: 0x4536, Data4: [8]byte{0x8c, 0x26, 0x1c, 0x2f, 0xc7, 0xb6, 0x31, 0xd4}}
+
 // AppVPNRules owns a dynamic WFP session. Its filters disappear when the
 // owner exits, including when Windows Installer stops the manager.
 type AppVPNRules struct {
@@ -69,6 +77,12 @@ func InstallAppVPNRules(paths []string, luid uint64) (*AppVPNRules, error) {
 					continue
 				}
 				return fmt.Errorf("install VPN-only rules for %q: %w", path, err)
+			}
+			if err := addAppBindPermits(session, path); err != nil {
+				return fmt.Errorf("install loopback bind permits for %q: %w", path, err)
+			}
+			if err := addAppLoopbackPermits(session, path); err != nil {
+				return fmt.Errorf("install loopback permits for %q: %w", path, err)
 			}
 		}
 		return nil
@@ -137,6 +151,113 @@ func addAppVPNFilters(session uintptr, path string, ownAppID *wtFwpByteBlob, lui
 		if luid != 0 {
 			conditions[1].fieldKey = layer.interfaceKey
 		}
+		if err := fwpmFilterAdd0(session, &filter, 0, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addAppBindPermits installs a hard permit at the bind-redirect layers. The
+// IVPN driver's callout checks FWPS_RIGHT_ACTION_WRITE and skips its bind
+// rewrite when an earlier filter already produced a hard permit, so loopback
+// stays available while the connect redirect still selects the tunnel.
+func addAppBindPermits(session uintptr, path string) error {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	var appID *wtFwpByteBlob
+	if err := fwpmGetAppIdFromFileName0(name, unsafe.Pointer(&appID)); err != nil {
+		return err
+	}
+	defer fwpmFreeMemory0(unsafe.Pointer(&appID))
+
+	display, err := createWtFwpmDisplayData0("DEEPS KASKAD loopback bind permit", path)
+	if err != nil {
+		return err
+	}
+	condition := wtFwpmFilterCondition0{
+		fieldKey:  cFWPM_CONDITION_ALE_APP_ID,
+		matchType: cFWP_MATCH_EQUAL,
+		conditionValue: wtFwpConditionValue0{
+			_type: cFWP_BYTE_BLOB_TYPE,
+			value: uintptr(unsafe.Pointer(appID)),
+		},
+	}
+	// The split-tunnel driver uses an FWP_UINT64 weight of MAXUINT64; an
+	// FWP_UINT8 weight would always lose inside the same layer.
+	var maximum uint64 = ^uint64(0)
+	filter := wtFwpmFilter0{
+		displayData:         *display,
+		flags:               cFWPM_FILTER_FLAG_CLEAR_ACTION_RIGHT,
+		subLayerKey:         appVPNGuardLayer,
+		weight:              wtFwpValue0{_type: cFWP_UINT64, value: uintptr(unsafe.Pointer(&maximum))},
+		numFilterConditions: 1,
+		filterCondition:     &condition,
+		action:              wtFwpmAction0{_type: cFWP_ACTION_PERMIT},
+	}
+	for _, layer := range [...]windows.GUID{appVPNBindV4, appVPNBindV6} {
+		filter.layerKey = layer
+		if err := fwpmFilterAdd0(session, &filter, 0, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addAppLoopbackPermits keeps the selected application's local sockets
+// working. The kill-switch blocks all of its traffic outside the tunnel, and
+// loopback has no tunnel interface, so without this hard permit CASC and game
+// socket pairs fail with access denied.
+func addAppLoopbackPermits(session uintptr, path string) error {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	var appID *wtFwpByteBlob
+	if err := fwpmGetAppIdFromFileName0(name, unsafe.Pointer(&appID)); err != nil {
+		return err
+	}
+	defer fwpmFreeMemory0(unsafe.Pointer(&appID))
+	display, err := createWtFwpmDisplayData0("DEEPS KASKAD loopback permit", path)
+	if err != nil {
+		return err
+	}
+	conditions := []wtFwpmFilterCondition0{
+		{
+			fieldKey:  cFWPM_CONDITION_ALE_APP_ID,
+			matchType: cFWP_MATCH_EQUAL,
+			conditionValue: wtFwpConditionValue0{
+				_type: cFWP_BYTE_BLOB_TYPE,
+				value: uintptr(unsafe.Pointer(appID)),
+			},
+		},
+		{
+			fieldKey:  cFWPM_CONDITION_FLAGS,
+			matchType: cFWP_MATCH_FLAGS_ALL_SET,
+			conditionValue: wtFwpConditionValue0{
+				_type: cFWP_UINT32,
+				value: uintptr(cFWP_CONDITION_FLAG_IS_LOOPBACK),
+			},
+		},
+	}
+	filter := wtFwpmFilter0{
+		displayData:         *display,
+		flags:               cFWPM_FILTER_FLAG_CLEAR_ACTION_RIGHT,
+		subLayerKey:         appVPNGuardLayer,
+		weight:              filterWeight(15),
+		numFilterConditions: uint32(len(conditions)),
+		filterCondition:     &conditions[0],
+		action:              wtFwpmAction0{_type: cFWP_ACTION_PERMIT},
+	}
+	for _, layer := range [...]windows.GUID{
+		cFWPM_LAYER_ALE_AUTH_CONNECT_V4,
+		cFWPM_LAYER_ALE_AUTH_CONNECT_V6,
+		cFWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4,
+		cFWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6,
+	} {
+		filter.layerKey = layer
 		if err := fwpmFilterAdd0(session, &filter, 0, nil); err != nil {
 			return err
 		}
