@@ -301,6 +301,7 @@
     width: 100%; max-width: 1040px; margin: 0 auto;
   }
   #dashboardView[hidden], #advancedView[hidden], #devicesView[hidden] { display: none; }
+  #advancedView { flex: 1 1 auto; min-height: 0; }
   #advancedNotice:empty { display: none; }
   #banners:empty { display: none; }
   #dashboardView { gap: 16px; }
@@ -769,10 +770,14 @@
   .detail-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 14px; }
   #advDriverBody { padding: 12px; gap: 4px; }
   #advDriverBody .detail-actions { margin-top: 10px; }
+  #advLog {
+    display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0;
+  }
   .log {
     margin: 0; padding: 12px 14px;
     border-bottom-left-radius: var(--ui-radius-lg);
-    border-bottom-right-radius: var(--ui-radius-lg); min-height: 340px; max-height: 62vh;
+    border-bottom-right-radius: var(--ui-radius-lg);
+    flex: 1 1 auto; min-height: 340px;
     overflow: auto; background: var(--ui-bg-deep); color: var(--ui-text-muted);
     font: 12px/1.45 var(--ui-font-mono);
     white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
