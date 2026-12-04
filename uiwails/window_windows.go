@@ -112,6 +112,12 @@ func createWindow(app *application.App, holder *windowHolder, logger *slog.Logge
 			MinHeight:        windowLimits.MinHeight,
 			BackgroundColour: application.NewRGB(0x16, 0x16, 0x16),
 			InitialPosition:  application.WindowCentered,
+			Frameless:        true,
+			Windows: application.WindowsWindow{
+				Theme:                      application.Dark,
+				NonClientRegionSupport:     true,
+				WebView2CompositionHosting: true,
+			},
 		}
 		if !placement.Centered {
 			options.InitialPosition = application.WindowXY
@@ -119,12 +125,6 @@ func createWindow(app *application.App, holder *windowHolder, logger *slog.Logge
 		}
 
 		window := app.Window.NewWithOptions(options)
-		// DWM forgets the dark frame when the window is first shown, so the
-		// attribute is applied again on every show.
-		window.OnWindowEvent(events.Common.WindowShow, func(*application.WindowEvent) {
-			darkTitleBar(window, logger)
-		})
-		darkTitleBar(window, logger)
 		geometry := &geometryStore{window: window, logger: logger}
 		holder.set(window, geometry)
 		geometry.track()

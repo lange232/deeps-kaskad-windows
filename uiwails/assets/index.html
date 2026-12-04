@@ -200,6 +200,7 @@
   html, body { height: 100%; margin: 0; }
   html { font-size: var(--ui-fs-md); }
   body {
+    display: flex; flex-direction: column; overflow: hidden;
     background: var(--ui-bg-base);
     color: var(--ui-text-base);
     font: var(--ui-fw-regular) var(--ui-fs-md)/var(--ui-lh-large) var(--ui-font-sans);
@@ -224,31 +225,49 @@
     }
   }
 
-  /* ── Shell and sidebar ───────────────────────────────────────────── */
-  .shell { display: flex; height: 100vh; overflow: hidden; }
+  /* ── Window header, shell and sidebar ─────────────────────────────── */
+  .window-header {
+    display: flex; align-items: stretch; flex: none; height: 40px;
+    background: var(--ui-bg-base);
+    padding-left: 10px; user-select: none;
+  }
+  .nav { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; }
+  .nav::-webkit-scrollbar { display: none; }
+  button.nav-item {
+    flex: none; height: 30px; padding: 0 12px;
+    border: 0; border-radius: var(--ui-radius-md); background: transparent;
+    color: var(--ui-text-muted); font-weight: var(--ui-fw-medium); box-shadow: none; white-space: nowrap;
+  }
+  button.nav-item.active {
+    background: var(--ui-bg-layer-2); color: var(--ui-text-base);
+  }
+  /* The tabs are outside this region so they remain clickable. */
+  .window-drag {
+    flex: 1; min-width: 24px;
+    --wails-non-client-region: caption;
+    --wails-draggable: drag;
+    app-region: drag;
+  }
+  .window-controls { display: flex; flex: none; }
+  button.window-control {
+    display: grid; place-items: center; width: 46px; height: 100%; padding: 0;
+    border: 0; border-radius: 0; box-shadow: none; background: transparent;
+  }
+  .window-control:focus-visible, .nav-item:focus-visible { outline-offset: -2px; }
+  .window-control svg { width: 12px; height: 12px; fill: none; stroke: currentColor; }
+  #windowMinimize { --wails-non-client-region: minimize; }
+  #windowMaximize { --wails-non-client-region: maximize; }
+  #windowClose { --wails-non-client-region: close; }
+  button#windowClose:hover { background: #c42b1c; color: #fff; }
+  #windowMaximize:not(.maximized) .restore-icon, #windowMaximize.maximized .maximize-icon { display: none; }
+
+  .shell { display: flex; flex: 1; min-height: 0; overflow: hidden; }
   .sidebar {
     width: 216px; flex: none;
     background: var(--ui-bg-base);
     border-right: 1px solid var(--ui-border-muted);
     display: flex; flex-direction: column; gap: 2px;
     padding: 16px 10px; overflow-y: auto;
-  }
-  .brand-sub {
-    color: var(--ui-text-faint); font-size: var(--ui-fs-2xs);
-    letter-spacing: 0.1em; text-transform: uppercase; padding: 0 10px;
-  }
-  .nav { display: flex; flex-direction: column; gap: 2px; }
-  .nav-item {
-    display: flex; align-items: center; height: 30px; padding: 0 10px;
-    border: 0; border-radius: var(--ui-radius-md); background: transparent;
-    color: var(--ui-text-muted); font-size: var(--ui-fs-sm);
-    font-weight: var(--ui-fw-regular); text-align: left;
-    box-shadow: none; transition: background-color 85ms ease-out, color 85ms ease-out;
-  }
-  .nav-item:hover:not(.active) { background: var(--ui-overlay-hover); color: var(--ui-text-base); }
-  .nav-item.active {
-    background: var(--ui-bg-layer-2); color: var(--ui-text-base);
-    font-weight: var(--ui-fw-medium);
   }
   .side-label {
     color: var(--ui-text-faint); font-size: var(--ui-fs-2xs);
@@ -261,10 +280,7 @@
     display: flex; flex-direction: column; gap: 1px; margin-top: 2px;
     max-height: 42vh; overflow-y: auto;
   }
-  /* The tunnel list is a dropdown in the narrow toolbar. */
-  .side-primary { display: none; }
-  .side-primary select { width: 220px; min-width: 180px; max-width: 46vw; }
-  .side-account-btn { display: none; }
+  .narrow-controls-slot { display: none; }
   .side-tunnel {
     display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px;
     border: 0; border-radius: var(--ui-radius-md); background: transparent;
@@ -276,7 +292,7 @@
   .side-tunnel .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .side-account {
     display: flex; flex-direction: column; gap: 2px;
-    margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--ui-border-muted);
+    margin-top: 12px; padding-top: 12px;
   }
   .account-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 10px; }
   .account-head .side-label { margin: 0; padding: 0; }
@@ -302,7 +318,6 @@
   }
   #dashboardView[hidden], #advancedView[hidden], #devicesView[hidden] { display: none; }
   #advancedView { flex: 1 1 auto; min-height: 0; }
-  #advancedView > .subtabs { flex-shrink: 0; }
   #advancedNotice:empty { display: none; }
   #banners:empty { display: none; }
   #dashboardView { gap: 16px; }
@@ -328,16 +343,19 @@
     border-radius: var(--ui-radius-lg);
     background: var(--ui-bg-layer-1);
   }
-  /* Scrolled down: only the name and the two actions stay. */
+  .hero-summary { min-width: 0; }
+  /* Scrolled down: keep the tunnel and its controls in one row. */
   .hero.compact {
     align-items: center; gap: 12px; padding: 8px 14px;
     box-shadow: 0 6px 16px 0 var(--ui-a-dark-30);
   }
-  .hero.compact > div:first-child {
+  .hero.compact .hero-summary {
     display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0;
   }
+  .hero.compact .hero-identity { flex: 1; min-width: 0; }
+  .hero.compact .hero-details { display: contents; }
   .hero.compact h1 {
-    order: 0; flex: 1; min-width: 0; margin: 0;
+    margin: 0;
     font-size: var(--ui-fs-md); line-height: var(--ui-lh-compact);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
@@ -581,6 +599,25 @@
   .group-members > .row { padding-left: 10px; }
   .group-members > .row:last-child { border-bottom: 1px solid var(--ui-border-muted); }
   .group-subhead { margin: 10px 12px 2px; }
+  /* Rare actions stay out of the way until the row is used. The reserved
+     space and keyboard focus keep the layout and tab order stable. An active
+     pin stays visible: it shows which exit is selected. */
+  button.row-action { opacity: 0; pointer-events: none; }
+  .row:hover button.row-action, .row:focus-within button.row-action,
+  button.row-action:focus-visible, button.row-action[aria-expanded="true"],
+  button.row-action.on {
+    opacity: 1; pointer-events: auto;
+  }
+  .app-row-menu {
+    position: fixed; inset: auto; margin: 0; min-width: 144px; padding: 4px;
+    background: var(--ui-bg-layer-2); color: var(--ui-text-base);
+    border: 1px solid var(--ui-border-muted); border-radius: var(--ui-radius-md);
+    box-shadow: var(--ui-shadow-floating);
+  }
+  .app-row-menu > button {
+    display: flex; width: 100%; justify-content: flex-start;
+  }
+  .app-row-menu > .danger { color: var(--ui-state-danger-fg); }
   /* Devices: the row selects, the actions row belongs to the selection. */
   .device-row {
     width: 100%; height: auto; justify-content: flex-start; text-align: left;
@@ -787,6 +824,9 @@
   #dashboardTabs .subtab:focus-visible { outline-offset: -2px; }
 
   /* ── Advanced layout ─────────────────────────────────────────────── */
+  .advanced-toolbar { display: flex; align-items: center; flex-shrink: 0; gap: 8px; }
+  .advanced-toolbar > .subtabs { flex: 1; min-width: 0; }
+  .advanced-toolbar .subtab { flex: none; white-space: nowrap; }
   .adv-details { padding: 12px 14px; min-width: 0; }
   .detail-grid { display: grid; grid-template-columns: 104px 1fr; gap: 6px 10px; font-size: var(--ui-fs-sm); }
   .detail-grid dt { color: var(--ui-text-muted); }
@@ -891,41 +931,60 @@
   .muted { color: var(--ui-text-muted); }
   .accent { color: var(--ui-text-accent); }
 
-  /* ── Narrow window: the sidebar becomes a toolbar ────────────────── */
+  /* ── Narrow window: move the sidebar controls into the current view ── */
   @media (max-width: 860px) {
-    .shell { flex-direction: column; }
-    .sidebar {
-      width: auto; flex-direction: row; align-items: center; flex-wrap: nowrap;
-      gap: 12px; padding: 8px 12px; border-right: 0;
-      border-bottom: 1px solid var(--ui-border-muted);
-      overflow-x: auto; overflow-y: hidden;
+    .sidebar { display: none; }
+    .narrow-controls-slot { display: block; min-width: 0; }
+    .secondary-controls-slot { flex: 0 1 232px; max-width: 42%; }
+    .narrow-controls { display: flex; align-items: center; gap: 8px; }
+    #tunnelSelect { flex: 1; width: 0; min-width: 0; background-color: var(--ui-bg-layer-2); text-overflow: ellipsis; }
+    #panelAccountButton { flex: none; }
+    .hero {
+      display: grid; grid-template-columns: minmax(0, 1fr) min(34%, 200px);
+      grid-template-areas: "picker connect" "details traffic"; gap: 8px 12px;
     }
-    .brand-sub { flex: none; margin: 0; padding: 0; }
-    .side-account, .side-label, .side-tunnels, .spacer { display: none; }
-    .side-primary { display: flex; flex: 1; min-width: 0; }
-    .side-primary select { width: 100%; min-width: 130px; max-width: 220px; }
-    .side-account-btn { display: inline-flex; flex: none; }
-    .nav { flex-direction: row; gap: 2px; flex: none; }
-    .nav-item { padding: 0 12px; white-space: nowrap; }
-    .nav-item.active { background: var(--ui-bg-layer-2); }
+    .hero.compact { grid-template-areas: "picker connect"; }
+    .hero .hero-summary, .hero .hero-actions,
+    .hero.compact .hero-summary, .hero.compact .hero-actions { display: contents; }
+    .hero-identity { grid-area: picker; min-width: 0; }
+    #tunnelTitle { display: none; }
+    .hero-details { grid-area: details; min-width: 0; }
+    .hero.compact .hero-details { display: none; }
+    #connectBtn { grid-area: connect; }
+    .hero-traffic { grid-area: traffic; width: 100%; }
+    #heroControls #tunnelSelect, #heroControls #panelAccountButton { height: 40px; }
+    #heroControls #panelAccountButton { width: 40px; }
+    .hero.compact #heroControls #tunnelSelect, .hero.compact #heroControls #panelAccountButton { height: 32px; }
+    .hero.compact #heroControls #panelAccountButton { width: 32px; }
     .content { --content-pad-top: 16px; padding: var(--content-pad-top) 16px 16px; gap: 16px; }
   }
 </style>
 </head>
 <body>
+<header class="window-header">
+  <nav class="nav" id="mainNav" aria-label="Sections">
+    <button class="nav-item active" data-action="show-dashboard" id="navDashboard" aria-current="page">Home</button>
+    <button class="nav-item" data-action="show-devices" id="navDevices">Devices</button>
+    <button class="nav-item" data-action="show-advanced" id="navAdvanced">Advanced</button>
+  </nav>
+  <div class="window-drag" id="windowDrag" aria-hidden="true"></div>
+  <div class="window-controls" id="windowControls" hidden>
+    <button class="window-control" id="windowMinimize" aria-label="Minimize" title="Minimize">
+      <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 6h10"/></svg>
+    </button>
+    <button class="window-control" id="windowMaximize" aria-label="Maximize" title="Maximize">
+      <svg class="maximize-icon" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9"/></svg>
+      <svg class="restore-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 3.5v-2h6v6h-2"/><rect x="1.5" y="3.5" width="7" height="7"/></svg>
+    </button>
+    <button class="window-control" id="windowClose" aria-label="Close" title="Close">
+      <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m1.5 1.5 9 9m0-9-9 9"/></svg>
+    </button>
+  </div>
+</header>
 <div class="shell">
   <aside class="sidebar">
-    <nav class="nav" id="mainNav">
-      <button class="nav-item active" data-action="show-dashboard" id="navDashboard">Dashboard</button>
-      <button class="nav-item" data-action="show-devices" id="navDevices">Devices</button>
-      <button class="nav-item" data-action="show-advanced" id="navAdvanced">Advanced</button>
-    </nav>
     <div class="side-label" id="sidebarTunnelsLabel">TUNNELS</div>
     <div class="side-tunnels" id="sidebarTunnels"></div>
-    <div class="side-primary" id="sidePrimary" hidden>
-      <select id="tunnelSelect" aria-label="Tunnel"></select>
-    </div>
-    <button class="icon quiet side-account-btn" id="sideAccount" data-action="open-signin">—</button>
     <div class="spacer"></div>
     <div class="side-account" id="accountBlock">
       <div class="account-head">
@@ -943,12 +1002,22 @@
     <div id="dashboardView">
     <div class="dashboard-header">
     <section class="hero">
-      <div style="min-width:0">
-        <h1 id="tunnelTitle">—</h1>
-        <div class="status"><span class="dot" id="statusDot"></span><span class="status-main" id="statusText">—</span><button class="icon quiet" id="refreshBtn" aria-label="Refresh">—</button></div>
-        <div class="meta" id="exitSummary"></div>
-        <div class="meta" id="handshake"></div>
-        <div class="note" id="primaryNote"></div>
+      <div class="hero-summary">
+        <div class="hero-identity">
+          <h1 id="tunnelTitle">—</h1>
+          <div class="narrow-controls-slot" id="heroControls">
+            <div class="narrow-controls" id="narrowControls">
+              <select id="tunnelSelect" aria-label="Tunnel" disabled></select>
+              <button class="icon md" id="panelAccountButton" data-action="open-signin">—</button>
+            </div>
+          </div>
+        </div>
+        <div class="hero-details">
+          <div class="status"><span class="dot" id="statusDot"></span><span class="status-main" id="statusText">—</span><button class="icon quiet" id="refreshBtn" aria-label="Refresh">—</button></div>
+          <div class="meta" id="exitSummary"></div>
+          <div class="meta" id="handshake"></div>
+          <div class="note" id="primaryNote"></div>
+        </div>
       </div>
       <div class="hero-actions">
         <button class="primary" id="connectBtn">—</button>
@@ -1025,16 +1094,20 @@
       <div class="section-head">
         <div class="section-title" id="devicesTitle">DEVICES</div>
         <span class="hint" id="devicesHint" tabindex="0" role="img" aria-label="?">?</span>
+        <div class="narrow-controls-slot secondary-controls-slot" id="devicesControls"></div>
         <button class="icon md" data-action="add-device" id="deviceAdd">—</button>
       </div>
       <div class="section-body" id="devicesBody"></div>
       <div class="note" id="devicesNote"></div>
     </div>
     <div id="advancedView" hidden>
-      <div class="subtabs">
-        <button class="subtab active" data-action="advanced-tunnels" id="tabTunnels">Tunnels</button>
-        <button class="subtab" data-action="advanced-log" id="tabLog">Log</button>
-        <button class="subtab" data-action="advanced-driver" id="tabDriver">Test driver</button>
+      <div class="advanced-toolbar">
+        <div class="subtabs">
+          <button class="subtab active" data-action="advanced-tunnels" id="tabTunnels">Tunnels</button>
+          <button class="subtab" data-action="advanced-log" id="tabLog">Log</button>
+          <button class="subtab" data-action="advanced-driver" id="tabDriver">Test driver</button>
+        </div>
+        <div class="narrow-controls-slot secondary-controls-slot" id="advancedControls"></div>
       </div>
       <div id="advancedNotice"></div>
 
@@ -1068,6 +1141,11 @@
       </section>
     </div>
   </main>
+</div>
+
+<div class="app-row-menu" id="appRowMenu" popover="auto" role="menu">
+  <button class="quiet" id="appRowEdit" type="button" role="menuitem" tabindex="-1">Edit</button>
+  <button class="quiet danger" id="appRowRemove" type="button" role="menuitem" tabindex="-1">Remove</button>
 </div>
 
 <dialog id="signInDialog">
@@ -1194,7 +1272,8 @@ let signInForm = {server: '', email: '', password: '', touched: false};
 
 function editingControl() {
   const active = document.activeElement;
-  return !!active && ['SELECT', 'INPUT', 'TEXTAREA'].includes(active.tagName);
+  return !!appMenuTrigger ||
+    (!!active && ['SELECT', 'INPUT', 'TEXTAREA'].includes(active.tagName));
 }
 
 function t(en, ru) {
@@ -1223,6 +1302,7 @@ const icons = {
   check: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5"/></svg>',
   pencil: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.2 2.6 13.4 4.8 5.2 13H3v-2.2z"/></svg>',
   trash: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.7 4.5l.5 8.5h5.6l.5-8.5M6.8 7v3.5M9.2 7v3.5"/></svg>',
+  more: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h.1M8 8h.1M13 8h.1" stroke-width="2.4"/></svg>',
   pin: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14s4.5-4.3 4.5-7A4.5 4.5 0 0 0 3.5 7C3.5 9.7 8 14 8 14z"/><circle cx="8" cy="6.9" r="1.6"/></svg>',
   chart: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13V9M6.3 13V5M9.7 13V7.5M13 13V3.5"/></svg>',
   import: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7M5 7l3 3 3-3M3 13h10"/></svg>',
@@ -1342,13 +1422,11 @@ function renderNav() {
   ]);
   if (signature === navSignature) return;
   navSignature = signature;
-  $('navDashboard').textContent = t('Dashboard', 'Панель');
+  $('navDashboard').textContent = t('Home', 'Главная');
   $('navAdvanced').textContent = t('Advanced', 'Дополнительно');
   $('navDevices').textContent = t('Devices', 'Устройства');
-  $('navDashboard').classList.toggle('active', view === 'dashboard');
-  $('navAdvanced').classList.toggle('active', view === 'advanced');
-  $('navDevices').classList.toggle('active', view === 'devices');
   $('mainNav').setAttribute('aria-label', t('Sections', 'Разделы'));
+  renderWindowControls();
   $('sidebarTunnelsLabel').textContent = t('TUNNELS', 'ТУННЕЛИ');
   const host = $('sidebarTunnels');
   const scroll = host.scrollTop;
@@ -1368,6 +1446,18 @@ function renderNav() {
     host.appendChild(button);
   }
   host.scrollTop = scroll;
+}
+
+function renderWindowControls() {
+  const maximize = $('windowMaximize');
+  for (const [button, label] of [
+    [$('windowMinimize'), t('Minimize', 'Свернуть')],
+    [maximize, maximize.classList.contains('maximized') ? t('Restore', 'Восстановить') : t('Maximize', 'Развернуть')],
+    [$('windowClose'), t('Close', 'Закрыть')],
+  ]) {
+    button.setAttribute('aria-label', label);
+    button.title = label;
+  }
 }
 
 // applyView makes the frontend-owned view state authoritative on every
@@ -1459,12 +1549,19 @@ function applyView() {
   $('dashboardView').hidden = view !== 'dashboard';
   $('advancedView').hidden = view !== 'advanced';
   $('devicesView').hidden = view !== 'devices';
+  const controls = $('narrowControls');
+  const slot = $({dashboard: 'heroControls', devices: 'devicesControls', advanced: 'advancedControls'}[view]);
+  if (controls.parentElement !== slot) slot.appendChild(controls);
   $('advTunnels').hidden = advancedTab !== 'tunnels';
   $('advLog').hidden = advancedTab !== 'log';
   $('advDriver').hidden = advancedTab !== 'driver';
-  $('navDashboard').classList.toggle('active', view === 'dashboard');
-  $('navAdvanced').classList.toggle('active', view === 'advanced');
-  $('navDevices').classList.toggle('active', view === 'devices');
+  for (const [id, section] of [['navDashboard', 'dashboard'], ['navDevices', 'devices'], ['navAdvanced', 'advanced']]) {
+    const button = $(id);
+    const selected = view === section;
+    button.classList.toggle('active', selected);
+    if (selected) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
   $('tabTunnels').classList.toggle('active', advancedTab === 'tunnels');
   $('tabLog').classList.toggle('active', advancedTab === 'log');
   $('tabDriver').classList.toggle('active', advancedTab === 'driver');
@@ -1497,6 +1594,7 @@ function captureFocus() {
     id: node.id || '',
     action: node.dataset ? node.dataset.action || '' : '',
     name: node.dataset ? node.dataset.name || '' : '',
+    path: node.dataset ? node.dataset.path || '' : '',
     index: node.dataset ? node.dataset.index || '' : '',
   };
 }
@@ -1508,6 +1606,7 @@ function restoreFocus(focus) {
   if (!node && focus.action) {
     node = Array.from(document.querySelectorAll('[data-action="' + focus.action + '"]'))
       .find((candidate) => (candidate.dataset.name || '') === focus.name &&
+        (candidate.dataset.path || '') === focus.path &&
         (candidate.dataset.index || '') === focus.index) || null;
   }
   if (node && typeof node.focus === 'function') {
@@ -1793,18 +1892,13 @@ function renderBanners() {
 }
 
 function renderTunnelPicker() {
-  const wrap = $('sidePrimary');
   const select = $('tunnelSelect');
   select.setAttribute('aria-label', t('Tunnel', 'Туннель'));
-  const tunnels = (state && state.tunnels) || [];
-  wrap.hidden = !tunnels.length;
+  const tunnels = state.tunnels || [];
 
   // The menu lists tunnels only. This PC's panel profile is one of them: while
   // signed in it switches to panel mode, otherwise it is a local profile.
-  const options = [];
-  if (tunnels.length) {
-    options.push(['', t('Choose a tunnel', 'Выберите туннель')]);
-  }
+  const options = [['', tunnels.length ? t('Choose a tunnel', 'Выберите туннель') : t('No tunnels', 'Нет туннелей')]];
   for (const tunnel of tunnels) {
     options.push([state.signedIn && tunnel.own ? 'panel' : 'local:' + tunnel.name, tunnel.name]);
   }
@@ -1821,22 +1915,30 @@ function renderTunnelPicker() {
     }
   }
 
-  const desired = state.mode === 'panel'
+  const desired = state.mode === 'panel' && state.signedIn
     ? 'panel'
     : (state.primary.selected ? 'local:' + state.primary.selected : '');
-  if (options.some(([value]) => value === desired) && select.value !== desired) {
-    select.value = desired;
-  }
-  select.disabled = busy();
-  select.onchange = () => {
-    const value = select.value;
-    // A focused select defers page rendering; release focus so the new
-    // primary is visible straight away.
-    select.blur();
-    if (value === 'panel') return post('/api/primary', {source: 'panel'});
-    return post('/api/primary', {source: 'local', name: value.replace(/^local:/, '')});
-  };
+  const selected = options.find(([value]) => value === desired) || options[0];
+  if (select.value !== selected[0]) select.value = selected[0];
+  select.title = selected[1];
+  select.disabled = !tunnels.length || busy();
 }
+
+$('tunnelSelect').addEventListener('change', (event) => {
+  const select = event.currentTarget;
+  const value = select.value;
+  if (!value) return;
+  // A focused select defers page rendering; release focus so the new
+  // primary is visible straight away.
+  select.blur();
+  run(async () => {
+    try {
+      await post('/api/primary', value === 'panel' ? {source: 'panel'} : {source: 'local', name: value.slice('local:'.length)});
+    } finally {
+      renderTunnelPicker();
+    }
+  });
+});
 
 function sectionShell(body, section, emptyText) {
   clear(body);
@@ -1862,7 +1964,7 @@ function sectionShell(body, section, emptyText) {
 
 function renderAccount() {
   $('accountTitle').textContent = t('PANEL ACCOUNT', 'АККАУНТ ПАНЕЛИ');
-  paintIcon($('sideAccount'), 'user', t('Panel account', 'Аккаунт панели'));
+  paintIcon($('panelAccountButton'), 'user', t('Panel account', 'Аккаунт панели'));
   $('accountEmail').textContent = state.signedIn ? (state.email || '—') : t('Not signed in', 'Вход не выполнен');
   $('accountSession').textContent = state.signedIn ? sessionText() : '';
   const sideIn = $('sideSignIn');
@@ -2638,12 +2740,12 @@ function renderExits() {
     main.appendChild(el('div', 'row-meta', exitMeta(row)));
     item.appendChild(main);
     const actions = el('div', 'row-actions');
-    const pin = iconButton('pin', row.pin === 'pinned' || row.pin === 'willPin' ? t('Unpin', 'Открепить') : t('Pin', 'Закрепить'), 'small pin' + (row.pin === 'pinned' || row.pin === 'willPin' ? ' on' : ''));
+    const pin = iconButton('pin', row.pin === 'pinned' || row.pin === 'willPin' ? t('Unpin', 'Открепить') : t('Pin', 'Закрепить'), 'small pin row-action' + (row.pin === 'pinned' || row.pin === 'willPin' ? ' on' : ''));
     pin.dataset.action = 'pin-exit';
     pin.dataset.id = String(row.id);
     pin.disabled = busy() || !state.exits.editable;
     actions.appendChild(pin);
-    const up = el('button', 'small', '↑');
+    const up = el('button', 'small row-action', '↑');
     up.dataset.action = 'move-exit';
     up.dataset.id = String(row.id);
     up.dataset.delta = '-1';
@@ -2793,6 +2895,7 @@ function appIcon(path, size) {
 }
 
 function renderApps() {
+  closeAppRowMenu();
   $('appsTitle').textContent = t('APPLICATIONS', 'ПРИЛОЖЕНИЯ');
   setHint('appsHint', state.apps.canApplyLive
     ? t('Apply updates the list without reconnecting. Child processes of selected apps may connect directly, and open connections may drop.',
@@ -2854,13 +2957,13 @@ function renderApps() {
     body.appendChild(renderAppGroup(group, list, expanded));
     if (expanded && list.length > 0) {
       const wrap = el('div', 'group-members');
-      for (const row of list) appendAppRow(wrap, row, rows.indexOf(row));
+      for (const row of list) appendAppRow(wrap, row);
       body.appendChild(wrap);
     }
   }
   if (loose.length > 0) {
     if (groups.length > 0) body.appendChild(el('div', 'subhead group-subhead', t('Ungrouped', 'Без группы')));
-    for (const row of loose) appendAppRow(body, row, rows.indexOf(row));
+    for (const row of loose) appendAppRow(body, row);
   }
 }
 
@@ -2900,24 +3003,14 @@ function renderAppGroup(group, members, expanded) {
   toggle.dataset.name = group.name;
   toggle.dataset.enabled = allOn ? '0' : '1';
   toggle.disabled = busy() || !state.apps.editable || members.length === 0;
-  const edit = iconButton('pencil', t('Edit group', 'Изменить группу'), 'small');
-  edit.dataset.action = 'edit-group';
-  edit.dataset.name = group.name;
-  edit.disabled = busy() || !state.apps.editable;
-  const remove = iconButton('trash', t('Delete group', 'Удалить группу'), 'small danger');
-  remove.dataset.action = 'delete-group';
-  remove.dataset.name = group.name;
-  remove.disabled = busy() || !state.apps.editable;
-  actions.appendChild(toggle);
-  actions.appendChild(edit);
-  actions.appendChild(remove);
+  actions.append(appRowMenuButton(group.name, {name: group.name}), toggle);
   item.appendChild(actions);
   return item;
 }
 
 // appendAppRow draws one selected application inside a group or the list of
 // ungrouped applications.
-function appendAppRow(container, row, index) {
+function appendAppRow(container, row) {
   const item = el('div', 'row');
   item.appendChild(appIcon(row.path, 24));
   const main = el('div', 'row-main');
@@ -2931,20 +3024,102 @@ function appendAppRow(container, row, index) {
   toggle.dataset.path = row.path;
   toggle.dataset.enabled = row.enabled ? '0' : '1';
   toggle.disabled = busy() || !state.apps.editable;
-  const edit = iconButton('pencil', t('Change', 'Изменить'), 'small');
-  edit.dataset.action = 'edit-app';
-  edit.dataset.index = String(index);
-  edit.disabled = busy() || !state.apps.editable;
-  const remove = iconButton('trash', t('Remove', 'Удалить'), 'small danger');
-  remove.dataset.action = 'remove-app';
-  remove.dataset.path = row.path;
-  remove.disabled = busy() || !state.apps.editable;
-  actions.appendChild(toggle);
-  actions.appendChild(edit);
-  actions.appendChild(remove);
+  actions.append(appRowMenuButton(row.name, {path: row.path}), toggle);
   item.appendChild(actions);
   container.appendChild(item);
 }
+
+const appRowMenu = $('appRowMenu');
+const appMenuItems = [$('appRowEdit'), $('appRowRemove')];
+let appMenuTrigger = null;
+
+function appRowMenuButton(name, target) {
+  const button = iconButton('more', t('Actions: ', 'Действия: ') + name, 'quiet row-action');
+  Object.assign(button.dataset, target, {action: 'open-app-menu'});
+  button.disabled = busy() || !state.apps.editable;
+  button.setAttribute('aria-haspopup', 'menu');
+  button.setAttribute('aria-controls', appRowMenu.id);
+  button.setAttribute('aria-expanded', 'false');
+  button.setAttribute('popovertarget', appRowMenu.id);
+  return button;
+}
+
+function openAppRowMenu(trigger, last = false) {
+  if (appMenuTrigger === trigger && appRowMenu.matches(':popover-open')) {
+    closeAppRowMenu(true);
+    return;
+  }
+  closeAppRowMenu();
+  appRowMenu.setAttribute('aria-label', trigger.getAttribute('aria-label'));
+  const isApp = !!trigger.dataset.path;
+  const [edit, remove] = appMenuItems;
+  edit.textContent = t('Edit', 'Изменить');
+  remove.textContent = t('Remove', 'Удалить');
+  edit.dataset.action = isApp ? 'edit-app' : 'edit-group';
+  remove.dataset.action = isApp ? 'remove-app' : 'delete-group';
+  for (const item of appMenuItems) {
+    item.dataset.path = trigger.dataset.path || '';
+    item.dataset.name = trigger.dataset.name || '';
+  }
+
+  appRowMenu.showPopover({source: trigger});
+  appMenuTrigger = trigger;
+  trigger.setAttribute('aria-expanded', 'true');
+  const anchor = trigger.getBoundingClientRect();
+  const {width, height} = appRowMenu.getBoundingClientRect();
+  const top = anchor.bottom + height + 12 <= window.innerHeight ? anchor.bottom + 4 : anchor.top - height - 4;
+  appRowMenu.style.left = `${Math.max(8, Math.min(anchor.right - width, window.innerWidth - width - 8))}px`;
+  appRowMenu.style.top = `${Math.max(8, Math.min(top, window.innerHeight - height - 8))}px`;
+  appMenuItems[last ? 1 : 0].focus({preventScroll: true});
+}
+
+function closeAppRowMenu(restore = false) {
+  if (!appMenuTrigger) return;
+  const trigger = appMenuTrigger;
+  appMenuTrigger = null;
+  trigger.setAttribute('aria-expanded', 'false');
+  if (appRowMenu.matches(':popover-open')) appRowMenu.hidePopover();
+  if (restore && trigger.isConnected) trigger.focus({preventScroll: true});
+}
+
+$('appsBody').addEventListener('keydown', (event) => {
+  const trigger = event.target.closest('button[data-action="open-app-menu"]');
+  if (!trigger || trigger.disabled || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+  event.preventDefault();
+  openAppRowMenu(trigger, event.key === 'ArrowUp');
+});
+
+appRowMenu.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' || event.key === 'Tab') {
+    if (event.key === 'Escape') event.preventDefault();
+    closeAppRowMenu(true);
+    return;
+  }
+  const index = appMenuItems.indexOf(document.activeElement);
+  let next;
+  switch (event.key) {
+    case 'ArrowDown': next = (index + 1) % appMenuItems.length; break;
+    case 'ArrowUp': next = (index + appMenuItems.length - 1) % appMenuItems.length; break;
+    case 'Home': next = 0; break;
+    case 'End': next = appMenuItems.length - 1; break;
+    default: return;
+  }
+  event.preventDefault();
+  appMenuItems[next].focus({preventScroll: true});
+});
+
+appRowMenu.addEventListener('click', (event) => {
+  if (!event.target.closest('button')) return;
+  if (busy() || !state.apps.editable) event.stopPropagation();
+  closeAppRowMenu(true);
+});
+appRowMenu.addEventListener('toggle', () => {
+  if (appRowMenu.matches(':popover-open')) return;
+  closeAppRowMenu();
+  renderPending();
+});
+contentScroller.addEventListener('scroll', () => closeAppRowMenu(), {passive: true});
+window.addEventListener('resize', () => closeAppRowMenu());
 
 // ---- Application groups -------------------------------------------------
 
@@ -3674,8 +3849,12 @@ const actions = {
     renderEditor();
   },
   'toggle-app': (node) => post('/api/apps/toggle', {path: node.dataset.path, enabled: node.dataset.enabled === '1'}),
+  'open-app-menu': openAppRowMenu,
   'remove-app': (node) => post('/api/apps/remove', {path: node.dataset.path}),
-  'edit-app': (node) => post('/api/apps/edit', {index: Number(node.dataset.index)}),
+  'edit-app': (node) => {
+    const index = state.apps.rows.findIndex(row => row.path === node.dataset.path);
+    if (index >= 0) return post('/api/apps/edit', {index});
+  },
   'add-app': () => openAppsDialog(),
   'close-apps': () => appsDialog().close(),
   'browse-apps': () => { appsDialog().close(); run(() => post('/api/apps/add')); },
@@ -3754,7 +3933,7 @@ const actions = {
   },
   'advanced-log-save': () => post('/api/advanced/log/save'),
   'advanced-driver-rollback': () => post('/api/advanced/driver', {enable: false}),
-  'sidebar-tunnel': (node) => post('/api/primary', node.dataset.own === '1'
+  'sidebar-tunnel': (node) => post('/api/primary', state.signedIn && node.dataset.own === '1'
     ? {source: 'panel'}
     : {source: 'local', name: node.dataset.name}),
   'add-tunnel': () => openTunnelEditor(''),
@@ -3856,14 +4035,14 @@ function apply(next) {
   renderPreserving();
 }
 
-document.addEventListener('focusout', () => {
-  setTimeout(() => {
-    if (pendingRender && !editor && !tunnelEditor && !editingControl()) {
-      pendingRender = false;
-      renderPreserving();
-    }
-  }, 0);
-}, true);
+function renderPending() {
+  if (pendingRender && !editor && !tunnelEditor && !editingControl()) {
+    pendingRender = false;
+    renderPreserving();
+  }
+}
+
+document.addEventListener('focusout', () => setTimeout(renderPending, 0), true);
 
 async function load() {
   try {
@@ -3879,6 +4058,24 @@ async function load() {
 load();
 setInterval(load, 1500);
 setInterval(refreshDevices, 5000);
+</script>
+<script type="module">
+  import { Events, Window } from '/wails/runtime.js';
+
+  const maximize = $('windowMaximize');
+  function setMaximized(value) {
+    maximize.classList.toggle('maximized', value);
+    renderWindowControls();
+  }
+
+  $('windowMinimize').addEventListener('click', () => run(() => Window.Minimise()));
+  maximize.addEventListener('click', () => run(() => Window.ToggleMaximise()));
+  $('windowClose').addEventListener('click', () => run(() => Window.Close()));
+  $('windowDrag').addEventListener('dblclick', () => run(() => Window.ToggleMaximise()));
+  Events.On('windows:WindowMaximise', () => setMaximized(true));
+  Events.On('windows:WindowRestore', () => setMaximized(false));
+  $('windowControls').hidden = false;
+  run(async () => setMaximized(await Window.IsMaximised()));
 </script>
 </body>
 </html>
