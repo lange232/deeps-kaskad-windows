@@ -5,6 +5,7 @@ package uiwails
 import (
 	"fmt"
 	"log/slog"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -93,6 +94,9 @@ func newTrayController(app *application.App, holder *windowHolder, logger *slog.
 	menu.AddSeparator()
 	show := menu.Add(ktext("Show window", "Показать окно"))
 	show.OnClick(func(*application.Context) { tray.showWindow() })
+	menu.AddSeparator()
+	about := menu.Add(ktext("About DEEPS KASKAD…", "О DEEPS KASKAD…"))
+	about.OnClick(func(*application.Context) { tray.showAbout() })
 	quitItem := menu.Add(ktext("Quit", "Выход"))
 	quitItem.OnClick(func(*application.Context) { tray.request() })
 
@@ -197,6 +201,28 @@ func (tray *trayController) apply(name string, tunnelState, globalState manager.
 
 func (tray *trayController) showWindow() {
 	raiseWindow(tray.holder.current())
+}
+
+// showAbout mirrors the native About dialog. The native message box keeps the
+// dialog in front of the main window; a hidden window is not used as its owner.
+func (tray *trayController) showAbout() {
+	dialog := tray.app.Dialog.Info().
+		SetTitle(ktext("About DEEPS KASKAD", "О DEEPS KASKAD")).
+		SetMessage(aboutMessage())
+	if window := tray.holder.current(); window != nil && window.IsVisible() {
+		dialog.AttachToWindow(window)
+	}
+	dialog.Show()
+}
+
+func aboutMessage() string {
+	details := fmt.Sprintf(ktext("App version: %s\nWintun version: %s\nGo version: %s\nOperating system: %s\nArchitecture: %s",
+		"Версия приложения: %s\nВерсия Wintun: %s\nВерсия Go: %s\nОперационная система: %s\nАрхитектура: %s"),
+		version.Number, version.WintunVersion(), strings.TrimPrefix(runtime.Version(), "go"), version.OsName(), version.Arch())
+	return details + "\n\nCopyright © 2015-2022 Jason A. Donenfeld.\n" +
+		"Copyright © 2024 AmneziaVPN. AmneziaWG is based on WireGuard,\n" +
+		"changes and modifications made by AmneziaVPN.\n" +
+		"DEEPS KASKAD modifications © 2026. All Rights Reserved."
 }
 
 func (tray *trayController) togglePrimary() {
