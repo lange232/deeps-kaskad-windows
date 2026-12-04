@@ -13,6 +13,11 @@ type Settings struct {
 	DeviceID  string
 	OwnConfig Config
 
+	// AppGroups organizes the application selection in the dashboard. Groups
+	// are local UI state; routing still comes from the profile's app list. The
+	// map key is the local profile identity, so groups follow the profile.
+	AppGroups map[string][]AppGroup
+
 	// Split tunneling is a local choice: the panel serves route presets but
 	// routes nothing itself. RouteConfigID guards the selection against
 	// another account or another server configuration.
@@ -29,4 +34,10 @@ type Settings struct {
 	MainTunnelSource string
 	MainTunnelName   string
 	MainTunnelKey    string
+}
+
+// AppGroup is a named set of executables shown as one unit in the dashboard.
+type AppGroup struct {
+	Name string   `json:"name"`
+	Apps []string `json:"apps"`
 }

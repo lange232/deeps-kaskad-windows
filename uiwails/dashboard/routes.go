@@ -29,6 +29,8 @@ func CopySelection(selection kaskad.RouteSelection) kaskad.RouteSelection {
 	slices.Sort(selection.Presets)
 	selection.DisabledPresets = slices.Clone(selection.DisabledPresets)
 	slices.Sort(selection.DisabledPresets)
+	selection.HiddenPresets = slices.Clone(selection.HiddenPresets)
+	slices.Sort(selection.HiddenPresets)
 	selection.Custom = slices.Clone(selection.Custom)
 	for index := range selection.Custom {
 		selection.Custom[index].CIDRs = slices.Clone(selection.Custom[index].CIDRs)
@@ -40,6 +42,7 @@ func CopySelection(selection kaskad.RouteSelection) kaskad.RouteSelection {
 func SameSelection(a, b kaskad.RouteSelection) bool {
 	return a.Split == b.Split && slices.Equal(a.Presets, b.Presets) &&
 		slices.Equal(a.DisabledPresets, b.DisabledPresets) &&
+		slices.Equal(a.HiddenPresets, b.HiddenPresets) &&
 		slices.EqualFunc(a.Custom, b.Custom, func(x, y kaskad.NamedRoute) bool {
 			return x.Name == y.Name && x.Icon == y.Icon && x.Disabled == y.Disabled &&
 				x.ShareApps == y.ShareApps && slices.Equal(x.CIDRs, y.CIDRs)

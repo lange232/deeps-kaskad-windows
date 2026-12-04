@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -14,8 +15,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// appIndex caches the installed-application scan: walking Program Files on
-// every dialog open would be slow and pointless.
+// appIndex caches the installed-application scan: resolving Start Menu
+// shortcuts on every dialog open would be slow and pointless.
 type appIndex struct {
 	mu      sync.Mutex
 	apps    []appscan.App
@@ -28,7 +29,12 @@ func (index *appIndex) list() []appscan.App {
 	if !index.scanned.IsZero() && time.Since(index.scanned) < 10*time.Minute {
 		return index.apps
 	}
-	index.apps = appscan.Scan(appRoots())
+	index.apps = appscan.StartMenu()
+	if len(index.apps) == 0 {
+		// A system without readable Start Menu shortcuts still gets a list;
+		// browsing for a file remains available either way.
+		index.apps = appscan.Scan(appRoots())
+	}
 	index.scanned = time.Now()
 	return index.apps
 }
@@ -53,6 +59,29 @@ func (host *dashboardHost) handleAppsInstalled(w http.ResponseWriter, _ *http.Re
 	writeJSON(w, struct {
 		Apps []appscan.App `json:"apps"`
 	}{Apps: host.index.list()})
+}
+
+// handleAppsFolder asks for one folder and returns the executables below it.
+// The dialog does not change the selection; the group editor adds the chosen
+// paths afterwards.
+func (host *dashboardHost) handleAppsFolder(w http.ResponseWriter, _ *http.Request) {
+	dialog := host.app.Dialog.OpenFile()
+	dialog.SetTitle(ktext("Choose a folder", "Выберите папку"))
+	dialog.CanChooseFiles(false)
+	dialog.CanChooseDirectories(true)
+	if window := host.window(); window != nil {
+		dialog.AttachToWindow(window)
+	}
+	response := struct {
+		Folder string        `json:"folder"`
+		Apps   []appscan.App `json:"apps"`
+	}{}
+	folder, err := dialog.PromptForSingleSelection()
+	if err == nil && strings.TrimSpace(folder) != "" {
+		response.Folder = folder
+		response.Apps = appscan.ScanFolder(folder)
+	}
+	writeJSON(w, response)
 }
 
 func (host *dashboardHost) handleAppIcon(w http.ResponseWriter, r *http.Request) {

@@ -125,12 +125,28 @@ func TestValidAppPath(t *testing.T) {
 func TestBuildAppsReportsChanges(t *testing.T) {
 	draft := NewAppsDraft(appsProfile())
 	draft.Toggle(0)
-	rows := BuildApps(draft)
+	rows := BuildApps(draft, nil)
 	if len(rows) != 2 || !rows[0].Changed || rows[0].Enabled {
 		t.Fatalf("rows = %+v", rows)
 	}
 	if rows[1].Changed || rows[1].Enabled {
 		t.Fatalf("second row should be unchanged and off: %+v", rows[1])
+	}
+}
+
+func TestBuildAppsAssignsGroups(t *testing.T) {
+	draft := NewAppsDraft(appsProfile())
+	groups := []kaskad.AppGroup{
+		{Name: "Games", Apps: []string{`c:\games\GAME.EXE`}},
+		{Name: "Work", Apps: []string{`C:\Program Files\Browser\browser.exe`}},
+	}
+	rows := BuildApps(draft, groups)
+	if len(rows) != 2 || rows[0].Group != "Work" || rows[1].Group != "Games" {
+		t.Fatalf("rows = %+v", rows)
+	}
+	names := GroupNames(groups)
+	if len(names) != 2 || names[0].Name != "Games" || names[1].Name != "Work" {
+		t.Fatalf("names = %+v", names)
 	}
 }
 
@@ -183,6 +199,7 @@ func TestBuildRoutesAndCatalog(t *testing.T) {
 		Split:           true,
 		Presets:         []string{"office", "gone"},
 		DisabledPresets: []string{"home"},
+		HiddenPresets:   []string{"hidden"},
 		Custom: []kaskad.NamedRoute{{
 			Name: "LAN", Icon: "shield", CIDRs: []string{"192.168.0.0/16"}, ShareApps: true,
 		}},
@@ -206,12 +223,25 @@ func TestBuildRoutesAndCatalog(t *testing.T) {
 	if disabled := byPreset["home"]; disabled.Enabled || !disabled.Unavailable {
 		t.Fatalf("disabled preset row = %+v", disabled)
 	}
+	if _, ok := byPreset["hidden"]; ok {
+		t.Fatal("a hidden preset must not get a main-screen row")
+	}
 	custom := rows[len(rows)-1]
 	if custom.Kind != "custom" || !custom.ShareApps || custom.Index != 0 {
 		t.Fatalf("custom row = %+v", custom)
 	}
-	if len(catalog.Presets) != 2 || catalog.Presets[1].Available {
+	if len(catalog.Presets) != 4 {
 		t.Fatalf("catalog presets = %+v", catalog.Presets)
+	}
+	byID := make(map[string]Preset, len(catalog.Presets))
+	for _, preset := range catalog.Presets {
+		byID[preset.ID] = preset
+	}
+	if !byID["home"].Visible || byID["home"].Available {
+		t.Fatalf("disabled preset in catalog = %+v", byID["home"])
+	}
+	if byID["hidden"].Visible || byID["hidden"].Available {
+		t.Fatalf("hidden preset in catalog = %+v", byID["hidden"])
 	}
 	if len(catalog.Custom) != 1 || catalog.Custom[0].Name != "LAN" {
 		t.Fatalf("catalog custom = %+v", catalog.Custom)

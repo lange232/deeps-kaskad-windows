@@ -597,7 +597,9 @@ func (host *dashboardHost) snapshot() dashboard.State {
 	state.Apps.VPNOnlyAvailable = vpnOnlyAvailable()
 	state.Apps.CanAdd = host.profile != nil && host.apps.Loaded() && host.isAdmin && canEdit &&
 		len(host.apps.Paths()) < dashboard.MaxApps
-	state.Apps.Rows = dashboard.BuildApps(host.apps)
+	groups := host.appGroupsLocked()
+	state.Apps.Rows = dashboard.BuildApps(host.apps, groups)
+	state.Apps.Groups = dashboard.GroupNames(groups)
 
 	if host.storageErr != nil {
 		state.Problems = append(state.Problems, dashboard.Problem{

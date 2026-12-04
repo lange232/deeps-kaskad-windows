@@ -305,6 +305,11 @@
   #advancedNotice:empty { display: none; }
   #banners:empty { display: none; }
   #dashboardView { gap: 16px; }
+  .dashboard-header {
+    position: sticky; top: 0; z-index: 5;
+    display: grid; gap: 8px; min-width: 0;
+    background: var(--ui-bg-base);
+  }
   /* Devices is a single table-like panel: header, rows and a note inside it. */
   #devicesView {
     gap: 0;
@@ -316,7 +321,6 @@
   #devicesView > .note:empty { display: none; }
 
   .hero {
-    position: sticky; top: calc(-1 * var(--content-pad-top)); z-index: 5;
     display: flex; justify-content: space-between; align-items: flex-start; gap: 24px;
     padding: 16px 20px;
     border: 1px solid var(--ui-border-muted);
@@ -561,6 +565,20 @@
   .row.drop-before { box-shadow: inset 0 2px 0 var(--ui-border-focus); }
   .row.drop-after { box-shadow: inset 0 -2px 0 var(--ui-border-focus); }
   .row[draggable="true"] { cursor: grab; }
+  /* Application groups: a header row and indented members. */
+  .group-row { background: var(--ui-bg-layer-2); }
+  .group-row .row-name { display: flex; align-items: center; gap: 8px; }
+  .group-row .row-main { cursor: pointer; }
+  .group-chevron svg { transition: transform 120ms ease; }
+  .group-chevron.open svg { transform: rotate(90deg); }
+  .group-count {
+    color: var(--ui-text-muted); font-size: var(--ui-fs-xs);
+    font-weight: var(--ui-fw-regular);
+  }
+  .group-members { display: flex; flex-direction: column; margin-left: 12px; border-left: 1px solid var(--ui-border-muted); }
+  .group-members > .row { padding-left: 10px; }
+  .group-members > .row:last-child { border-bottom: 1px solid var(--ui-border-muted); }
+  .group-subhead { margin: 10px 12px 2px; }
   /* Devices: the row selects, the actions row belongs to the selection. */
   .device-row {
     width: 100%; height: auto; justify-content: flex-start; text-align: left;
@@ -745,7 +763,7 @@
     box-shadow: inset 0 0 0 1px var(--ui-state-info-border);
   }
 
-  /* ── Advanced layout ─────────────────────────────────────────────── */
+  /* ── Section tabs ────────────────────────────────────────────────── */
   .subtabs {
     display: flex; align-items: stretch; gap: 2px;
     border-bottom: 1px solid var(--ui-border-muted); overflow-x: auto;
@@ -763,6 +781,10 @@
     content: ""; position: absolute; left: 6px; right: 6px; bottom: 0;
     height: 1px; background: var(--ui-text-base);
   }
+  #dashboardTabs .subtab { flex: 0 0 auto; white-space: nowrap; }
+  #dashboardTabs .subtab:focus-visible { outline-offset: -2px; }
+
+  /* ── Advanced layout ─────────────────────────────────────────────── */
   .adv-details { padding: 12px 14px; min-width: 0; }
   .detail-grid { display: grid; grid-template-columns: 104px 1fr; gap: 6px 10px; font-size: var(--ui-fs-sm); }
   .detail-grid dt { color: var(--ui-text-muted); }
@@ -916,6 +938,7 @@
   <main class="content">
     <div id="banners"></div>
     <div id="dashboardView">
+    <div class="dashboard-header">
     <section class="hero">
       <div style="min-width:0">
         <h1 id="tunnelTitle">—</h1>
@@ -946,7 +969,15 @@
       </div>
     </section>
 
-    <section class="section" id="exitsSection">
+    <div class="subtabs" id="dashboardTabs" role="tablist" aria-label="Dashboard sections" hidden>
+      <button class="subtab" id="tabExits" role="tab" aria-controls="exitsSection">Internet exits</button>
+      <button class="subtab" id="tabSubnets" role="tab" aria-controls="subnetsSection">Subnets</button>
+      <button class="subtab" id="tabRoutes" role="tab" aria-controls="routesSection">Routes</button>
+      <button class="subtab" id="tabApps" role="tab" aria-controls="appsSection">Applications</button>
+    </div>
+    </div>
+
+    <section class="section" id="exitsSection" role="tabpanel" aria-labelledby="tabExits" tabindex="0" hidden>
       <div class="section-head">
         <div class="section-title" id="exitsTitle">INTERNET EXITS</div>
         <span class="hint" id="exitsHint" tabindex="0" role="img" aria-label="?">?</span>
@@ -955,7 +986,7 @@
       <div class="section-body" id="exitsBody"></div>
     </section>
 
-    <section class="section" id="subnetsSection">
+    <section class="section" id="subnetsSection" role="tabpanel" aria-labelledby="tabSubnets" tabindex="0" hidden>
       <div class="section-head">
         <div class="section-title" id="subnetsTitle">SUBNETS</div>
         <span class="hint" id="subnetsHint" tabindex="0" role="img" aria-label="?">?</span>
@@ -964,7 +995,7 @@
       <div class="section-body" id="subnetsBody"></div>
     </section>
 
-    <section class="section" id="routesSection">
+    <section class="section" id="routesSection" role="tabpanel" aria-labelledby="tabRoutes" tabindex="0" hidden>
       <div class="section-head">
         <div class="section-title" id="routesTitle">ROUTES THROUGH VPN</div>
         <span class="hint" id="routesHint" tabindex="0" role="img" aria-label="?">?</span>
@@ -974,10 +1005,11 @@
       <div class="section-body" id="routesBody"></div>
     </section>
 
-    <section class="section" id="appsSection">
+    <section class="section" id="appsSection" role="tabpanel" aria-labelledby="tabApps" tabindex="0" hidden>
       <div class="section-head">
         <div class="section-title" id="appsTitle">APPLICATIONS</div>
         <span class="hint" id="appsHint" tabindex="0" role="img" aria-label="?">?</span>
+        <button class="icon md" data-action="new-group" id="appsGroupAdd">—</button>
         <button class="icon md" data-action="add-app" id="appsAdd">—</button>
         <button class="icon md" data-action="apply-apps" id="appsApply">—</button>
       </div>
@@ -1075,6 +1107,38 @@
   </div>
 </dialog>
 
+<dialog id="groupDialog">
+  <div class="dialog-head">
+    <div class="dialog-title" id="groupDialogTitle">—</div>
+    <button class="quiet" data-action="close-group">×</button>
+  </div>
+  <div class="dialog-body">
+    <label class="field"><span id="groupNameLabel">—</span><input id="groupName" type="text" maxlength="40"></label>
+    <div id="groupAppList" class="app-list" hidden></div>
+  </div>
+  <div class="dialog-foot">
+    <button data-action="group-files" id="groupFiles">—</button>
+    <button data-action="group-folder" id="groupFolder">—</button>
+    <button data-action="close-group" id="groupCancel">—</button>
+    <button class="primary" data-action="save-group" id="groupSave">—</button>
+  </div>
+</dialog>
+
+<dialog id="folderDialog">
+  <div class="dialog-head">
+    <div class="dialog-title" id="folderDialogTitle">—</div>
+    <button class="quiet" data-action="close-folder">×</button>
+  </div>
+  <div class="dialog-body">
+    <div class="row-meta" id="folderDialogNote"></div>
+    <div id="folderDialogList" class="app-list"></div>
+  </div>
+  <div class="dialog-foot">
+    <button data-action="close-folder" id="folderCancel">—</button>
+    <button class="primary" data-action="add-folder-apps" id="folderAdd">—</button>
+  </div>
+</dialog>
+
 <dialog id="tunnelDialog">
   <div class="dialog-head">
     <div class="dialog-title" id="tunnelDialogTitle">—</div>
@@ -1101,8 +1165,10 @@ let editor = null; // {split, presets:Set, custom:[{name,icon,prefixes,disabled,
 let pendingRender = false;
 let view = 'dashboard';
 let advancedTab = 'tunnels';
+let dashboardTab = '';
 try {
   if (sessionStorage.getItem('deeps.view') === 'advanced') view = 'advanced';
+  dashboardTab = sessionStorage.getItem('deeps.dashboardTab') || '';
   const storedTab = sessionStorage.getItem('deeps.advancedTab');
   if (storedTab === 'log' || storedTab === 'driver' || storedTab === 'tunnels') advancedTab = storedTab;
 } catch (_) {
@@ -1117,6 +1183,9 @@ let navSignature = '';
 let advancedSignature = '';
 let stateSignature = '';
 let tunnelEditor = null;
+let groupEditor = null; // {original, name, apps:Set, pending:Map}
+let folderScan = null; // {folder, apps, selected:Set}
+const expandedGroups = new Set();
 let signInForm = {server: '', email: '', password: '', touched: false};
 
 function editingControl() {
@@ -1146,6 +1215,7 @@ function el(tag, className, text) {
 // Compact line icons; the button keeps the words for screen readers.
 const icons = {
   plus: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>',
+  folderPlus: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.2 4.3h4l1.1 1.4h6.5v7H2.2z"/><path d="M8 7.5v4M6 9.5h4"/></svg>',
   check: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5"/></svg>',
   pencil: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.2 2.6 13.4 4.8 5.2 13H3v-2.2z"/></svg>',
   trash: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.7 4.5l.5 8.5h5.6l.5-8.5M6.8 7v3.5M9.2 7v3.5"/></svg>',
@@ -1311,6 +1381,67 @@ function syncHeroCompact() {
   syncHeroTrafficMotion();
 }
 if (contentScroller) contentScroller.addEventListener('scroll', syncHeroCompact, {passive: true});
+
+const dashboardTabs = [
+  {key: 'exits', button: $('tabExits'), en: 'Internet exits', ru: 'Интернет-выходы'},
+  {key: 'subnets', button: $('tabSubnets'), en: 'Subnets', ru: 'Подсети'},
+  {key: 'routes', button: $('tabRoutes'), en: 'Routes', ru: 'Маршруты'},
+  {key: 'apps', button: $('tabApps'), en: 'Applications', ru: 'Приложения'},
+];
+
+function renderDashboardTabs() {
+  const available = dashboardTabs.filter(({key}) => state[key].available);
+  const active = available.find(({key}) => key === dashboardTab) || available[0];
+  const tablist = $('dashboardTabs');
+  tablist.hidden = !active;
+  tablist.setAttribute('aria-label', t('Dashboard sections', 'Разделы панели'));
+  for (const tab of dashboardTabs) {
+    const {button, en, ru} = tab;
+    const selected = tab === active;
+    button.textContent = t(en, ru);
+    button.hidden = !available.includes(tab);
+    button.classList.toggle('active', selected);
+    button.setAttribute('aria-selected', String(selected));
+    button.tabIndex = selected ? 0 : -1;
+    $(button.getAttribute('aria-controls')).hidden = !selected;
+  }
+}
+
+function selectDashboardTab(tab) {
+  if (tab.button.hidden) return;
+  const changed = tab.button.getAttribute('aria-selected') !== 'true';
+  dashboardTab = tab.key;
+  try {
+    sessionStorage.setItem('deeps.dashboardTab', dashboardTab);
+  } catch (_) {
+    // Persistence is best effort.
+  }
+  if (changed) {
+    contentScroller.scrollTop = 0;
+    syncHeroCompact();
+    renderDashboardTabs();
+  }
+  tab.button.focus({preventScroll: true});
+}
+
+for (const tab of dashboardTabs) {
+  tab.button.addEventListener('click', () => selectDashboardTab(tab));
+}
+$('dashboardTabs').addEventListener('keydown', (event) => {
+  const tabs = dashboardTabs.filter(({button}) => !button.hidden);
+  const index = tabs.findIndex(({button}) => button === event.target);
+  if (index < 0) return;
+  let next;
+  switch (event.key) {
+    case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
+    case 'ArrowRight': next = (index + 1) % tabs.length; break;
+    case 'Home': next = 0; break;
+    case 'End': next = tabs.length - 1; break;
+    default: return;
+  }
+  event.preventDefault();
+  selectDashboardTab(tabs[next]);
+});
 
 function applyView() {
   $('dashboardView').hidden = view !== 'dashboard';
@@ -1625,11 +1756,7 @@ function render() {
   setup.hidden = !(state.signedIn && state.isAdmin && !state.primary.available);
   setup.disabled = busy();
 
-  $('exitsSection').hidden = !state.exits.available;
-  $('subnetsSection').hidden = !state.subnets.available;
-  $('routesSection').hidden = !state.routes.available;
-  $('appsSection').hidden = !state.apps.available;
-
+  renderDashboardTabs();
   renderNav();
   renderTunnelPicker();
   renderAccount();
@@ -2656,6 +2783,8 @@ function appIcon(path, size) {
 function renderApps() {
   $('appsTitle').textContent = t('APPLICATIONS', 'ПРИЛОЖЕНИЯ');
   setHint('appsHint', t('Changes take effect at the next connection.', 'Изменения вступят в силу при следующем подключении.'));
+  paintIcon($('appsGroupAdd'), 'folderPlus', t('Add group…', 'Добавить группу…'));
+  $('appsGroupAdd').disabled = busy() || !state.apps.editable;
   paintIcon($('appsAdd'), 'plus', t('Add apps…', 'Добавить приложения…'));
   $('appsAdd').disabled = !state.apps.canAdd || busy();
   paintIcon($('appsApply'), 'check', t('Apply', 'Применить'));
@@ -2688,38 +2817,299 @@ function renderApps() {
   body.appendChild(mode);
 
   if (!state.apps.loaded) return;
-  if (!state.apps.rows || state.apps.rows.length === 0) {
+  const groups = state.apps.groups || [];
+  const rows = state.apps.rows || [];
+  if (rows.length === 0 && groups.length === 0) {
     body.appendChild(el('div', 'empty', t('No applications are selected.', 'Приложения не выбраны.')));
     return;
   }
-  state.apps.rows.forEach((row, index) => {
-    const item = el('div', 'row');
-    item.appendChild(appIcon(row.path, 24));
-    const main = el('div', 'row-main');
-    main.appendChild(el('div', 'row-name', row.name));
-    main.appendChild(el('div', 'row-meta', row.path));
-    item.appendChild(main);
-    if (row.changed) item.appendChild(el('span', 'tag warn', t('Pending', 'Будет изменено')));
-    const actions = el('div', 'row-actions');
-    const toggle = el('button', 'small toggle' + (row.enabled ? ' on' : ''), row.enabled ? t('On', 'Вкл.') : t('Off', 'Выкл.'));
-    toggle.dataset.action = 'toggle-app';
-    toggle.dataset.path = row.path;
-    toggle.dataset.enabled = row.enabled ? '0' : '1';
-    toggle.disabled = busy() || !state.apps.editable;
-    const edit = iconButton('pencil', t('Change', 'Изменить'), 'small');
-    edit.dataset.action = 'edit-app';
-    edit.dataset.index = String(index);
-    edit.disabled = busy() || !state.apps.editable;
-    const remove = iconButton('trash', t('Remove', 'Удалить'), 'small danger');
-    remove.dataset.action = 'remove-app';
-    remove.dataset.path = row.path;
-    remove.disabled = busy() || !state.apps.editable;
-    actions.appendChild(toggle);
-    actions.appendChild(edit);
-    actions.appendChild(remove);
-    item.appendChild(actions);
-    body.appendChild(item);
-  });
+  const members = new Map(groups.map((group) => [group.name, []]));
+  const loose = [];
+  for (const row of rows) {
+    if (row.group && members.has(row.group)) members.get(row.group).push(row);
+    else loose.push(row);
+  }
+  for (const group of groups) {
+    const list = members.get(group.name);
+    const expanded = expandedGroups.has(group.name);
+    body.appendChild(renderAppGroup(group, list, expanded));
+    if (expanded && list.length > 0) {
+      const wrap = el('div', 'group-members');
+      for (const row of list) appendAppRow(wrap, row, rows.indexOf(row));
+      body.appendChild(wrap);
+    }
+  }
+  if (loose.length > 0) {
+    if (groups.length > 0) body.appendChild(el('div', 'subhead group-subhead', t('Ungrouped', 'Без группы')));
+    for (const row of loose) appendAppRow(body, row, rows.indexOf(row));
+  }
+}
+
+// renderAppGroup draws the master row of one group: its name, the number of
+// member applications and one switch for all of them. The chevron expands the
+// members; groups start collapsed.
+function renderAppGroup(group, members, expanded) {
+  const item = el('div', 'row group-row');
+  const chevron = iconButton('chevron', expanded
+    ? t('Collapse group', 'Свернуть группу') : t('Expand group', 'Развернуть группу'),
+    'small group-chevron' + (expanded ? ' open' : ''));
+  chevron.dataset.action = 'toggle-group-expand';
+  chevron.dataset.name = group.name;
+  chevron.disabled = members.length === 0;
+  item.appendChild(chevron);
+
+  const main = el('div', 'row-main');
+  if (members.length > 0) {
+    main.dataset.action = 'toggle-group-expand';
+    main.dataset.name = group.name;
+  }
+  const name = el('div', 'row-name');
+  name.appendChild(document.createTextNode(group.name));
+  name.appendChild(el('span', 'group-count', String(members.length)));
+  main.appendChild(name);
+  const on = members.filter((row) => row.enabled).length;
+  main.appendChild(el('div', 'row-meta', members.length === 0
+    ? t('No applications', 'Нет приложений')
+    : t(`${on} of ${members.length} on`, `${on} из ${members.length} вкл.`)));
+  item.appendChild(main);
+
+  const actions = el('div', 'row-actions');
+  const allOn = members.length > 0 && on === members.length;
+  const toggle = el('button', 'small toggle' + (allOn ? ' on' : ''),
+    allOn ? t('On', 'Вкл.') : on > 0 ? t('Mixed', 'Частично') : t('Off', 'Выкл.'));
+  toggle.dataset.action = 'toggle-group';
+  toggle.dataset.name = group.name;
+  toggle.dataset.enabled = allOn ? '0' : '1';
+  toggle.disabled = busy() || !state.apps.editable || members.length === 0;
+  const edit = iconButton('pencil', t('Edit group', 'Изменить группу'), 'small');
+  edit.dataset.action = 'edit-group';
+  edit.dataset.name = group.name;
+  edit.disabled = busy() || !state.apps.editable;
+  const remove = iconButton('trash', t('Delete group', 'Удалить группу'), 'small danger');
+  remove.dataset.action = 'delete-group';
+  remove.dataset.name = group.name;
+  remove.disabled = busy() || !state.apps.editable;
+  actions.appendChild(toggle);
+  actions.appendChild(edit);
+  actions.appendChild(remove);
+  item.appendChild(actions);
+  return item;
+}
+
+// appendAppRow draws one selected application inside a group or the list of
+// ungrouped applications.
+function appendAppRow(container, row, index) {
+  const item = el('div', 'row');
+  item.appendChild(appIcon(row.path, 24));
+  const main = el('div', 'row-main');
+  main.appendChild(el('div', 'row-name', row.name));
+  main.appendChild(el('div', 'row-meta', row.path));
+  item.appendChild(main);
+  if (row.changed) item.appendChild(el('span', 'tag warn', t('Pending', 'Будет изменено')));
+  const actions = el('div', 'row-actions');
+  const toggle = el('button', 'small toggle' + (row.enabled ? ' on' : ''), row.enabled ? t('On', 'Вкл.') : t('Off', 'Выкл.'));
+  toggle.dataset.action = 'toggle-app';
+  toggle.dataset.path = row.path;
+  toggle.dataset.enabled = row.enabled ? '0' : '1';
+  toggle.disabled = busy() || !state.apps.editable;
+  const edit = iconButton('pencil', t('Change', 'Изменить'), 'small');
+  edit.dataset.action = 'edit-app';
+  edit.dataset.index = String(index);
+  edit.disabled = busy() || !state.apps.editable;
+  const remove = iconButton('trash', t('Remove', 'Удалить'), 'small danger');
+  remove.dataset.action = 'remove-app';
+  remove.dataset.path = row.path;
+  remove.disabled = busy() || !state.apps.editable;
+  actions.appendChild(toggle);
+  actions.appendChild(edit);
+  actions.appendChild(remove);
+  item.appendChild(actions);
+  container.appendChild(item);
+}
+
+// ---- Application groups -------------------------------------------------
+
+function appKey(path) { return String(path || '').toLowerCase(); }
+
+function openGroupDialog(name) {
+  const existing = (state.apps.groups || []).find((group) => group.name === name);
+  groupEditor = {
+    original: existing ? existing.name : '',
+    name: existing ? existing.name : '',
+    apps: new Set(),
+    pending: new Map(),
+  };
+  if (existing) {
+    for (const row of state.apps.rows || []) {
+      if (row.group === existing.name) groupEditor.apps.add(appKey(row.path));
+    }
+  }
+  $('groupName').value = groupEditor.name;
+  $('groupDialog').showModal();
+  renderGroupDialog();
+}
+
+function closeGroupDialog() {
+  groupEditor = null;
+  const dialog = $('groupDialog');
+  if (dialog.open) dialog.close();
+}
+
+function groupDialogRows() {
+  const rows = (state.apps.rows || []).map((row) => ({path: row.path, name: row.name}));
+  if (groupEditor) {
+    for (const [key, app] of groupEditor.pending) {
+      if (!rows.some((row) => appKey(row.path) === key)) rows.push({path: app.path, name: app.name});
+    }
+  }
+  return rows;
+}
+
+function renderGroupDialog() {
+  if (!groupEditor) return;
+  $('groupDialogTitle').textContent = groupEditor.original
+    ? t('Edit group', 'Изменить группу') : t('New group', 'Новая группа');
+  $('groupNameLabel').textContent = t('Name', 'Название');
+  $('groupName').placeholder = t('For example, Warcraft', 'Например, Warcraft');
+  $('groupFolder').textContent = t('Add folder…', 'Добавить папку…');
+  $('groupFiles').textContent = t('Add files…', 'Добавить файлы…');
+  $('groupCancel').textContent = t('Cancel', 'Отмена');
+  $('groupSave').textContent = t('Save', 'Сохранить');
+  $('groupSave').disabled = busy() || !groupEditor.name.trim();
+
+  const list = $('groupAppList');
+  const rows = groupDialogRows();
+  list.hidden = rows.length === 0;
+  if (rows.length === 0) {
+    list.replaceChildren();
+    return;
+  }
+  list.replaceChildren(...rows.map((row) => {
+    const key = appKey(row.path);
+    const item = el('label', 'app-item' + (groupEditor.apps.has(key) ? ' selected' : ''));
+    const box = el('input');
+    box.type = 'checkbox';
+    box.checked = groupEditor.apps.has(key);
+    box.addEventListener('change', () => {
+      if (box.checked) groupEditor.apps.add(key); else groupEditor.apps.delete(key);
+      item.classList.toggle('selected', box.checked);
+    });
+    item.appendChild(box);
+    item.appendChild(appIcon(row.path, 20));
+    item.appendChild(el('span', 'app-name', row.name));
+    item.appendChild(el('span', 'app-path', row.path));
+    return item;
+  }));
+}
+
+async function saveGroupDialog() {
+  if (!groupEditor) return;
+  const name = groupEditor.name.trim();
+  if (!name) return;
+  const apps = groupDialogRows()
+    .filter((row) => groupEditor.apps.has(appKey(row.path)))
+    .map((row) => row.path);
+  const body = {
+    action: 'save',
+    name: groupEditor.original || name,
+    newName: name,
+    apps,
+  };
+  closeGroupDialog();
+  return post('/api/apps/group', body);
+}
+
+async function scanAppFolder() {
+  try {
+    const response = await fetch('/api/apps/folder', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: '{}',
+    });
+    if (!response.ok) throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
+    const payload = await response.json();
+    const apps = payload.apps || [];
+    folderScan = {
+      folder: payload.folder || '',
+      apps,
+      selected: new Set(apps.map((app) => appKey(app.path))),
+    };
+    $('folderDialog').showModal();
+    renderFolderDialog();
+  } catch (err) {
+    uiError = err.message;
+    renderBanners();
+  }
+}
+
+async function scanAppFiles() {
+  if (!groupEditor) return;
+  try {
+    const response = await fetch('/api/apps/files', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: '{}',
+    });
+    if (!response.ok) throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
+    const payload = await response.json();
+    for (const app of payload.apps || []) addPendingApp(app);
+    renderGroupDialog();
+  } catch (err) {
+    uiError = err.message;
+    renderBanners();
+  }
+}
+
+function addPendingApp(app) {
+  if (!groupEditor || !app.path) return;
+  const key = appKey(app.path);
+  groupEditor.pending.set(key, {path: app.path, name: app.name || app.path});
+  groupEditor.apps.add(key);
+}
+
+function closeFolderDialog() {
+  folderScan = null;
+  const dialog = $('folderDialog');
+  if (dialog.open) dialog.close();
+}
+
+function renderFolderDialog() {
+  if (!folderScan) return;
+  $('folderDialogTitle').textContent = t('Add from folder', 'Добавить из папки');
+  $('folderCancel').textContent = t('Cancel', 'Отмена');
+  $('folderAdd').textContent = t('Add selected', 'Добавить выбранные');
+  $('folderDialogNote').textContent = folderScan.apps.length === 0
+    ? t('No applications were found in this folder.', 'В этой папке приложений не найдено.')
+    : t(`Found ${folderScan.apps.length} in ${folderScan.folder}`, `Найдено: ${folderScan.apps.length} — ${folderScan.folder}`);
+  const list = $('folderDialogList');
+  list.replaceChildren(...folderScan.apps.map((app) => {
+    const key = appKey(app.path);
+    const item = el('label', 'app-item' + (folderScan.selected.has(key) ? ' selected' : ''));
+    const box = el('input');
+    box.type = 'checkbox';
+    box.checked = folderScan.selected.has(key);
+    box.addEventListener('change', () => {
+      if (box.checked) folderScan.selected.add(key); else folderScan.selected.delete(key);
+      item.classList.toggle('selected', box.checked);
+      $('folderAdd').disabled = folderScan.selected.size === 0;
+    });
+    item.appendChild(box);
+    item.appendChild(el('span', 'app-name', app.name));
+    item.appendChild(el('span', 'app-path', app.path));
+    return item;
+  }));
+  $('folderAdd').disabled = folderScan.selected.size === 0;
+}
+
+function addFolderApps() {
+  if (!groupEditor || !folderScan) return;
+  for (const app of folderScan.apps) {
+    const key = appKey(app.path);
+    if (!folderScan.selected.has(key)) continue;
+    addPendingApp(app);
+  }
+  closeFolderDialog();
+  renderGroupDialog();
 }
 
 // ---- Route editor -------------------------------------------------------
@@ -2729,7 +3119,7 @@ function openEditor() {
   if (editor || !routes.available) return;
   editor = {
     split: !routes.full,
-    presets: new Set((routes.catalog.presets || []).filter((preset) => preset.selected).map((preset) => preset.id)),
+    presets: new Set((routes.catalog.presets || []).filter((preset) => preset.visible).map((preset) => preset.id)),
     custom: (routes.catalog.custom || []).map((route) => ({
       name: route.name,
       icon: route.icon,
@@ -2776,6 +3166,8 @@ function renderEditor(force) {
   body.appendChild(el('div', 'muted', t('Only the selected prefixes are sent through the VPN. Everything else goes directly.', 'Через VPN идут только выбранные префиксы. Остальной трафик идёт напрямую.')));
 
   body.appendChild(el('div', 'subhead', t('PRESETS', 'ПРЕСЕТЫ')));
+  body.appendChild(el('div', 'muted', t('Checked presets are shown on the main screen. Unchecking hides and disables a preset but keeps it in the profile.',
+    'Отмеченные пресеты показываются на главном экране. Снятая отметка скрывает и выключает пресет, но сохраняет его в профиле.')));
   const presets = (state.routes.catalog && state.routes.catalog.presets) || [];
   if (presets.length === 0) {
     body.appendChild(el('div', 'empty', t('No presets are available.', 'Доступных пресетов нет.')));
@@ -3277,6 +3669,30 @@ const actions = {
   'toggle-app-routing': () => post('/api/apps/routing', {enabled: !state.apps.routingEnabled}),
   'toggle-app-mode': () => post('/api/apps/mode', {vpnOnly: !state.apps.vpnOnly}),
   'apply-apps': () => post('/api/apps/apply'),
+  'new-group': () => openGroupDialog(''),
+  'edit-group': (node) => openGroupDialog(node.dataset.name),
+  'delete-group': (node) => {
+    if (!window.confirm(t('Delete this group? Its applications stay selected.',
+      'Удалить группу? Приложения останутся выбранными.'))) return;
+    return post('/api/apps/group', {action: 'delete', name: node.dataset.name});
+  },
+  'toggle-group': (node) => post('/api/apps/group', {
+    action: 'toggle',
+    name: node.dataset.name,
+    enabled: node.dataset.enabled === '1',
+  }),
+  'save-group': () => saveGroupDialog(),
+  'close-group': () => closeGroupDialog(),
+  'group-folder': () => scanAppFolder(),
+  'group-files': () => scanAppFiles(),
+  'add-folder-apps': () => addFolderApps(),
+  'close-folder': () => closeFolderDialog(),
+  'toggle-group-expand': (node) => {
+    const name = node.dataset.name;
+    if (expandedGroups.has(name)) expandedGroups.delete(name);
+    else expandedGroups.add(name);
+    renderPreserving();
+  },
   'show-dashboard': () => setView('dashboard'),
   'show-advanced': () => setView('advanced'),
   'show-devices': () => setView('devices'),
@@ -3392,6 +3808,14 @@ $('tunnelDialog').addEventListener('close', () => {
     renderPreserving();
   }
 });
+
+$('groupName').addEventListener('input', () => {
+  if (!groupEditor) return;
+  groupEditor.name = $('groupName').value;
+  $('groupSave').disabled = busy() || !groupEditor.name.trim();
+});
+$('groupDialog').addEventListener('close', () => { groupEditor = null; });
+$('folderDialog').addEventListener('close', () => { folderScan = null; });
 
 function apply(next) {
   // Polls and command responses may arrive out of snapshot order.

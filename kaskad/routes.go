@@ -68,10 +68,13 @@ type NamedRoute struct {
 // the profile's default route with the selected prefixes. The panel never
 // sees this selection: it keeps routing whatever the client sends.
 type RouteSelection struct {
-	Split           bool         `json:"split"`
-	Presets         []string     `json:"presets"`
-	DisabledPresets []string     `json:"disabled_presets,omitempty"`
-	Custom          []NamedRoute `json:"custom"`
+	Split           bool     `json:"split"`
+	Presets         []string `json:"presets"`
+	DisabledPresets []string `json:"disabled_presets,omitempty"`
+	// HiddenPresets are kept in the profile but are not shown on the main
+	// screen and do not contribute routes. They are always disabled.
+	HiddenPresets []string     `json:"hidden_presets,omitempty"`
+	Custom        []NamedRoute `json:"custom"`
 }
 
 // SharedAppRoutes returns the explicitly shared custom groups, regardless of
@@ -86,12 +89,54 @@ func (s RouteSelection) SharedAppRoutes() ([]string, error) {
 	return NormalizeCIDRs(prefixes)
 }
 
-// ConfiguredPresets includes disabled groups so they can be turned back on
-// without reopening the catalogue.
-func (s RouteSelection) ConfiguredPresets() []string {
+// VisiblePresets are the presets shown on the main screen. Their switches
+// choose whether they contribute routes.
+func (s RouteSelection) VisiblePresets() []string {
 	ids := append(slices.Clone(s.Presets), s.DisabledPresets...)
 	slices.Sort(ids)
 	return slices.Compact(ids)
+}
+
+// ConfiguredPresets includes hidden groups so the editor can show them again
+// without reopening the catalogue.
+func (s RouteSelection) ConfiguredPresets() []string {
+	ids := append(slices.Clone(s.Presets), s.DisabledPresets...)
+	ids = append(ids, s.HiddenPresets...)
+	slices.Sort(ids)
+	return slices.Compact(ids)
+}
+
+// WithVisiblePresets applies the editor's visibility checkboxes. Visible
+// presets keep their switch state; newly shown presets start disabled;
+// unshown presets become hidden and therefore stop contributing routes.
+func (s RouteSelection) WithVisiblePresets(visible []string) RouteSelection {
+	out := s
+	out.Presets, out.DisabledPresets, out.HiddenPresets = nil, nil, nil
+	shown := make(map[string]bool, len(visible))
+	for _, id := range visible {
+		id = strings.TrimSpace(id)
+		if id == "" || shown[id] {
+			continue
+		}
+		shown[id] = true
+		switch {
+		case slices.Contains(s.Presets, id):
+			out.Presets = append(out.Presets, id)
+		case slices.Contains(s.DisabledPresets, id):
+			out.DisabledPresets = append(out.DisabledPresets, id)
+		default:
+			out.DisabledPresets = append(out.DisabledPresets, id)
+		}
+	}
+	for _, id := range s.ConfiguredPresets() {
+		if !shown[id] {
+			out.HiddenPresets = append(out.HiddenPresets, id)
+		}
+	}
+	slices.Sort(out.Presets)
+	slices.Sort(out.DisabledPresets)
+	slices.Sort(out.HiddenPresets)
+	return out
 }
 
 func (s *RouteSelection) TogglePreset(id string) {

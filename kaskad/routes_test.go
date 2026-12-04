@@ -215,6 +215,36 @@ func TestRoutePresetSwitchSurvivesSaving(t *testing.T) {
 	}
 }
 
+func TestHiddenPresetsStayConfiguredButUnrouted(t *testing.T) {
+	presets := []RoutePreset{
+		{ID: "chat", CIDRs: []string{"192.0.2.0/24"}},
+		{ID: "home", CIDRs: []string{"198.51.100.0/24"}},
+	}
+	selection := RouteSelection{Split: true, Presets: []string{"chat"}, DisabledPresets: []string{"home"}}
+
+	hidden := selection.WithVisiblePresets([]string{"home"})
+	if !slices.Equal(hidden.VisiblePresets(), []string{"home"}) ||
+		!slices.Equal(hidden.HiddenPresets, []string{"chat"}) ||
+		slices.Contains(hidden.Presets, "chat") {
+		t.Fatalf("hidden selection = %+v", hidden)
+	}
+	if _, err := hidden.AllowedIPs(presets); !errors.Is(err, ErrNoRoutes) {
+		t.Fatalf("a hidden preset must not contribute routes: %v", err)
+	}
+
+	restored := hidden.WithVisiblePresets([]string{"chat", "home"})
+	if !slices.Equal(restored.VisiblePresets(), []string{"chat", "home"}) ||
+		!slices.Equal(restored.DisabledPresets, []string{"chat", "home"}) ||
+		len(restored.Presets) != 0 || len(restored.HiddenPresets) != 0 {
+		t.Fatalf("a restored preset must start switched off: %+v", restored)
+	}
+	restored.TogglePreset("chat")
+	routes, err := restored.AllowedIPs(presets)
+	if err != nil || !slices.Equal(routes, []string{"192.0.2.0/24"}) {
+		t.Fatalf("routes after switching back on = %v, %v", routes, err)
+	}
+}
+
 func TestRouteSelectionRequired(t *testing.T) {
 	presets := []RoutePreset{{ID: "telegram", CIDRs: []string{"91.105.192.0/23"}}}
 	selection := RouteSelection{Split: true, Presets: []string{"telegram"}}

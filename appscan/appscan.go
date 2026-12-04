@@ -58,6 +58,59 @@ func Scan(roots []string) []App {
 	return apps
 }
 
+// ScanFolder lists the executables below one chosen folder. Unlike Scan it
+// keeps executables with the same base name in different subfolders, because
+// they are different programs.
+func ScanFolder(root string) []App {
+	seen := make(map[string]bool)
+	var apps []App
+	walkFolder(filepath.Clean(root), 0, seen, &apps)
+	sort.SliceStable(apps, func(i, j int) bool {
+		if n := strings.Compare(strings.ToLower(apps[i].Name), strings.ToLower(apps[j].Name)); n != 0 {
+			return n < 0
+		}
+		return strings.ToLower(apps[i].Path) < strings.ToLower(apps[j].Path)
+	})
+	return apps
+}
+
+func walkFolder(dir string, depth int, seen map[string]bool, apps *[]App) {
+	if depth > maxDepth || len(*apps) >= limit {
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() {
+			if skipDirs[strings.ToLower(name)] || strings.HasPrefix(name, ".") {
+				continue
+			}
+			walkFolder(filepath.Join(dir, name), depth+1, seen, apps)
+			continue
+		}
+		lower := strings.ToLower(name)
+		if !strings.HasSuffix(lower, ".exe") || noisyBinary(lower) {
+			continue
+		}
+		path := filepath.Join(dir, name)
+		key := strings.ToLower(path)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		*apps = append(*apps, App{
+			Name: strings.TrimSuffix(name, filepath.Ext(name)),
+			Path: path,
+		})
+		if len(*apps) >= limit {
+			return
+		}
+	}
+}
+
 func walk(dir string, depth int, seen map[string]bool, apps *[]App) {
 	if depth > maxDepth || len(*apps) >= limit {
 		return

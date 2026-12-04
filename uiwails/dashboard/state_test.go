@@ -26,7 +26,7 @@ func TestStateJSONShape(t *testing.T) {
 			Section: Section{Available: true, Loaded: true, Editable: true},
 			Full:    false,
 			Rows:    []Route{{Kind: "preset", PresetID: "office", Name: "Office", PrefixCount: 3, Enabled: true}},
-			Catalog: RouteCatalog{Loaded: true, Presets: []Preset{{ID: "office", Selected: true, Available: true}}},
+			Catalog: RouteCatalog{Loaded: true, Presets: []Preset{{ID: "office", Visible: true, Available: true}}},
 		},
 		Apps: AppsSection{
 			Section:          Section{Available: true, Loaded: true, CanApply: true},

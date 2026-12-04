@@ -54,12 +54,15 @@ func copyRouteSelection(selection kaskad.RouteSelection) kaskad.RouteSelection {
 	slices.Sort(selection.Presets)
 	selection.DisabledPresets = slices.Clone(selection.DisabledPresets)
 	slices.Sort(selection.DisabledPresets)
+	selection.HiddenPresets = slices.Clone(selection.HiddenPresets)
+	slices.Sort(selection.HiddenPresets)
 	selection.Custom = slices.Clone(selection.Custom)
 	return selection
 }
 
 func sameRouteSelection(a, b kaskad.RouteSelection) bool {
 	return a.Split == b.Split && slices.Equal(a.Presets, b.Presets) && slices.Equal(a.DisabledPresets, b.DisabledPresets) &&
+		slices.Equal(a.HiddenPresets, b.HiddenPresets) &&
 		slices.EqualFunc(a.Custom, b.Custom, func(x, y kaskad.NamedRoute) bool {
 			return x.Name == y.Name && x.Icon == y.Icon && x.Disabled == y.Disabled && x.ShareApps == y.ShareApps && slices.Equal(x.CIDRs, y.CIDRs)
 		})
@@ -113,7 +116,7 @@ func (s *kaskadCabinetRoutes) render() {
 		icon: "route",
 	}}
 	presets := p.routeCatalog.Presets
-	for _, id := range s.draft.ConfiguredPresets() {
+	for _, id := range s.draft.VisiblePresets() {
 		name, meta := id, ktext("Preset unavailable", "Пресет недоступен")
 		if index := slices.IndexFunc(presets, func(preset kaskad.RoutePreset) bool { return preset.ID == id }); index >= 0 {
 			name = rowText(presets[index].Name)

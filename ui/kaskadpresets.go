@@ -166,7 +166,7 @@ type routeEditor struct {
 	catalog  kaskad.PresetCatalog
 	icons    map[string]string
 	required []string
-	disabled []string
+	baseline kaskad.RouteSelection
 
 	full    *walk.CheckBox
 	chosen  map[string]bool
@@ -183,21 +183,15 @@ type routeEditor struct {
 }
 
 func (e *routeEditor) selection() kaskad.RouteSelection {
-	selection := kaskad.RouteSelection{
-		Split:  !e.full.Checked(),
-		Custom: append([]kaskad.NamedRoute(nil), e.custom...),
-	}
+	var visible []string
 	for id, checked := range e.chosen {
 		if checked {
-			selection.Presets = append(selection.Presets, id)
+			visible = append(visible, id)
 		}
 	}
-	for _, id := range e.disabled {
-		if !e.chosen[id] {
-			selection.DisabledPresets = append(selection.DisabledPresets, id)
-		}
-	}
-	slices.Sort(selection.Presets)
+	selection := e.baseline.WithVisiblePresets(visible)
+	selection.Split = !e.full.Checked()
+	selection.Custom = append([]kaskad.NamedRoute(nil), e.custom...)
 	return selection
 }
 
@@ -224,7 +218,7 @@ func (e *routeEditor) refreshSummary() {
 		count = len(routes)
 	} else {
 		for _, preset := range e.catalog.Presets {
-			if e.chosen[preset.ID] {
+			if slices.Contains(selection.Presets, preset.ID) {
 				count += len(preset.CIDRs)
 			}
 		}
@@ -362,10 +356,10 @@ func (p *kaskadPage) showRouteEditor(client *kaskad.Client, configID int, catalo
 
 	e := &routeEditor{
 		page: p, client: client, configID: configID, catalog: catalog, icons: icons,
-		required: required, disabled: selection.DisabledPresets, chosen: make(map[string]bool),
+		required: required, baseline: selection, chosen: make(map[string]bool),
 		custom: append([]kaskad.NamedRoute(nil), selection.Custom...),
 	}
-	for _, id := range selection.Presets {
+	for _, id := range selection.VisiblePresets() {
 		e.chosen[id] = true
 	}
 	b := kaskadUI{}
@@ -401,6 +395,8 @@ func (p *kaskadPage) showRouteEditor(client *kaskad.Client, configID int, catalo
 	e.note = b.label(dlg, "", kMuted, 0)
 
 	b.label(dlg, ktext("PRESETS", "ПРЕСЕТЫ"), kMuted, 9)
+	b.label(dlg, ktext("Checked presets are shown on the main screen. Unchecking hides and disables a preset but keeps it in the profile.",
+		"Отмеченные пресеты показываются на главном экране. Снятая отметка скрывает и выключает пресет, но сохраняет его в профиле."), kMuted, 0)
 	e.scroll = b.scroll(dlg, kBackground)
 	e.scroll.SetMinMaxSize(walk.Size{Height: 210}, walk.Size{Height: 210})
 	missing := selection.MissingPresets(catalog.Presets)

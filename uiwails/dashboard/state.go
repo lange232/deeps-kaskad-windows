@@ -178,7 +178,7 @@ type Preset struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	PrefixCount int    `json:"prefixCount"`
-	Selected    bool   `json:"selected"`
+	Visible     bool   `json:"visible"`
 	Available   bool   `json:"available"`
 }
 
@@ -203,6 +203,13 @@ type AppsSection struct {
 	VPNOnlyAvailable bool  `json:"vpnOnlyAvailable"`
 	CanAdd           bool  `json:"canAdd"`
 	Rows             []App `json:"rows"`
+	// Groups is the display order of the local application groups.
+	Groups []Group `json:"groups"`
+}
+
+// Group is one named set of applications.
+type Group struct {
+	Name string `json:"name"`
 }
 
 // App is one selected executable.
@@ -211,6 +218,8 @@ type App struct {
 	Name    string `json:"name"`
 	Enabled bool   `json:"enabled"`
 	Changed bool   `json:"changed"`
+	// Group is the owning group name, empty when the application is ungrouped.
+	Group string `json:"group,omitempty"`
 }
 
 // BuildExits decorates the exit draft for display. The current-exit marker is
@@ -263,7 +272,7 @@ func BuildRoutes(selection kaskad.RouteSelection, presets []kaskad.RoutePreset) 
 	for _, preset := range presets {
 		known[preset.ID] = preset
 	}
-	for _, id := range selection.ConfiguredPresets() {
+	for _, id := range selection.VisiblePresets() {
 		row := Route{Kind: "preset", PresetID: id, Name: id, Unavailable: true}
 		if preset, ok := known[id]; ok {
 			row.Name = CleanText(preset.Name)
@@ -292,21 +301,25 @@ func BuildRoutes(selection kaskad.RouteSelection, presets []kaskad.RoutePreset) 
 	}
 
 	catalog := RouteCatalog{Loaded: len(presets) > 0}
+	visible := selection.VisiblePresets()
 	for _, preset := range presets {
 		catalog.Presets = append(catalog.Presets, Preset{
 			ID:          preset.ID,
 			Name:        CleanText(preset.Name),
 			Description: CleanText(preset.Description),
 			PrefixCount: len(preset.CIDRs),
-			Selected:    slices.Contains(selection.Presets, preset.ID),
+			Visible:     slices.Contains(visible, preset.ID),
 			Available:   true,
 		})
 	}
-	for _, id := range selection.MissingPresets(presets) {
+	for _, id := range selection.ConfiguredPresets() {
+		if _, ok := known[id]; ok {
+			continue
+		}
 		catalog.Presets = append(catalog.Presets, Preset{
 			ID:        id,
 			Name:      id,
-			Selected:  slices.Contains(selection.Presets, id),
+			Visible:   slices.Contains(visible, id),
 			Available: false,
 		})
 	}
@@ -328,7 +341,7 @@ func BuildRoutes(selection kaskad.RouteSelection, presets []kaskad.RoutePreset) 
 }
 
 // BuildApps decorates the application draft for display.
-func BuildApps(draft AppsDraft) []App {
+func BuildApps(draft AppsDraft, groups []kaskad.AppGroup) []App {
 	paths := draft.Paths()
 	rows := make([]App, 0, len(paths))
 	for _, path := range paths {
@@ -337,6 +350,7 @@ func BuildApps(draft AppsDraft) []App {
 			Name:    AppName(path),
 			Enabled: draft.Enabled(path),
 			Changed: draft.RowChanged(path),
+			Group:   GroupOf(groups, path),
 		})
 	}
 	return rows

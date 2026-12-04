@@ -48,6 +48,9 @@ import (
 //	POST /api/apps/routing           {enabled}                         -> State
 //	POST /api/apps/mode              {vpnOnly}                         -> State
 //	POST /api/apps/apply             {}                                -> State
+//	POST /api/apps/group             {action, name, newName, apps}     -> State
+//	POST /api/apps/folder            {} (opens the native folder picker) -> {folder, apps}
+//	POST /api/apps/files             {} (opens the native file picker)   -> {apps}
 //	GET  /api/log?cursor=all|N        -> {cursor, lines:[{time,text}]}
 //	POST /api/advanced/tunnel        {name, action:"start"|"stop"}     -> State
 //	POST /api/advanced/delete        {name}                            -> State
@@ -94,8 +97,11 @@ func (host *dashboardHost) handler() http.Handler {
 
 	mux.HandleFunc("/api/apps/add", host.handleAppAdd)
 	mux.HandleFunc("/api/apps/installed", host.handleAppsInstalled)
+	mux.HandleFunc("/api/apps/folder", host.handleAppsFolder)
+	mux.HandleFunc("/api/apps/files", host.handleAppsFiles)
 	mux.HandleFunc("/api/apps/paths", host.handleAppsAddPaths)
 	mux.HandleFunc("/api/apps/icon", host.handleAppIcon)
+	mux.HandleFunc("/api/apps/group", host.handleAppGroup)
 
 	mux.HandleFunc("/api/devices", host.handleDevicesList)
 	mux.HandleFunc("/api/devices/add", host.handleDevicesAdd)
@@ -762,12 +768,7 @@ func (host *dashboardHost) handleRouteSelection(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	selection := kaskad.RouteSelection{Split: body.Split}
-	for _, id := range body.Presets {
-		if id = strings.TrimSpace(id); id != "" && !slices.Contains(selection.Presets, id) {
-			selection.Presets = append(selection.Presets, id)
-		}
-	}
+	var custom []kaskad.NamedRoute
 	for _, input := range body.Custom {
 		route, err := dashboard.BuildCustomRoute(dashboard.CustomRouteInput{
 			Name:      input.Name,
@@ -783,7 +784,7 @@ func (host *dashboardHost) handleRouteSelection(w http.ResponseWriter, r *http.R
 			writeState(w, host)
 			return
 		}
-		selection.Custom = append(selection.Custom, route)
+		custom = append(custom, route)
 	}
 
 	host.mu.Lock()
@@ -794,6 +795,11 @@ func (host *dashboardHost) handleRouteSelection(w http.ResponseWriter, r *http.R
 	}
 	previousDraft := dashboard.CopySelection(host.routes.Draft)
 	previousErr := host.routeErr
+	// The checkbox list selects what is visible on the main screen, not what
+	// is routed. Preserve each visible preset's switch state from the draft.
+	selection := previousDraft.WithVisiblePresets(body.Presets)
+	selection.Split = body.Split
+	selection.Custom = custom
 	host.routes.Draft = dashboard.CopySelection(selection)
 	host.routeErr = nil
 	if !body.Apply {
@@ -1187,6 +1193,26 @@ func (host *dashboardHost) pickExecutables() ([]string, error) {
 		}
 	}
 	return paths, nil
+}
+
+// handleAppsFiles opens the native multi-select file picker and returns the
+// chosen executables. Like the folder scan, it does not change the selection;
+// the group editor adds the paths.
+func (host *dashboardHost) handleAppsFiles(w http.ResponseWriter, _ *http.Request) {
+	type entry struct {
+		Name string `json:"name"`
+		Path string `json:"path"`
+	}
+	paths, err := host.pickExecutables()
+	apps := make([]entry, 0, len(paths))
+	if err == nil {
+		for _, path := range paths {
+			apps = append(apps, entry{Name: dashboard.AppName(path), Path: path})
+		}
+	}
+	writeJSON(w, struct {
+		Apps []entry `json:"apps"`
+	}{Apps: apps})
 }
 
 func (host *dashboardHost) executableDialog() *application.OpenFileDialogStruct {
