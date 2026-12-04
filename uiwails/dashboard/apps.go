@@ -118,6 +118,11 @@ func (draft AppsDraft) RoutingDisabled() bool { return draft.routingDisabled }
 // VPNOnly reports whether only the selected applications use the VPN.
 func (draft AppsDraft) VPNOnly() bool { return draft.vpnOnly }
 
+// CanApplyLive reports whether list edits keep the applied VPN-only mode.
+func (draft AppsDraft) CanApplyLive() bool {
+	return draft.loaded && draft.vpnOnly && draft.savedVPNOnly && !draft.routingDisabled && !draft.savedRoutingDisabled
+}
+
 // ToggleRouting flips the app routing switch.
 func (draft *AppsDraft) ToggleRouting() { draft.routingDisabled = !draft.routingDisabled }
 
@@ -128,6 +133,9 @@ func (draft *AppsDraft) ToggleVPNOnly() { draft.vpnOnly = !draft.vpnOnly }
 // SetEnabled flips one application's switch.
 func (draft *AppsDraft) SetEnabled(path string, enabled bool) {
 	key := AppKey(path)
+	if !slices.ContainsFunc(draft.paths, func(existing string) bool { return AppKey(existing) == key }) {
+		return
+	}
 	if enabled {
 		delete(draft.off, key)
 		return
@@ -158,6 +166,18 @@ func (draft *AppsDraft) Add(path string) error {
 		return ErrTooManyApps
 	}
 	draft.paths = append(draft.paths, path)
+	return nil
+}
+
+// AddPaths adds the whole selection or leaves the draft unchanged.
+func (draft *AppsDraft) AddPaths(paths []string) error {
+	next := *draft
+	for _, path := range paths {
+		if err := next.Add(path); err != nil {
+			return err
+		}
+	}
+	*draft = next
 	return nil
 }
 
@@ -194,6 +214,18 @@ func (draft *AppsDraft) Remove(index int) {
 	}
 	delete(draft.off, AppKey(draft.paths[index]))
 	draft.paths = append(draft.paths[:index], draft.paths[index+1:]...)
+}
+
+// RemovePath deletes one executable by path. Deleting a group removes its
+// members from the draft as well, so they do not fall back into "Ungrouped".
+func (draft *AppsDraft) RemovePath(path string) {
+	key := AppKey(path)
+	for i, existing := range draft.paths {
+		if AppKey(existing) == key {
+			draft.Remove(i)
+			return
+		}
+	}
 }
 
 // Selection returns the manager arguments: all selected executables and the

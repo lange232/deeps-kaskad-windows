@@ -37,8 +37,17 @@ func (host *dashboardHost) storeAppGroupsLocked(groups []kaskad.AppGroup) error 
 	if host.settings.AppGroups == nil {
 		host.settings.AppGroups = make(map[string][]kaskad.AppGroup)
 	}
+	previous, found := host.settings.AppGroups[key]
 	host.settings.AppGroups[key] = dashboard.CopyGroups(groups)
-	return host.settings.Save()
+	if err := host.settings.Save(); err != nil {
+		if found {
+			host.settings.AppGroups[key] = previous
+		} else {
+			delete(host.settings.AppGroups, key)
+		}
+		return err
+	}
+	return nil
 }
 
 // handleAppGroup serves the group editor and the group switch:
@@ -59,14 +68,16 @@ func (host *dashboardHost) handleAppGroup(w http.ResponseWriter, r *http.Request
 	}
 
 	host.mu.Lock()
-	if !host.apps.Loaded() || host.profile == nil || !host.isAdmin {
+	if !host.canEditAppsLocked() {
 		host.mu.Unlock()
 		writeState(w, host)
 		return
 	}
 	groups := dashboard.CopyGroups(host.appGroupsLocked())
+	host.appsErr = nil
 	switch body.Action {
 	case "save":
+		draft := host.apps
 		paths := make([]string, 0, len(body.Apps))
 		for _, raw := range body.Apps {
 			path := strings.TrimSpace(raw)
@@ -77,12 +88,12 @@ func (host *dashboardHost) handleAppGroup(w http.ResponseWriter, r *http.Request
 				return
 			}
 			paths = append(paths, path)
-			if slices.ContainsFunc(host.apps.Paths(), func(existing string) bool {
+			if slices.ContainsFunc(draft.Paths(), func(existing string) bool {
 				return dashboard.AppKey(existing) == dashboard.AppKey(path)
 			}) {
 				continue
 			}
-			if err := host.apps.Add(path); err != nil {
+			if err := draft.Add(path); err != nil {
 				host.appsErr = err
 				host.mu.Unlock()
 				writeState(w, host)
@@ -98,12 +109,15 @@ func (host *dashboardHost) handleAppGroup(w http.ResponseWriter, r *http.Request
 			host.appsErr = err
 			break
 		}
-		host.appsErr = nil
+		host.apps = draft
 	case "delete":
+		members := dashboard.GroupMembers(groups, body.Name)
 		if err := host.storeAppGroupsLocked(dashboard.DeleteGroup(groups, body.Name)); err != nil {
 			host.appsErr = err
-		} else {
-			host.appsErr = nil
+			break
+		}
+		for _, path := range members {
+			host.apps.RemovePath(path)
 		}
 	case "toggle":
 		for _, path := range dashboard.GroupMembers(groups, body.Name) {

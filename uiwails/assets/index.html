@@ -538,6 +538,7 @@
     letter-spacing: 0.08em; text-transform: uppercase; color: var(--ui-text-faint);
   }
   .section-body { display: flex; flex-direction: column; }
+  .apps-apply-status { padding: 8px 12px; font-size: 12px; }
   .row {
     display: flex; align-items: center; gap: 10px;
     min-height: 44px; padding: 9px 12px;
@@ -1013,6 +1014,7 @@
         <button class="icon md" data-action="add-app" id="appsAdd">—</button>
         <button class="icon md" data-action="apply-apps" id="appsApply">—</button>
       </div>
+      <div class="muted apps-apply-status" id="appsApplyStatus" role="status" hidden></div>
       <div class="section-body" id="appsBody"></div>
     </section>
     </div>
@@ -1373,10 +1375,18 @@ let heroCompact = false;
 function syncHeroCompact() {
   if (!contentScroller) return;
   const y = contentScroller.scrollTop;
-  const next = heroCompact ? y >= 12 : y > 24;
+  let next = heroCompact ? y >= 12 : y > 24;
+  const hero = document.querySelector('.hero');
+  if (next && !heroCompact && hero) {
+    // Collapsing removes the card's own height from the scrollable area. With
+    // only a few rows overflowing, that clamps the scroll position to zero,
+    // which expands the card again and makes the page jump between states.
+    const maxScroll = contentScroller.scrollHeight - contentScroller.clientHeight;
+    const saved = Math.max(0, hero.offsetHeight - 64);
+    if (maxScroll < saved + 48) next = false;
+  }
   if (next === heroCompact) return;
   heroCompact = next;
-  const hero = document.querySelector('.hero');
   if (hero) hero.classList.toggle('compact', heroCompact);
   syncHeroTrafficMotion();
 }
@@ -2782,7 +2792,14 @@ function appIcon(path, size) {
 
 function renderApps() {
   $('appsTitle').textContent = t('APPLICATIONS', 'ПРИЛОЖЕНИЯ');
-  setHint('appsHint', t('Changes take effect at the next connection.', 'Изменения вступят в силу при следующем подключении.'));
+  setHint('appsHint', state.apps.canApplyLive
+    ? t('Apply updates the list without reconnecting. Child processes of selected apps may connect directly, and open connections may drop.',
+        '«Применить» обновит список без переподключения. Дочерние процессы выбранных приложений могут выйти в интернет напрямую, а открытые соединения — оборваться.')
+    : t('Changes take effect at the next connection.', 'Изменения вступят в силу при следующем подключении.'));
+  const applyStatus = $('appsApplyStatus');
+  applyStatus.hidden = !state.apps.appliedLive;
+  const applyStatusText = state.apps.appliedLive ? t('Applied without reconnecting', 'Применено без переподключения') : '';
+  if (applyStatus.textContent !== applyStatusText) applyStatus.textContent = applyStatusText;
   paintIcon($('appsGroupAdd'), 'folderPlus', t('Add group…', 'Добавить группу…'));
   $('appsGroupAdd').disabled = busy() || !state.apps.editable;
   paintIcon($('appsAdd'), 'plus', t('Add apps…', 'Добавить приложения…'));
@@ -3672,8 +3689,8 @@ const actions = {
   'new-group': () => openGroupDialog(''),
   'edit-group': (node) => openGroupDialog(node.dataset.name),
   'delete-group': (node) => {
-    if (!window.confirm(t('Delete this group? Its applications stay selected.',
-      'Удалить группу? Приложения останутся выбранными.'))) return;
+    if (!window.confirm(t('Delete this group and its applications? Routing changes after Apply.',
+      'Удалить группу и её приложения? Маршрутизация изменится после «Применить».'))) return;
     return post('/api/apps/group', {action: 'delete', name: node.dataset.name});
   },
   'toggle-group': (node) => post('/api/apps/group', {

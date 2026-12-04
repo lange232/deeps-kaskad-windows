@@ -72,6 +72,24 @@ func appVPNDefaultRoute(family winipcfg.AddressFamily) winipcfg.RouteData {
 	}
 }
 
+func appVPNActiveRoutes(config *conf.Config, family winipcfg.AddressFamily) []winipcfg.RouteData {
+	var routes []winipcfg.RouteData
+	for _, address := range config.Interface.Addresses {
+		if (address.IP.To4() != nil) == (family == windows.AF_INET) {
+			routes = append(routes, appVPNDefaultRoute(family))
+			break
+		}
+	}
+	// The profile's DNS servers must be reachable through the tunnel, including
+	// for applications that resolve names without the shared Windows resolver.
+	for _, value := range config.Interface.DNS {
+		if route, ok := appVPNDNSRoute(value, family); ok {
+			routes = append(routes, route)
+		}
+	}
+	return routes
+}
+
 func configureInterface(family winipcfg.AddressFamily, conf *conf.Config, tun *tun.NativeTun) error {
 	luid := winipcfg.LUID(tun.LUID())
 	// A disabled application policy must use the normal profile routes and DNS.
@@ -105,32 +123,15 @@ func configureInterface(family winipcfg.AddressFamily, conf *conf.Config, tun *t
 		// Only sockets bound to the tunnel source should need this high-cost
 		// default route. AllowedIPs still applies inside WireGuard. With every
 		// application switched off, install only the explicit shared routes.
-		subnets := conf.EffectiveSharedSubnets()
-		if !activeApps {
-			haveV4Address, haveV6Address = false, false
-		}
-		if haveV4Address {
-			routes = append(routes, appVPNDefaultRoute(windows.AF_INET))
-		}
-		if haveV6Address {
-			routes = append(routes, appVPNDefaultRoute(windows.AF_INET6))
-		}
-		for _, value := range subnets {
+		for _, value := range conf.EffectiveSharedSubnets() {
 			route, err := appVPNSharedSubnetRoute(value)
 			if err != nil {
 				return err
 			}
 			routes = append(routes, route)
 		}
-		// Keep the profile's DNS servers reachable through the tunnel. The
-		// selected applications may resolve names themselves, and the shared
-		// Windows resolver serves every process.
 		if activeApps {
-			for _, value := range conf.Interface.DNS {
-				if route, ok := appVPNDNSRoute(value, family); ok {
-					routes = append(routes, route)
-				}
-			}
+			routes = append(routes, appVPNActiveRoutes(conf, family)...)
 		}
 	} else {
 		for _, peer := range conf.Peers {

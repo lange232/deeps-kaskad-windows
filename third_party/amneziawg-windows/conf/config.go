@@ -42,6 +42,7 @@ type Config struct {
 	Peers              []Peer
 	ExcludedApps       []string
 	IncludedApps       []string
+	VPNOnlyApps        bool
 	DisabledApps       []string
 	AppRoutingDisabled bool
 	SharedSubnets      []string
@@ -315,6 +316,7 @@ func (conf *Config) Redact() {
 	conf.Interface.PrivateKey = Key{}
 	conf.ExcludedApps = nil
 	conf.IncludedApps = nil
+	conf.VPNOnlyApps = false
 	conf.DisabledApps = nil
 	conf.AppRoutingDisabled = false
 	conf.SharedSubnets = nil

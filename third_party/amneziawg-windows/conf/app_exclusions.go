@@ -14,7 +14,7 @@ const MaxExcludedApps = 32
 const maxAppMetadataBytes = 64 * 1024
 
 func (cfg *Config) AppSelection() (apps []string, vpnOnly bool) {
-	if len(cfg.IncludedApps) != 0 {
+	if cfg.VPNOnlyApps || len(cfg.IncludedApps) != 0 {
 		return cfg.IncludedApps, true
 	}
 	return cfg.ExcludedApps, false
@@ -22,7 +22,8 @@ func (cfg *Config) AppSelection() (apps []string, vpnOnly bool) {
 
 // VPNOnlyRouting reports the effective mode, not the retained UI selection.
 func (cfg *Config) VPNOnlyRouting() bool {
-	return !cfg.AppRoutingDisabled && len(cfg.IncludedApps) != 0
+	_, vpnOnly := cfg.AppSelection()
+	return !cfg.AppRoutingDisabled && vpnOnly
 }
 
 // ActiveApps lists the selected applications whose individual switch is on.
@@ -97,6 +98,7 @@ func appPathKey(path string) string {
 
 func (cfg *Config) SetAppSelection(apps []string, vpnOnly bool) {
 	cfg.ExcludedApps, cfg.IncludedApps = nil, nil
+	cfg.VPNOnlyApps = vpnOnly
 	if vpnOnly {
 		cfg.IncludedApps = apps
 	} else {
@@ -105,11 +107,11 @@ func (cfg *Config) SetAppSelection(apps []string, vpnOnly bool) {
 }
 
 func (cfg *Config) ValidateAppSelection() error {
-	if len(cfg.IncludedApps) != 0 && len(cfg.ExcludedApps) != 0 {
+	if (cfg.VPNOnlyApps || len(cfg.IncludedApps) != 0) && len(cfg.ExcludedApps) != 0 {
 		return errors.New("only one application routing mode may be configured")
 	}
 	apps, vpnOnly := cfg.AppSelection()
-	if len(apps) == 0 && len(cfg.DisabledApps) == 0 {
+	if !vpnOnly && len(apps) == 0 && len(cfg.DisabledApps) == 0 {
 		return nil
 	}
 	mode := "application exclusions"
@@ -131,7 +133,7 @@ func (cfg *Config) ValidateAppSelection() error {
 			return fmt.Errorf("expected a local executable path: %q", path)
 		}
 	}
-	if len(apps) == 0 || cfg.AppRoutingDisabled {
+	if cfg.AppRoutingDisabled || (!vpnOnly && len(apps) == 0) {
 		return nil
 	}
 	if len(cfg.Peers) != 1 || cfg.Interface.TableOff {
@@ -170,13 +172,14 @@ func (cfg *Config) ValidateAppSelection() error {
 
 type includedAppMetadata struct {
 	IncludedApps []string `json:"vpnApps,omitempty"`
+	EmptyVPNOnly bool     `json:"vpnOnly,omitempty"`
 	ExcludedApps []string `json:"excludedApps,omitempty"`
 	Disabled     bool     `json:"disabled,omitempty"`
 	OffApps      []string `json:"offApps,omitempty"`
 }
 
 func packAppSelection(payload string, apps, offApps []string, vpnOnly, disabled bool) ([]byte, error) {
-	if len(apps) == 0 && !disabled {
+	if len(apps) == 0 && !disabled && !vpnOnly {
 		return []byte(payload), nil
 	}
 	var value any = apps
@@ -186,6 +189,7 @@ func packAppSelection(payload string, apps, offApps []string, vpnOnly, disabled 
 		policy := includedAppMetadata{Disabled: disabled, OffApps: offApps}
 		if vpnOnly {
 			policy.IncludedApps = apps
+			policy.EmptyVPNOnly = len(apps) == 0
 		} else {
 			policy.ExcludedApps = apps
 		}
@@ -215,17 +219,17 @@ func unpackAppSelection(payload string) (string, []string, []string, bool, bool,
 		if err := json.Unmarshal([]byte(metadata), &policy); err != nil {
 			return "", nil, nil, false, false, fmt.Errorf("decode application routing: %w", err)
 		}
-		if len(policy.IncludedApps) != 0 && len(policy.ExcludedApps) != 0 {
+		if (policy.EmptyVPNOnly || len(policy.IncludedApps) != 0) && len(policy.ExcludedApps) != 0 {
 			return "", nil, nil, false, false, errors.New("invalid application list in profile metadata")
 		}
-		if len(policy.IncludedApps) == 0 && len(policy.ExcludedApps) == 0 {
+		if policy.EmptyVPNOnly || len(policy.IncludedApps) != 0 {
+			return config, policy.IncludedApps, policy.OffApps, true, policy.Disabled, nil
+		}
+		if len(policy.ExcludedApps) == 0 {
 			if !policy.Disabled {
 				return "", nil, nil, false, false, errors.New("invalid application routing metadata")
 			}
 			return config, nil, policy.OffApps, false, true, nil
-		}
-		if len(policy.IncludedApps) != 0 {
-			return config, policy.IncludedApps, policy.OffApps, true, policy.Disabled, nil
 		}
 		if !policy.Disabled && len(policy.OffApps) == 0 {
 			return "", nil, nil, false, false, errors.New("invalid application routing metadata")

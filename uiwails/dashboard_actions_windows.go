@@ -966,7 +966,7 @@ func (host *dashboardHost) handleAppToggle(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	host.mu.Lock()
-	if host.apps.Loaded() {
+	if host.canEditAppsLocked() && slices.Contains(host.apps.Paths(), body.Path) {
 		host.apps.SetEnabled(body.Path, body.Enabled)
 		host.appsErr = nil
 	}
@@ -982,7 +982,7 @@ func (host *dashboardHost) handleAppRemove(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	host.mu.Lock()
-	if host.apps.Loaded() {
+	if host.canEditAppsLocked() {
 		if index := slices.IndexFunc(host.apps.Paths(), func(path string) bool { return path == body.Path }); index >= 0 {
 			host.apps.Remove(index)
 			host.appsErr = nil
@@ -1000,7 +1000,7 @@ func (host *dashboardHost) handleAppRouting(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	host.mu.Lock()
-	if host.apps.Loaded() && body.Enabled == host.apps.RoutingDisabled() {
+	if host.canEditAppsLocked() && body.Enabled == host.apps.RoutingDisabled() {
 		host.apps.ToggleRouting()
 		host.appsErr = nil
 	}
@@ -1016,7 +1016,7 @@ func (host *dashboardHost) handleAppMode(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	host.mu.Lock()
-	if !host.apps.Loaded() || body.VPNOnly == host.apps.VPNOnly() {
+	if !host.canEditAppsLocked() || body.VPNOnly == host.apps.VPNOnly() {
 		host.mu.Unlock()
 		writeState(w, host)
 		return
@@ -1040,7 +1040,7 @@ func (host *dashboardHost) handleAppAdd(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	host.mu.Lock()
-	if host.profile == nil || !host.isAdmin || host.apps.VPNOnly() && !vpnOnlyAvailable() {
+	if !host.canEditAppsLocked() || host.apps.VPNOnly() && !vpnOnlyAvailable() {
 		host.mu.Unlock()
 		writeState(w, host)
 		return
@@ -1053,17 +1053,17 @@ func (host *dashboardHost) handleAppAdd(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
+	key := host.primaryKey()
 	host.mu.Unlock()
-
 	paths, err := host.pickExecutables()
 	host.mu.Lock()
+	if !host.canEditAppsLocked() || !host.identityLocked(nil, 0, key) {
+		host.mu.Unlock()
+		writeState(w, host)
+		return
+	}
 	if err == nil {
-		for _, path := range paths {
-			if addErr := host.apps.Add(path); addErr != nil {
-				err = addErr
-				break
-			}
-		}
+		err = host.apps.AddPaths(paths)
 	}
 	if err != nil {
 		host.appsErr = err
@@ -1082,15 +1082,22 @@ func (host *dashboardHost) handleAppEdit(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	host.mu.Lock()
-	if !host.apps.Loaded() || !host.isAdmin || body.Index < 0 || body.Index >= len(host.apps.Paths()) {
+	paths := host.apps.Paths()
+	if !host.canEditAppsLocked() || body.Index < 0 || body.Index >= len(paths) {
 		host.mu.Unlock()
 		writeState(w, host)
 		return
 	}
+	key, oldPath := host.primaryKey(), paths[body.Index]
 	host.mu.Unlock()
-
 	path, err := host.pickExecutable()
 	host.mu.Lock()
+	paths = host.apps.Paths()
+	if !host.canEditAppsLocked() || !host.identityLocked(nil, 0, key) || body.Index >= len(paths) || paths[body.Index] != oldPath {
+		host.mu.Unlock()
+		writeState(w, host)
+		return
+	}
 	if err == nil && path != "" {
 		err = host.apps.Replace(body.Index, path)
 	}
@@ -1108,13 +1115,7 @@ func (host *dashboardHost) handleAppApply(w http.ResponseWriter, r *http.Request
 		return
 	}
 	host.mu.Lock()
-	if host.busy != "" || host.local == nil || host.primaryKey() == "" || !host.apps.Loaded() || !host.apps.Dirty() {
-		host.mu.Unlock()
-		writeState(w, host)
-		return
-	}
-	if !host.isAdmin {
-		host.appsErr = errAdminRequired
+	if !host.canEditAppsLocked() || !host.apps.Dirty() {
 		host.mu.Unlock()
 		writeState(w, host)
 		return
@@ -1127,7 +1128,7 @@ func (host *dashboardHost) handleAppApply(w http.ResponseWriter, r *http.Request
 	host.mu.Unlock()
 
 	go func() {
-		err := tunnel.SetAppSelection(key, apps, off, vpnOnly, routingDisabled)
+		appliedLive, err := tunnel.SetAppSelection(key, apps, off, vpnOnly, routingDisabled)
 
 		host.mu.Lock()
 		host.busy = ""
@@ -1139,14 +1140,22 @@ func (host *dashboardHost) handleAppApply(w http.ResponseWriter, r *http.Request
 		if err != nil {
 			host.appsErr = err
 		} else {
+			host.appsSaveRevision++
+			host.appsAppliedLive = appliedLive
 			host.apps.MarkSaved()
 			host.appsErr = nil
 		}
 		host.mu.Unlock()
 
-		host.refreshLocal()
+		if err == nil {
+			host.refreshLocal()
+		}
 	}()
 	writeState(w, host)
+}
+
+func (host *dashboardHost) canEditAppsLocked() bool {
+	return host.busy == "" && host.profile != nil && host.local != nil && host.primaryKey() != "" && host.apps.Loaded() && host.isAdmin
 }
 
 // identityLocked reports whether the primary tunnel is still the one an

@@ -40,13 +40,15 @@ func TestAppExclusionsMetadata(t *testing.T) {
 	if err != nil || string(packed) != text {
 		t.Fatal("empty lists must not change stored profiles")
 	}
-	packed, err = packAppSelection(text, nil, nil, true, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload, apps, _, _, disabled, err := unpackAppSelection(string(packed))
-	if err != nil || payload != text || len(apps) != 0 || !disabled {
-		t.Fatalf("disabled empty selection lost: apps=%v disabled=%v err=%v", apps, disabled, err)
+	for _, disabled := range []bool{false, true} {
+		packed, err = packAppSelection(text, nil, nil, true, disabled)
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload, apps, _, vpnOnly, gotDisabled, err := unpackAppSelection(string(packed))
+		if err != nil || payload != text || len(apps) != 0 || !vpnOnly || gotDisabled != disabled {
+			t.Fatalf("empty VPN-only selection lost: apps=%v vpnOnly=%v disabled=%v err=%v", apps, vpnOnly, gotDisabled, err)
+		}
 	}
 	for _, invalid := range []string{"not JSON", `{"vpnApps":[]}`, `{"unknown":["app.exe"]}`} {
 		if _, _, _, _, _, err := unpackAppSelection(appExclusionsPrefix + invalid + "\n" + text); err == nil {
@@ -93,6 +95,10 @@ func TestVPNOnlyRoutingDisabled(t *testing.T) {
 	cfg.DisabledApps = append(cfg.DisabledApps, cfg.IncludedApps[0])
 	if !cfg.VPNOnlyRouting() {
 		t.Fatal("switching off every app must not turn on the full-tunnel policy")
+	}
+	cfg.SetAppSelection(nil, true)
+	if !cfg.VPNOnlyRouting() || len(cfg.ActiveApps()) != 0 {
+		t.Fatal("removing the last app must keep VPN-only routing with an empty list")
 	}
 }
 

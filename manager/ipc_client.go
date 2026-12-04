@@ -63,6 +63,7 @@ const (
 	SetSharedSubnetsMethodType
 	TestDriverSetupMethodType
 	SetAllowedIPsAndLocalSubnetsMethodType
+	ApplyAppRoutingMethodType
 )
 
 var (
@@ -319,15 +320,18 @@ func IPCClientImportNewTunnel(conf *conf.Config) (tunnel Tunnel, err error) {
 	return ipcClientCreateTunnel(conf, CreateWithoutOverwriteMethodType)
 }
 
-func (t *Tunnel) SetAppSelection(key string, apps []string, offApps []string, vpnOnly, disabled bool) error {
+func (t *Tunnel) SetAppSelection(key string, apps []string, offApps []string, vpnOnly, disabled bool) (appliedLive bool, err error) {
 	rpcMutex.Lock()
 	defer rpcMutex.Unlock()
-	for _, arg := range []any{SetAppRoutingMethodType, t.Name, key, apps, offApps, vpnOnly, disabled} {
+	for _, arg := range []any{ApplyAppRoutingMethodType, t.Name, key, apps, offApps, vpnOnly, disabled} {
 		if err := rpcEncoder.Encode(arg); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return rpcDecodeError()
+	if err := rpcDecoder.Decode(&appliedLive); err != nil {
+		return false, err
+	}
+	return appliedLive, rpcDecodeError()
 }
 
 func (t *Tunnel) PublicKey() (key string, err error) {

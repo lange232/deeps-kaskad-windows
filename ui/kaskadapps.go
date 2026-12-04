@@ -31,14 +31,16 @@ type kaskadAppsPage struct {
 	empty      *walk.Composite
 	emptyLabel *walk.TextLabel
 
-	draft      []string
-	off        map[string]bool
-	vpnOnly    bool
-	routingOff bool
-	loaded     bool
-	saving     bool
-	dirty      bool
-	key        string
+	draft               []string
+	off                 map[string]bool
+	vpnOnly             bool
+	routingOff          bool
+	loaded              bool
+	saving              bool
+	dirty               bool
+	key                 string
+	savedVPNOnlyRouting bool
+	appliedLive         bool
 }
 
 func newKaskadAppsPage(p *kaskadPage, parent walk.Container, b *kaskadUI) (*kaskadAppsPage, error) {
@@ -124,6 +126,8 @@ func (a *kaskadAppsPage) reset() {
 	a.off = nil
 	a.vpnOnly = false
 	a.routingOff = false
+	a.savedVPNOnlyRouting = false
+	a.appliedLive = false
 	a.loaded = false
 	a.dirty = false
 	a.key = ""
@@ -142,16 +146,33 @@ func (a *kaskadAppsPage) setConfig(cfg conf.Config, key string) {
 		a.off[appRowKey(path)] = true
 	}
 	a.vpnOnly, a.routingOff = vpnOnly, cfg.AppRoutingDisabled
+	a.savedVPNOnlyRouting = cfg.VPNOnlyRouting()
+	if a.key != key {
+		a.appliedLive = false
+	}
 	a.key, a.loaded, a.dirty = key, true, false
 	a.render()
 }
 
 func (a *kaskadAppsPage) updateHint() {
+	if a.page.localState != manager.TunnelStarted {
+		a.appliedLive = false
+	}
+	canApplyLive := a.savedVPNOnlyRouting && a.vpnOnly && !a.routingOff && a.page.localState == manager.TunnelStarted
+	hint := ""
+	if canApplyLive {
+		hint = ktext("Apply updates the list without reconnecting. Child processes of selected apps may connect directly, and open connections may drop.",
+			"«Применить» обновит список без переподключения. Дочерние процессы выбранных приложений могут выйти в интернет напрямую, а открытые соединения — оборваться.")
+	}
+	a.note.SetToolTipText(hint)
+	a.apply.SetToolTipText(hint)
 	switch {
 	case !a.loaded:
 		a.note.SetText(ktext("The local profile is not available.", "Локальный профиль недоступен."))
-	case a.page.localState == manager.TunnelStarted && a.dirty:
-		a.note.SetText(ktext("Changes take effect at the next connection.", "Изменения вступят в силу при следующем подключении."))
+	case canApplyLive && a.appliedLive && !a.dirty && !a.saving:
+		a.note.SetText(ktext("Applied without reconnecting", "Применено без переподключения"))
+	case canApplyLive:
+		a.note.SetText(ktext("Apply updates the list without reconnecting.", "«Применить» обновит список без переподключения."))
 	case a.page.localState == manager.TunnelStarted:
 		a.note.SetText(ktext("Changes take effect at the next connection.", "Изменения вступят в силу при следующем подключении."))
 	case a.routingOff:
@@ -220,7 +241,7 @@ func (a *kaskadAppsPage) toggleMode() {
 }
 
 func (a *kaskadAppsPage) toggleApp(index int) {
-	if !a.loaded || a.saving || index < 0 || index >= len(a.draft) {
+	if !a.canEditApps() || index < 0 || index >= len(a.draft) {
 		return
 	}
 	key := appRowKey(a.draft[index])
@@ -240,7 +261,7 @@ func (a *kaskadAppsPage) toggleApp(index int) {
 }
 
 func (a *kaskadAppsPage) addApps() {
-	if !a.loaded || a.saving {
+	if !a.canEditApps() {
 		return
 	}
 	if !a.vpnOnly && !a.routingOff {
@@ -260,7 +281,7 @@ func (a *kaskadAppsPage) addApps() {
 
 // editApp opens the per-application settings: executable path and switch.
 func (a *kaskadAppsPage) editApp(index int) {
-	if !a.loaded || a.saving || index < 0 || index >= len(a.draft) {
+	if !a.canEditApps() || index < 0 || index >= len(a.draft) {
 		return
 	}
 	oldPath := a.draft[index]
@@ -295,13 +316,17 @@ func (a *kaskadAppsPage) editApp(index int) {
 }
 
 func (a *kaskadAppsPage) removeApp(index int) {
-	if !a.loaded || a.saving || index < 0 || index >= len(a.draft) {
+	if !a.canEditApps() || index < 0 || index >= len(a.draft) {
 		return
 	}
 	delete(a.off, appRowKey(a.draft[index]))
 	a.draft = append(a.draft[:index], a.draft[index+1:]...)
 	a.dirty = true
 	a.render()
+}
+
+func (a *kaskadAppsPage) canEditApps() bool {
+	return a.loaded && !a.saving && !a.page.busy && !a.page.localBusy
 }
 
 func (a *kaskadAppsPage) applyDraft() {
@@ -324,11 +349,13 @@ func (a *kaskadAppsPage) applyDraft() {
 	a.saving = true
 	a.render()
 	a.page.run(func() (func(), error) {
-		err := tunnel.SetAppSelection(key, apps, off, vpnOnly, routingOff)
+		appliedLive, err := tunnel.SetAppSelection(key, apps, off, vpnOnly, routingOff)
 		return func() {
 			a.saving = false
 			if err == nil {
 				a.dirty = false
+				a.savedVPNOnlyRouting = vpnOnly && !routingOff
+				a.appliedLive = appliedLive
 			}
 			a.render()
 			if err == nil {
@@ -342,8 +369,8 @@ func (a *kaskadAppsPage) refreshControls() {
 	if a == nil || a.apply == nil {
 		return
 	}
-	a.add.SetEnabled(a.loaded && !a.saving && len(a.draft) < conf.MaxExcludedApps)
-	a.apply.SetEnabled(a.loaded && a.dirty && !a.saving && !a.page.busy && !a.page.localBusy)
+	a.add.SetEnabled(a.canEditApps() && len(a.draft) < conf.MaxExcludedApps)
+	a.apply.SetEnabled(a.canEditApps() && a.dirty)
 }
 
 func editApplication(owner walk.Form, path string, enabled bool, used func(string) bool) (string, bool, bool, error) {

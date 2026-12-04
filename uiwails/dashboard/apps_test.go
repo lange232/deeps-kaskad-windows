@@ -68,6 +68,47 @@ func TestAppsDraftAddReplaceRemove(t *testing.T) {
 	}
 }
 
+func TestAppsDraftRemovePath(t *testing.T) {
+	draft := NewAppsDraft(appsProfile())
+	draft.RemovePath(`c:\games\GAME.EXE`)
+	if paths := draft.Paths(); len(paths) != 1 || paths[0] != `C:\Program Files\Browser\browser.exe` {
+		t.Fatalf("paths after removing the group member = %v", paths)
+	}
+	if !draft.Enabled(`C:\Games\game.exe`) {
+		t.Fatal("removing a path must drop its saved switch")
+	}
+	if !draft.Dirty() {
+		t.Fatal("removing a path must make the draft dirty")
+	}
+	draft.RemovePath(`C:\Games\game.exe`)
+	if len(draft.Paths()) != 1 {
+		t.Fatal("removing an absent path must be a no-op")
+	}
+}
+
+func TestAppsDraftCanApplyLiveWithEmptyList(t *testing.T) {
+	profile := appsProfile()
+	profile.VPNOnly = true
+	draft := NewAppsDraft(profile)
+	for _, path := range profile.Apps {
+		draft.RemovePath(path)
+	}
+	if !draft.CanApplyLive() || !draft.Dirty() {
+		t.Fatal("removing the last app should leave an empty draft that can be applied live")
+	}
+	draft.MarkSaved()
+	if err := draft.Add(profile.Apps[0]); err != nil {
+		t.Fatal(err)
+	}
+	if !draft.CanApplyLive() || !draft.Dirty() {
+		t.Fatal("adding the first app should leave a draft that can be applied live")
+	}
+	draft.ToggleVPNOnly()
+	if draft.CanApplyLive() {
+		t.Fatal("switching routing modes cannot be applied live")
+	}
+}
+
 func TestAppsDraftRenameKeepsSwitchOff(t *testing.T) {
 	draft := NewAppsDraft(appsProfile())
 	// game.exe is off; renaming it must keep the switch off for the new path.

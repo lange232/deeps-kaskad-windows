@@ -39,7 +39,7 @@ var (
 	tunnelOperations    sync.Mutex
 	// Holds blocks after a tunnel error until the user disconnects or changes
 	// the offline policy. Access is serialized by tunnelOperations.
-	appVPNBlocks = make(map[string]*firewall.AppVPNRules)
+	appVPNBlocks = make(map[string][]*firewall.AppVPNRules)
 )
 
 type ManagerService struct {
@@ -197,14 +197,16 @@ func replaceAppVPNBlocks(name string, paths []string) error {
 	}
 	releaseAppVPNBlocks(name)
 	if rules != nil {
-		appVPNBlocks[strings.ToLower(name)] = rules
+		appVPNBlocks[strings.ToLower(name)] = []*firewall.AppVPNRules{rules}
 	}
 	return nil
 }
 
 func releaseAppVPNBlocks(name string) {
 	key := strings.ToLower(name)
-	appVPNBlocks[key].Close()
+	for _, rules := range appVPNBlocks[key] {
+		rules.Close()
+	}
 	delete(appVPNBlocks, key)
 }
 
@@ -228,7 +230,7 @@ func saveOfflineAppSelection(name string, updated *conf.Config, save func() erro
 	}
 	releaseAppVPNBlocks(name)
 	if rules != nil {
-		appVPNBlocks[strings.ToLower(updated.Name)] = rules
+		appVPNBlocks[strings.ToLower(updated.Name)] = []*firewall.AppVPNRules{rules}
 	}
 	return nil
 }
@@ -357,37 +359,74 @@ func (s *ManagerService) Create(tunnelConfig *conf.Config, overwrite bool) (*Tun
 	// TODO: handle already running and existing situation
 }
 
-func (s *ManagerService) setAppSelection(name, expectedKey string, apps, offApps []string, vpnOnly, disabled bool) error {
+func (s *ManagerService) setAppSelection(name, expectedKey string, apps, offApps []string, vpnOnly, disabled bool) (appliedLive bool, err error) {
 	if s.elevatedToken == 0 {
-		return windows.ERROR_ACCESS_DENIED
+		return false, windows.ERROR_ACCESS_DENIED
 	}
 	tunnelOperations.Lock()
 	defer tunnelOperations.Unlock()
-	// A running service keeps its loaded rules, so saving the profile does not
-	// disturb the connection; the next connection uses the new selection.
 	cfg, err := conf.LoadFromName(name)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if expectedKey == "" || cfg.Interface.PrivateKey.Public().String() != expectedKey {
-		return ErrProfileIdentity
+		return false, ErrProfileIdentity
 	}
+	previous := *cfg
+	wasVPNOnly := previous.VPNOnlyRouting()
 	cfg.SetAppSelection(apps, vpnOnly)
 	cfg.DisabledApps = offApps
 	cfg.AppRoutingDisabled = disabled
-	if appVPNBlocks[strings.ToLower(name)] != nil {
+	key := strings.ToLower(name)
+	if wasVPNOnly || appVPNBlocks[key] != nil {
 		state, err := s.State(name)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if state == TunnelStopped {
 			if err := cfg.ValidateAppSelection(); err != nil {
-				return err
+				return false, err
 			}
-			return saveOfflineAppSelection(name, cfg, func() error { return cfg.Save(true) })
+			return false, saveOfflineAppSelection(name, cfg, func() error { return cfg.Save(true) })
+		}
+		if wasVPNOnly && cfg.VPNOnlyRouting() {
+			if state != TunnelStarted {
+				return false, ErrTunnelChanging
+			}
+			if err := cfg.ValidateAppSelection(); err != nil {
+				return false, err
+			}
+			rules, err := firewall.InstallAppVPNRules(cfg.ActiveApps(), 0)
+			if err != nil {
+				return false, err
+			}
+			policy := services.AppPolicy{Key: expectedKey, Apps: apps, OffApps: offApps}
+			uncertain, err := services.UpdateAppPolicy(name, policy)
+			if err == nil {
+				err = cfg.Save(true)
+				uncertain = err != nil
+			}
+			if uncertain {
+				oldApps, _ := previous.AppSelection()
+				policy.Apps, policy.OffApps = oldApps, previous.DisabledApps
+				_, rollbackErr := services.UpdateAppPolicy(name, policy)
+				uncertain = rollbackErr != nil
+				err = errors.Join(err, rollbackErr)
+			}
+			if err == nil {
+				releaseAppVPNBlocks(name)
+			}
+			// If we could not confirm a rollback, either selection might still
+			// be live. Keep both sets of blocks until a successful update.
+			if rules != nil && (err == nil || uncertain) {
+				appVPNBlocks[key] = append(appVPNBlocks[key], rules)
+			} else {
+				rules.Close()
+			}
+			return err == nil, err
 		}
 	}
-	return cfg.Save(true)
+	return false, cfg.Save(true)
 }
 
 // changeConfig stops the tunnel only after the caller has validated the change.
@@ -455,7 +494,9 @@ func (s *ManagerService) replaceConfig(name, expectedKey string, updated *conf.C
 	if err = updated.ValidateAppSelection(); err != nil {
 		return false, false, err
 	}
-	appsChanged := !slices.Equal(current.IncludedApps, updated.IncludedApps) || current.AppRoutingDisabled != updated.AppRoutingDisabled ||
+	_, currentVPNOnly := current.AppSelection()
+	_, updatedVPNOnly := updated.AppSelection()
+	appsChanged := currentVPNOnly != updatedVPNOnly || !slices.Equal(current.IncludedApps, updated.IncludedApps) || current.AppRoutingDisabled != updated.AppRoutingDisabled ||
 		!slices.Equal(current.DisabledApps, updated.DisabledApps)
 	if appsChanged {
 		state, err := s.State(name)
@@ -738,23 +779,28 @@ func (s *ManagerService) ServeConn(reader io.Reader, writer io.Writer) {
 			if err != nil {
 				return
 			}
-		case SetAppExclusionsMethodType, SetAppSelectionMethodType, SetAppRoutingMethodType:
+		case SetAppExclusionsMethodType, SetAppSelectionMethodType, SetAppRoutingMethodType, ApplyAppRoutingMethodType:
 			var name, key string
 			var apps, offApps []string
 			var vpnOnly, disabled bool
 			if decoder.Decode(&name) != nil || decoder.Decode(&key) != nil || decoder.Decode(&apps) != nil {
 				return
 			}
-			if methodType == SetAppRoutingMethodType && decoder.Decode(&offApps) != nil {
+			hasSwitches := methodType == SetAppRoutingMethodType || methodType == ApplyAppRoutingMethodType
+			if hasSwitches && decoder.Decode(&offApps) != nil {
 				return
 			}
 			if methodType != SetAppExclusionsMethodType && decoder.Decode(&vpnOnly) != nil {
 				return
 			}
-			if methodType == SetAppRoutingMethodType && decoder.Decode(&disabled) != nil {
+			if hasSwitches && decoder.Decode(&disabled) != nil {
 				return
 			}
-			err = encoder.Encode(errToString(s.setAppSelection(name, key, apps, offApps, vpnOnly, disabled)))
+			appliedLive, retErr := s.setAppSelection(name, key, apps, offApps, vpnOnly, disabled)
+			if methodType == ApplyAppRoutingMethodType && encoder.Encode(appliedLive) != nil {
+				return
+			}
+			err = encoder.Encode(errToString(retErr))
 			if err != nil {
 				return
 			}

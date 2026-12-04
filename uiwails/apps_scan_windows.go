@@ -130,18 +130,12 @@ func (host *dashboardHost) handleAppsAddPaths(w http.ResponseWriter, r *http.Req
 		return
 	}
 	host.mu.Lock()
-	if host.profile == nil || !host.isAdmin || host.apps.VPNOnly() && !vpnOnlyAvailable() {
+	if !host.canEditAppsLocked() || host.apps.VPNOnly() && !vpnOnlyAvailable() {
 		host.mu.Unlock()
 		writeState(w, host)
 		return
 	}
-	var err error
-	for _, path := range body.Paths {
-		if addErr := host.apps.Add(path); addErr != nil {
-			err = addErr
-			break
-		}
-	}
+	err := host.apps.AddPaths(body.Paths)
 	if err != nil {
 		host.appsErr = err
 	} else if len(body.Paths) > 0 {

@@ -303,8 +303,8 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 
 	var splitRefresh <-chan time.Time
 	var splitSuspended bool
+	splitLUID := winipcfg.LUID(nativeTun.LUID())
 	if split != nil {
-		luid := winipcfg.LUID(nativeTun.LUID())
 		unavailable := errSplitAddressesUnavailable
 		if vpnOnly {
 			unavailable = errAppVPNAddressesUnavailable
@@ -312,7 +312,7 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 		ticker := time.NewTicker(250 * time.Millisecond)
 		deadline := time.Now().Add(8 * time.Second)
 		for {
-			err = split.refresh(luid)
+			err = split.refresh(splitLUID)
 			if !errors.Is(err, unavailable) || time.Now().After(deadline) {
 				break
 			}
@@ -329,14 +329,16 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 			serviceError = services.ErrorFirewall
 			return
 		}
-		ticker = time.NewTicker(time.Second)
-		defer ticker.Stop()
-		splitRefresh = ticker.C
 		if split.vpnOnly {
 			log.Printf("VPN-only app routing engaged for %d executable(s)", len(activeApps))
 		} else {
 			log.Printf("App split tunnel engaged for %d executable(s)", len(splitPaths))
 		}
+	}
+	if vpnOnly || split != nil {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		splitRefresh = ticker.C
 	}
 
 	log.Println("Listening for UAPI requests")
@@ -359,6 +361,19 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 		return
 	}
 
+	var appRequests chan appPolicyRequest
+	if vpnOnly && conf.PathIsEncrypted(service.Path) {
+		listener, listenErr := services.ListenAppPolicy(config.Name)
+		if listenErr != nil {
+			serviceError, err = services.ErrorUAPIListen, listenErr
+			return
+		}
+		done := make(chan struct{})
+		defer close(done)
+		defer listener.Close()
+		appRequests = make(chan appPolicyRequest)
+		go receiveAppPolicies(listener, appRequests, done)
+	}
 	changes <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
 	log.Println("Startup complete")
 
@@ -378,8 +393,18 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 		case e := <-watcher.errors:
 			serviceError, err = e.serviceError, e.err
 			return
+		case request := <-appRequests:
+			updateErr, rollbackErr := changeAppPolicy(request.policy, &config, watcher, splitLUID, &split, &appBlocks, &appPermits)
+			request.reply <- updateErr
+			if rollbackErr != nil {
+				serviceError, err = services.ErrorAppVPNDriver, updateErr
+				return
+			}
 		case <-splitRefresh:
-			refreshErr := split.refresh(winipcfg.LUID(nativeTun.LUID()))
+			if split == nil {
+				continue
+			}
+			refreshErr := split.refresh(splitLUID)
 			if split.vpnOnly {
 				if refreshErr != nil && !errors.Is(refreshErr, errAppVPNAddressesUnavailable) {
 					serviceError, err = services.ErrorFirewall, refreshErr

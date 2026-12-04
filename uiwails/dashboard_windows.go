@@ -87,8 +87,10 @@ type dashboardHost struct {
 	routes   dashboard.RouteDraft
 	routeErr error
 
-	apps    dashboard.AppsDraft
-	appsErr error
+	apps             dashboard.AppsDraft
+	appsErr          error
+	appsSaveRevision uint64
+	appsAppliedLive  bool
 
 	// busy names the operation in flight; problems are dashboard-level
 	// failures such as connect or primary selection.
@@ -203,6 +205,7 @@ func (host *dashboardHost) refreshLocal() {
 	host.mu.Lock()
 	settings := host.settings
 	panel := host.panelMode()
+	appsSaveRevision := host.appsSaveRevision
 	host.mu.Unlock()
 	if host.storageErr != nil {
 		return
@@ -270,11 +273,15 @@ func (host *dashboardHost) refreshLocal() {
 		host.settings.MainTunnelKey != settings.MainTunnelKey ||
 		host.settings.OwnTunnelName != settings.OwnTunnelName ||
 		host.settings.OwnTunnelKey != settings.OwnTunnelKey ||
-		host.panelMode() != panel {
+		host.panelMode() != panel || host.appsSaveRevision != appsSaveRevision {
 		return
 	}
 	host.tunnels = tunnels
 	host.tunnelStates = states
+	if state != manager.TunnelStarted || profileKey != host.profileID || host.local == nil ||
+		local == nil || !strings.EqualFold(host.local.Name, local.Name) {
+		host.appsAppliedLive = false
+	}
 	host.local, host.localState = local, state
 	host.advancedDetails = details
 	if panel && local != nil && (host.settings.OwnTunnelName != local.Name || profileKey != "" && host.settings.OwnTunnelKey != profileKey) {
@@ -382,7 +389,9 @@ func (host *dashboardHost) syncDraftsLocked(profileKey string) {
 	if !appsDirty || identityChanged {
 		host.apps.Reset(*profile)
 	}
-	host.appsErr = nil
+	if identityChanged {
+		host.appsErr = nil
+	}
 
 	baseline := kaskad.RouteSelection{Split: profile.Split()}
 	if ownID > 0 && host.settings.RouteConfigID == ownID {
@@ -594,6 +603,8 @@ func (host *dashboardHost) snapshot() dashboard.State {
 	}
 	state.Apps.RoutingEnabled = host.apps.Loaded() && !host.apps.RoutingDisabled()
 	state.Apps.VPNOnly = host.apps.VPNOnly()
+	state.Apps.CanApplyLive = host.localState == manager.TunnelStarted && host.apps.CanApplyLive()
+	state.Apps.AppliedLive = state.Apps.CanApplyLive && host.appsAppliedLive && !host.apps.Dirty() && host.busy == ""
 	state.Apps.VPNOnlyAvailable = vpnOnlyAvailable()
 	state.Apps.CanAdd = host.profile != nil && host.apps.Loaded() && host.isAdmin && canEdit &&
 		len(host.apps.Paths()) < dashboard.MaxApps
