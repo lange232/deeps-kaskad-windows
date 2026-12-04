@@ -8,7 +8,7 @@
 package version
 
 const (
-	Number      = "0.6.1"
+	Number      = "0.6.2"
 	ProductName = "DEEPS KASKAD"
 	HTTPProduct = "DEEPS-KASKAD/" + Number
 )
