@@ -29,15 +29,10 @@ var sharedSublayerSession uintptr
 
 var splitBaseline = windows.GUID{Data1: 0x2e0eaf54, Data2: 0x9695, Data3: 0x4bbc, Data4: [8]byte{0x80, 0x91, 0x8d, 0xf7, 0xa9, 0x42, 0x39, 0x04}}
 var splitDNS = windows.GUID{Data1: 0x757fe5aa, Data2: 0x9168, Data3: 0x4e81, Data4: [8]byte{0x80, 0x17, 0x1f, 0x74, 0xc6, 0xb1, 0x7a, 0x33}}
-var appVPNBaseline = windows.GUID{Data1: 0x1cc21d88, Data2: 0xab55, Data3: 0x4207, Data4: [8]byte{0x87, 0x8c, 0x80, 0xc8, 0xe2, 0x39, 0xc7, 0x91}}
-var appVPNDNS = windows.GUID{Data1: 0x45c6c7ae, Data2: 0x2128, Data3: 0x46fa, Data4: [8]byte{0xa6, 0x91, 0x34, 0xee, 0x30, 0x06, 0xf2, 0x7b}}
 
 // SplitTunnelSublayers returns the baseline and DNS GUIDs in the order
 // expected by the split tunnel driver's initialization request.
-func SplitTunnelSublayers(vpnOnly bool) [2]windows.GUID {
-	if vpnOnly {
-		return [2]windows.GUID{appVPNBaseline, appVPNDNS}
-	}
+func SplitTunnelSublayers() [2]windows.GUID {
 	return [2]windows.GUID{splitBaseline, splitDNS}
 }
 
@@ -159,7 +154,7 @@ func enableFirewall(luid uint64, doNotRestrict bool, restrictToDNSServers []net.
 		return wrapErr(err)
 	}
 	if splitTunnel {
-		err = openSharedSublayers(false)
+		err = openSharedSublayers()
 		if err != nil {
 			fwpmEngineClose0(session)
 			return err

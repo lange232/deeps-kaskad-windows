@@ -52,12 +52,9 @@ type DriverStatus struct {
 	// Certificate is installed, partial, missing or unknown.
 	Certificate string `json:"certificate"`
 	// TestMode is active, off, willEnable, willDisable or unknown.
-	TestMode        string `json:"testMode"`
-	SecureBoot      bool   `json:"secureBoot"`
-	DriverInstalled bool   `json:"driverInstalled"`
-	Ready           bool   `json:"ready"`
-	CanSetup        bool   `json:"canSetup"`
-	CanRollback     bool   `json:"canRollback"`
+	TestMode    string `json:"testMode"`
+	SecureBoot  bool   `json:"secureBoot"`
+	CanRollback bool   `json:"canRollback"`
 	// Notice is a localized warning for the page.
 	Notice string `json:"notice,omitempty"`
 }

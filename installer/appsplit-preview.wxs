@@ -39,7 +39,9 @@
           <File Id="WintunLicense" Source="Wintun-LICENSE.txt"/>
           <File Id="Notes" Source="app-split-tunnel.md"/>
           <File Id="KaskadNotes" Source="kaskad.md"/>
-          <File Id="AppVPNNotice" Source="AppVPN-NOTICE.txt"/>
+          <File Id="AppRouteNotice" Source="AppRoute-NOTICE.txt"/>
+          <File Id="AppRouteLicense" Source="AppRoute-LICENSE-GPL-3.0.txt"/>
+          <File Id="AppRouteSource" Source="IVPN-3.15.15-driver-source.zip"/>
           <File Id="FontsOFL" Source="fonts-OFL.txt"/>
         </Component>
       </Directory></Directory>
@@ -49,14 +51,17 @@
           <File Id="DriverSys" Name="DEEPSKASKADSplit.sys" Source="mullvad-split-tunnel.sys" KeyPath="yes"/>
           <ServiceControl Id="RemovePreviewDriver" Name="DEEPSKASKADSplit" Stop="both" Remove="both" Wait="yes"/>
         </Component>
-        <Component Id="AppVPNDriver" Guid="f2910ccb-30b6-4845-8589-497b90c14465" Win64="yes">
-          <File Id="AppVPNDriverSys" Name="DEEPSKASKADAppVPN.sys" Source="app-vpn-driver.sys" KeyPath="yes"/>
-          <ServiceControl Id="StopAppVPNDriver" Name="DEEPSKASKADAppVPN" Stop="both" Remove="both" Wait="yes"/>
+        <Component Id="AppRouteDriver" Guid="7c1d5a52-6d0e-4d51-9c1c-2a51f0a4d903" Win64="yes">
+          <File Id="AppRouteDriverSys" Name="ivpn-split-tunnel.sys" Source="app-route-driver.sys" KeyPath="yes"/>
+          <ServiceControl Id="StopAppRouteDriver" Name="DEEPSKASKADAppRoute" Stop="both" Remove="both" Wait="yes"/>
+          <!-- The test-signed prototype is no longer shipped; the major
+               upgrade removes its file with the previous product. -->
+          <ServiceControl Id="StopLegacyAppVPNDriver" Name="DEEPSKASKADAppVPN" Stop="both" Remove="both" Wait="yes"/>
         </Component>
       </Directory></Directory>
     </Directory>
     <Feature Id="Main" Title="Client and app exclusions" Level="1">
-      <ComponentRef Id="Client"/><ComponentRef Id="Driver"/><ComponentRef Id="AppVPNDriver"/>
+      <ComponentRef Id="Client"/><ComponentRef Id="Driver"/><ComponentRef Id="AppRouteDriver"/>
     </Feature>
     <Property Id="ARPPRODUCTICON" Value="DeepsKaskad.ico"/>
   </Product>

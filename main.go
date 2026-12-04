@@ -183,35 +183,17 @@ func main() {
 		return
 	}
 	switch os.Args[1] {
-	case appvpndriver.SetupArg, appvpndriver.RollbackArg:
+	case appvpndriver.RollbackArg:
 		if len(os.Args) != 3 || (os.Args[2] != "en" && os.Args[2] != "ru") {
 			usage()
 		}
-		enable := os.Args[1] == appvpndriver.SetupArg
-		restart, err := appvpndriver.ChangeSetup(enable)
+		restart, err := appvpndriver.Rollback()
 		if err != nil {
-			title := "Could not configure the test driver"
-			message := err.Error()
-			if errors.Is(err, appvpndriver.ErrSecureBoot) {
-				message = "Secure Boot blocks Windows test signing."
-			} else if errors.Is(err, windows.ERROR_TIME_SKEW) {
-				message = "The test certificate is not valid on the current system date."
-			}
+			title := "Could not undo the test driver setup"
 			if os.Args[2] == "ru" {
-				title = "Не удалось настроить тестовый драйвер"
-				if errors.Is(err, appvpndriver.ErrSecureBoot) {
-					message = "Безопасная загрузка (Secure Boot) блокирует тестовый режим Windows."
-				} else if errors.Is(err, windows.ERROR_TIME_SKEW) {
-					message = "Тестовый сертификат недействителен на текущую системную дату."
-				}
+				title = "Не удалось отменить настройку тестового драйвера"
 			}
-			if !enable {
-				title = "Could not undo the test driver setup"
-				if os.Args[2] == "ru" {
-					title = "Не удалось отменить настройку тестового драйвера"
-				}
-			}
-			windows.MessageBox(0, windows.StringToUTF16Ptr(message), windows.StringToUTF16Ptr(title),
+			windows.MessageBox(0, windows.StringToUTF16Ptr(err.Error()), windows.StringToUTF16Ptr(title),
 				windows.MB_OK|windows.MB_ICONERROR|windows.MB_SETFOREGROUND)
 			if restart {
 				os.Exit(appvpndriver.ExitFailedRestart)

@@ -87,19 +87,12 @@ func permitManagementSSH(session uintptr, base *baseObjects, ip net.IP) error {
 	return nil
 }
 
-func PrepareAppVPNSublayers() error {
-	return openSharedSublayers(true)
-}
-
-func openSharedSublayers(vpnOnly bool) error {
+func openSharedSublayers() error {
 	if sharedSublayerSession != 0 {
 		return errors.New("application split tunnel sublayers are already enabled")
 	}
-	layers := SplitTunnelSublayers(vpnOnly)
-	name := "App split tunnel"
-	if vpnOnly {
-		name = "DEEPS KASKAD VPN-only apps"
-	}
+	layers := SplitTunnelSublayers()
+	const name = "App split tunnel"
 	session, err := createWfpSessionWithFlags(0)
 	if err != nil {
 		return err

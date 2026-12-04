@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"deepskaskad/windows/installer/app-vpn-driver"
 	"deepskaskad/windows/kaskad"
 	"deepskaskad/windows/manager"
 	"deepskaskad/windows/ringlogger"
@@ -24,7 +23,6 @@ import (
 
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 	"github.com/wailsapp/wails/v3/pkg/application"
-	"golang.org/x/sys/windows"
 )
 
 // confirm shows a native modal question dialog and reports the choice. The
@@ -448,23 +446,17 @@ func (host *dashboardHost) handleDriverSetup(w http.ResponseWriter, r *http.Requ
 	}
 	host.mu.Lock()
 	host.advancedNotice = nil
-	if host.busy != "" || !host.isAdmin {
+	if body.Enable || !host.driverStatusLocked().CanRollback {
 		host.mu.Unlock()
 		writeState(w, host)
 		return
 	}
 	host.mu.Unlock()
 
-	title := ktext("Configure test driver", "Настроить тестовый драйвер")
+	title := ktext("Undo test driver setup", "Отменить настройку тестового драйвера")
 	message := ktext(
-		"Install the DEEPS KASKAD test certificate into the computer’s trusted stores and enable Windows test mode?\n\nTest mode lowers protection by allowing Windows to load test-signed drivers. If it is enabled now, restart Windows manually.",
-		"Установить тестовый сертификат DEEPS KASKAD в доверенные хранилища компьютера и включить тестовый режим Windows?\n\nТестовый режим снижает защиту: Windows сможет загружать драйверы с тестовой подписью. Если режим будет включён сейчас, перезагрузите Windows вручную.")
-	if !body.Enable {
-		title = ktext("Undo test driver setup", "Отменить настройку тестового драйвера")
-		message = ktext(
-			"Remove the DEEPS KASKAD test certificate and disable Windows test mode?\n\nThis is a system-wide setting. After the change, the experimental VPN mode and other test-signed drivers may stop working. If a restart is required, restart Windows manually.",
-			"Удалить тестовый сертификат DEEPS KASKAD и выключить тестовый режим Windows?\n\nЭта настройка действует на всю систему. После изменения экспериментальный режим VPN и другие драйверы с тестовой подписью могут перестать работать. Если потребуется перезагрузка, выполните её вручную.")
-	}
+		"Remove the DEEPS KASKAD test certificate and disable Windows test mode? Other test-signed drivers may stop working after you restart Windows.",
+		"Удалить тестовый сертификат DEEPS KASKAD и выключить тестовый режим Windows? Другие драйверы с тестовой подписью могут перестать работать после перезагрузки.")
 	if !host.confirm(title, message, ktext("Continue", "Продолжить"), ktext("Cancel", "Отмена")) {
 		writeState(w, host)
 		return
@@ -480,25 +472,16 @@ func (host *dashboardHost) handleDriverSetup(w http.ResponseWriter, r *http.Requ
 	host.mu.Unlock()
 
 	go func() {
-		restart, err := manager.IPCClientTestDriverSetup(body.Enable)
+		restart, err := manager.IPCClientTestDriverSetup(false)
 		host.mu.Lock()
 		host.busy = ""
 		host.driverChecked = time.Time{}
 		if restart {
-			host.driverEnablePending = body.Enable
-			host.driverDisablePending = !body.Enable
+			host.driverDisablePending = true
 		}
 		host.mu.Unlock()
 
-		switch {
-		case errors.Is(err, appvpndriver.ErrSecureBoot):
-			host.setAdvancedNotice(dashboard.MessageWarning,
-				ktext("Secure Boot blocks Windows test mode.", "Безопасная загрузка (Secure Boot) блокирует тестовый режим Windows."))
-		case errors.Is(err, windows.ERROR_TIME_SKEW):
-			host.setAdvancedNotice(dashboard.MessageWarning,
-				ktext("The test certificate is not valid on the current system date.",
-					"Тестовый сертификат недействителен на текущую системную дату."))
-		case err != nil:
+		if err != nil {
 			host.setAdvancedNotice(dashboard.MessageWarning, err.Error())
 		}
 	}()

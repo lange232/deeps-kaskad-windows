@@ -445,7 +445,7 @@ func IPCClientQuit(stopTunnelsOnQuit bool) (alreadyQuit bool, err error) {
 	return
 }
 
-// IPCClientTestDriverSetup enables or disables Windows test signing and the
+// IPCClientTestDriverSetup rolls back Windows test signing and the
 // bundled certificate. The manager runs it as SYSTEM because the UI process
 // intentionally holds no privileges.
 func IPCClientTestDriverSetup(enable bool) (restart bool, err error) {

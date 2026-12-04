@@ -116,7 +116,7 @@ func (cfg *Config) ValidateAppSelection() error {
 	if vpnOnly {
 		mode = "VPN-only apps"
 		if runtime.GOARCH != "amd64" {
-			return errors.New("VPN-only apps require the experimental x64 driver")
+			return errors.New("VPN-only apps require the signed x64 routing driver")
 		}
 	}
 	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {

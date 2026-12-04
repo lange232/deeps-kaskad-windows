@@ -2,11 +2,9 @@ package ui
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
-	"runtime"
 
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
+	"github.com/amnezia-vpn/amneziawg-windows/v3/tunnel/ivpnsplit"
 	"github.com/lxn/walk"
 	"golang.org/x/sys/windows/registry"
 )
@@ -31,22 +29,7 @@ func splitTunnelConflictText(name string) string {
 }
 
 func appVPNDriverInstalled() bool {
-	if runtime.GOARCH != "amd64" {
-		return false
-	}
-	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\DEEPSKASKADAppVPN`, registry.QUERY_VALUE)
-	if err == nil {
-		key.Close()
-		return true
-	}
-	// The MSI installs the image and may remove the service during upgrade.
-	// The client creates the service when the mode starts.
-	root := os.Getenv("SystemRoot")
-	if root == "" {
-		return false
-	}
-	_, err = os.Stat(filepath.Join(root, "System32", "drivers", "DEEPSKASKADAppVPN.sys"))
-	return err == nil
+	return ivpnsplit.DriverInstalled()
 }
 
 func pickAppSelection(owner walk.Form, current []string, vpnOnly, disabled bool) (apps []string, only, off bool, err error) {

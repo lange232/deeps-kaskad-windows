@@ -1,4 +1,25 @@
-# Selected apps through VPN: driver prototype
+# Selected apps through VPN
+
+> **Update.** The "only selected applications" mode now uses the signed
+> IVPN split-tunnel driver (`installer/app-route-driver`), so it no longer
+> needs Windows test signing or the test certificate. The MSI includes the
+> unmodified driver source tree from IVPN `v3.15.15` at the revision listed in
+> [`NOTICE.txt`](../installer/app-route-driver/NOTICE.txt).
+
+The manager blocks selected executable paths before starting the tunnel. The
+tunnel adds interface-scoped permits while running. After a tunnel service
+failure, the manager retains the blocks until an explicit disconnect or until
+the application policy is turned off for the stopped profile. This is scoped to
+the running manager; it is not a boot-time firewall policy. The IVPN driver also
+tracks descendant processes, but the manager's fallback rules match selected
+executable paths, not process ancestry. The Windows system resolver still runs
+on the regular network.
+
+The installed driver also registers authorization filters at maximum WFP
+sublayer priority. Validate interface enforcement and reauthorization on
+Windows with the bundled binary before relying on the fallback policy.
+
+## Retired test-signed prototype
 
 This is a separate, source-only Windows driver based on Mullvad win-split-tunnel
 1.3.0.0. The existing application exclusion mode still uses the upstream binary.
