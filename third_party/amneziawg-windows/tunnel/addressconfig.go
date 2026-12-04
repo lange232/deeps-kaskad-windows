@@ -76,6 +76,7 @@ func configureInterface(family winipcfg.AddressFamily, conf *conf.Config, tun *t
 	luid := winipcfg.LUID(tun.LUID())
 	// A disabled application policy must use the normal profile routes and DNS.
 	vpnOnly := conf.VPNOnlyRouting()
+	activeApps := vpnOnly && len(conf.ActiveApps()) > 0
 
 	estimatedRouteCount := 0
 	for _, peer := range conf.Peers {
@@ -105,7 +106,7 @@ func configureInterface(family winipcfg.AddressFamily, conf *conf.Config, tun *t
 		// default route. AllowedIPs still applies inside WireGuard. With every
 		// application switched off, install only the explicit shared routes.
 		subnets := conf.EffectiveSharedSubnets()
-		if len(conf.ActiveApps()) == 0 {
+		if !activeApps {
 			haveV4Address, haveV6Address = false, false
 		}
 		if haveV4Address {
@@ -120,6 +121,16 @@ func configureInterface(family winipcfg.AddressFamily, conf *conf.Config, tun *t
 				return err
 			}
 			routes = append(routes, route)
+		}
+		// Keep the profile's DNS servers reachable through the tunnel. The
+		// selected applications may resolve names themselves, and the shared
+		// Windows resolver serves every process.
+		if activeApps {
+			for _, value := range conf.Interface.DNS {
+				if route, ok := appVPNDNSRoute(value, family); ok {
+					routes = append(routes, route)
+				}
+			}
 		}
 	} else {
 		for _, peer := range conf.Peers {
@@ -222,10 +233,14 @@ func configureInterface(family winipcfg.AddressFamily, conf *conf.Config, tun *t
 		if err := luid.SetRoutesForFamily(family, deduplicatedRoutes); err != nil {
 			return err
 		}
-		// The shared Windows resolver cannot be routed per application here.
-		return luid.SetDNS(family, nil, nil)
+		if !activeApps {
+			return luid.SetDNS(family, nil, nil)
+		}
 	}
 
+	// The resolver is shared by every process, so it always follows the
+	// profile's DNS servers; in the VPN-only mode their host routes above keep
+	// those queries inside the tunnel.
 	return luid.SetDNS(family, conf.Interface.DNS, conf.Interface.DNSSearch)
 }
 
