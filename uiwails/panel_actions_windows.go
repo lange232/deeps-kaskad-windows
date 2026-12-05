@@ -48,66 +48,64 @@ func (host *dashboardHost) handlePanelSignIn(w http.ResponseWriter, r *http.Requ
 	host.problems = nil
 	host.mu.Unlock()
 
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	session, err := client.Login(ctx, email, body.Password)
+	if err != nil {
+		host.finishPanelOperation(nil)
+		writeProblem(w, err, http.StatusBadGateway)
+		return
+	}
+	authenticated, err := kaskad.New(client.Server(), session.Token)
+	if err != nil {
+		host.finishPanelOperation(nil)
+		writeProblem(w, err, http.StatusBadGateway)
+		return
+	}
+
+	host.mu.Lock()
+	settings := host.settings
+	if !strings.EqualFold(settings.Server, client.Server()) || settings.Email != session.Email {
+		// A different account owns different local selections.
+		settings.OwnConfig = kaskad.Config{}
+		settings.OwnTunnelName, settings.OwnTunnelKey = "", ""
+		settings.RouteConfigID, settings.RouteOriginalIP = 0, nil
+		settings.SubnetRouteConfigID, settings.SubnetManagedRoutes = 0, nil
+		settings.RouteSelection = kaskad.RouteSelection{}
+	}
+	settings.Server, settings.Email = client.Server(), session.Email
+	settings.Token, settings.ExpiresAt = session.Token, session.ExpiresAt
+	settings.MainTunnelSource = "panel"
+	saveErr := settings.Save()
+	host.settings = settings
+	host.client = authenticated
+	host.account = session.Account
+	host.own = settings.OwnConfig
+	host.catalog, host.catalogETag = loadCachedCatalog(settings)
+	host.catalogFetched = time.Time{}
+	host.primaryView = primaryView{}
+	clear(host.primaryViews)
+	host.primaryRevision++
+	host.primaryLoading = host.primaryName() != "" || host.primaryKey() != ""
+	host.exitsLoaded, host.subnetsLoaded, host.subnetsPending = false, false, false
+	host.devicesErr = nil
+	host.busy = "setup"
+	host.mu.Unlock()
+	if saveErr != nil {
+		host.finishPanelOperation(saveErr)
+		writeState(w, host)
+		go host.refreshLocal()
+		return
+	}
+
+	// Sign-in is complete; provisioning the local profile must not delay it.
+	writeState(w, host)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		session, err := client.Login(ctx, email, body.Password)
-		if err != nil {
-			host.finishPanelOperation(err)
-			return
-		}
-		authenticated, err := kaskad.New(client.Server(), session.Token)
-		if err != nil {
-			host.finishPanelOperation(err)
-			return
-		}
-
-		host.mu.Lock()
-		settings := host.settings
-		if !strings.EqualFold(settings.Server, client.Server()) || settings.Email != session.Email {
-			// A different account owns different local selections.
-			settings.OwnConfig = kaskad.Config{}
-			settings.OwnTunnelName, settings.OwnTunnelKey = "", ""
-			settings.RouteConfigID, settings.RouteOriginalIP = 0, nil
-			settings.SubnetRouteConfigID, settings.SubnetManagedRoutes = 0, nil
-			settings.RouteSelection = kaskad.RouteSelection{}
-		}
-		settings.Server, settings.Email = client.Server(), session.Email
-		settings.Token, settings.ExpiresAt = session.Token, session.ExpiresAt
-		settings.MainTunnelSource = "panel"
-		saveErr := settings.Save()
-		host.settings = settings
-		host.client = authenticated
-		host.account = session.Account
-		host.own = settings.OwnConfig
-		host.catalog, host.catalogETag = loadCachedCatalog(settings)
-		host.catalogFetched = time.Time{}
-		host.primaryView = primaryView{}
-		clear(host.primaryViews)
-		host.primaryRevision++
-		host.primaryLoading = host.primaryName() != "" || host.primaryKey() != ""
-		host.exitsLoaded, host.subnetsLoaded, host.subnetsPending = false, false, false
-		host.devicesErr = nil
-		host.busy = ""
-		host.mu.Unlock()
-
-		if saveErr != nil {
-			host.setProblem(localizeProblem(saveErr))
-			host.refreshLocal()
-			return
-		}
-
-		host.mu.Lock()
-		host.busy = "setup"
-		host.mu.Unlock()
 		host.prepareDevice(authenticated, session.Account, host.isAdmin)
-		host.mu.Lock()
-		host.busy = ""
-		host.mu.Unlock()
+		host.finishPanelOperation(nil)
 		host.refreshLocal()
 		host.requestPanelRefreshMode(true)
 	}()
-	writeState(w, host)
 }
 
 func (host *dashboardHost) handlePanelSignOut(w http.ResponseWriter, r *http.Request) {

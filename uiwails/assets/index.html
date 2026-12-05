@@ -782,6 +782,8 @@
   .device-exits-message { height: 3.75em; margin: 0 0 6px; overflow: auto; }
   .device-exits-message.failed { color: var(--ui-state-danger-fg); }
   .device-exits-list { height: min(42vh, 360px); overflow: auto; }
+  .signin-status { height: 2.8em; margin: 0 0 6px; overflow: auto; overflow-wrap: anywhere; }
+  .signin-status.failed { color: var(--ui-state-danger-fg); }
 
   .subhead {
     margin: 16px 0 6px; color: var(--ui-text-faint);
@@ -1181,7 +1183,7 @@
 <dialog id="signInDialog">
   <div class="dialog-head">
     <div class="dialog-title" id="accountTitle">PANEL ACCOUNT</div>
-    <button class="quiet" data-action="close-signin">×</button>
+    <button class="quiet" id="signInClose" data-action="close-signin">×</button>
   </div>
   <div class="dialog-body" id="accountBody"></div>
   <div class="dialog-foot">
@@ -1299,7 +1301,8 @@ let tunnelEditor = null;
 let groupEditor = null; // {original, name, apps:Set, pending:Map}
 let folderScan = null; // {folder, apps, selected:Set}
 const expandedGroups = new Set();
-let signInForm = {server: '', email: '', password: '', touched: false};
+let signInForm = {server: '', email: '', touched: false};
+let signInPending = false;
 
 function editingControl() {
   const active = document.activeElement;
@@ -2035,13 +2038,13 @@ function renderAccount() {
   signOut.textContent = t('Sign out', 'Выйти');
   signOut.disabled = busy();
   $('signInCancel').textContent = t('Cancel', 'Отмена');
+  $('signInClose').setAttribute('aria-label', t('Close', 'Закрыть'));
 
   const dialog = $('signInDialog');
   if (dialog.open) return;
   const body = $('accountBody');
   clear(body);
   if (state.signedIn) {
-    signInForm.password = '';
     const row = el('div', 'row');
     const main = el('div', 'row-main');
     main.appendChild(el('div', 'row-name', t('Signed in as ', 'Вы вошли как ') + (state.email || '—')));
@@ -2057,7 +2060,7 @@ function renderAccount() {
     if (state.server) signInForm.server = state.server;
     if (state.email) signInForm.email = state.email;
   }
-  const wrap = el('div');
+  const wrap = el('form');
   wrap.style.padding = '12px 14px';
   wrap.appendChild(el('div', 'row-meta', t(
     'Sign in to the Kaskad panel to manage this PC’s profile, exits and subnets.',
@@ -2087,22 +2090,53 @@ function renderAccount() {
   passwordField.appendChild(el('span', null, t('Password', 'Пароль')));
   const password = document.createElement('input');
   password.type = 'password';
-  password.value = signInForm.password;
   password.autocomplete = 'current-password';
-  password.oninput = () => { signInForm.password = password.value; signInForm.touched = true; refreshSignIn(); };
+  password.oninput = () => refreshSignIn();
   passwordField.appendChild(password);
   wrap.appendChild(passwordField);
 
+  const status = el('p', 'muted signin-status');
+  status.setAttribute('role', 'status');
+  wrap.appendChild(status);
+
   const buttons = el('div', 'detail-actions');
   const signIn = el('button', 'primary small', t('Sign in', 'Войти'));
-  signIn.dataset.action = 'panel-signin';
+  signIn.type = 'submit';
+  const local = el('button', 'small', t('Use without the panel', 'Работать без панели'));
+  local.type = 'button';
+  local.dataset.action = 'panel-local';
   const refreshSignIn = () => {
-    signIn.disabled = busy() || !signInForm.server.trim() || !signInForm.email.trim() || !signInForm.password;
+    signIn.disabled = signInPending || !server.value.trim() || !email.value.trim() || !password.value;
+    local.disabled = signInPending || busy();
+    server.disabled = email.disabled = password.disabled = signInPending;
+    $('signInClose').disabled = $('signInCancel').disabled = signInPending;
+  };
+  wrap.onsubmit = async (event) => {
+    event.preventDefault();
+    if (signIn.disabled || signInPending) return;
+    signInForm.server = server.value;
+    signInForm.email = email.value;
+    signInForm.touched = true;
+    signInPending = true;
+    refreshSignIn();
+    status.classList.remove('failed');
+    status.textContent = t('Signing in…', 'Выполняется вход…');
+    try {
+      await post('/api/panel/signin', {server: server.value, email: email.value, password: password.value});
+      if (!state.signedIn) throw new Error(t('Sign-in was not confirmed.', 'Панель не подтвердила вход.'));
+      password.value = '';
+      dialog.close();
+    } catch (err) {
+      status.classList.add('failed');
+      status.textContent = err.message;
+    } finally {
+      signInPending = false;
+      refreshSignIn();
+      if (dialog.open) password.focus({preventScroll: true});
+      else renderPending();
+    }
   };
   refreshSignIn();
-  const local = el('button', 'small', t('Use without the panel', 'Работать без панели'));
-  local.dataset.action = 'panel-local';
-  local.disabled = busy();
   buttons.appendChild(signIn);
   buttons.appendChild(local);
   wrap.appendChild(buttons);
@@ -4203,16 +4237,6 @@ const actions = {
     $('signInDialog').showModal();
   },
   'close-signin': () => $('signInDialog').close(),
-  'panel-signin': () => {
-    run(async () => {
-      await post('/api/panel/signin', {
-        server: signInForm.server,
-        email: signInForm.email,
-        password: signInForm.password,
-      });
-      if (state.signedIn) $('signInDialog').close();
-    });
-  },
   'panel-signout': () => post('/api/panel/signout'),
   'panel-setup': () => post('/api/panel/setup'),
   'panel-local': () => post('/api/primary', {source: 'local', name: ''}),
@@ -4272,6 +4296,14 @@ $('groupName').addEventListener('input', () => {
 });
 $('groupDialog').addEventListener('close', () => { groupEditor = null; });
 $('folderDialog').addEventListener('close', () => { folderScan = null; });
+$('signInDialog').addEventListener('cancel', (event) => {
+  if (signInPending) event.preventDefault();
+});
+$('signInDialog').addEventListener('close', () => {
+  if ($('signInDialog').open) return;
+  const password = $('accountBody').querySelector('input[type="password"]');
+  if (password) password.value = '';
+});
 $('deviceExitsDialog').addEventListener('cancel', (event) => {
   event.preventDefault();
   if (!deviceExitEditor?.saving) closeDeviceExits();
