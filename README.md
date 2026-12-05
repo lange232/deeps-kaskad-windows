@@ -27,37 +27,25 @@ The build downloads checksum-verified Wintun and split-tunnel driver assets into
 
 See [Kaskad on Windows](docs/kaskad.md) and [Windows app exclusions](docs/app-split-tunnel.md) for details.
 
-## Interfaces
+## Interface
 
-Wails is the default interface. The classic native Windows interface remains
-available as a fallback for at least one release:
+The client has a single interface: the Wails dashboard. It covers the local
+tunnel case: panel sign-in, **Set up this PC**, internet exits, subnets, routes
+through the VPN, applications, and the **Advanced** section with the tunnel
+list, profile editor (kill-switch and application routing picker included), log
+viewer and test driver page. Closing the window hides it to the tray; a second
+launch raises the existing window. The frontend is plain HTML/CSS/JS embedded in
+the executable, so no Node or npm is needed and the MSI contains no extra web
+assets.
 
-```sh
-reg add "HKCU\Software\DEEPS KASKAD" /v UI /t REG_SZ /d walk /f
-```
-
-`native` is accepted as another name for `walk`. Remove the value to return to
-the Wails interface:
-
-```sh
-reg delete "HKCU\Software\DEEPS KASKAD" /v UI /f
-```
-
-The Wails dashboard covers the local-tunnel case: panel sign-in, **Set up this
-PC**, internet exits, subnets, routes through the VPN, applications, and the
-**Advanced** section with the tunnel list, profile editor (kill-switch and
-application routing picker included), log viewer and test driver page. Closing
-the window hides it to the tray; a second launch raises the existing window.
-The frontend is plain HTML/CSS/JS embedded in the executable, so no Node or npm
-is needed and the MSI contains no extra web assets.
-
-The Wails interface requires the **Microsoft Edge WebView2 Runtime**
-(Evergreen). Windows 10/11 normally ships it with Microsoft Edge. The MSI does
-not bundle a bootstrapper. If the runtime is missing, the client automatically
-starts the classic interface instead and shows a one-time bilingual notice with
-<https://developer.microsoft.com/microsoft-edge/webview2/>. Install the
-Evergreen runtime and start the client again to use Wails. The classic
-interface has no additional runtime prerequisite.
+The interface requires the **Microsoft Edge WebView2 Runtime** (Evergreen).
+Windows 10/11 normally ships it with Microsoft Edge. The MSI checks for the
+runtime before installing or upgrading and shows the download address when it is
+missing; the MSI does not bundle a bootstrapper. A direct launch without the
+runtime shows the same address and exits instead of starting an incomplete
+window. Install the Evergreen runtime from
+<https://developer.microsoft.com/microsoft-edge/webview2/> and start the client
+again.
 
 **Advanced** expands in the sidebar: the tunnel list and **Log** live under it, while the content area shows only the selected tunnel or the log. The selected tunnel has a details panel and actions; the log is a dark read-only view with copy and save. The manual tunnel editor and file pickers remain native Windows dialogs.
 

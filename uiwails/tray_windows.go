@@ -13,7 +13,7 @@ import (
 	"deepskaskad/windows/kaskad"
 	"deepskaskad/windows/l18n"
 	"deepskaskad/windows/manager"
-	"deepskaskad/windows/ui/icon"
+	"deepskaskad/windows/icon"
 	"deepskaskad/windows/version"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -21,9 +21,8 @@ import (
 
 const trayRefreshInterval = 5 * time.Second
 
-// ktext returns the string for the interface language, following the helper
-// used by the native interface. The language lookup hits the registry and the
-// system API, so the answer is cached for the lifetime of the process.
+// ktext returns the string for the interface language. The language lookup hits
+// the registry and the system API, so the answer is cached for the process.
 var kRussian = sync.OnceValue(l18n.IsRussian)
 
 func ktext(en, ru string) string {

@@ -178,8 +178,7 @@ func (host *dashboardHost) loadSettings() {
 	}
 }
 
-// loadCachedCatalog restores the preset catalogue the native interface cached
-// for this account.
+// loadCachedCatalog restores the preset catalogue cached for this account.
 func loadCachedCatalog(settings kaskad.Settings) (kaskad.PresetCatalog, string) {
 	var legacySelected []string
 	if settings.RouteConfigID > 0 && settings.RouteConfigID == settings.OwnConfig.ID {

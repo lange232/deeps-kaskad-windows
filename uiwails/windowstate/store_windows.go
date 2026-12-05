@@ -8,9 +8,8 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// The Wails window geometry lives next to the opt-in UI flag and the account
-// settings, but uses its own value names so the native interface's settings are
-// never touched.
+// The window geometry lives next to the account settings, but uses its own
+// value names so they are never confused with profile settings.
 const registryKeyPath = `Software\DEEPS KASKAD`
 
 const (

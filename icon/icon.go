@@ -1,5 +1,4 @@
-// Package icon exposes the application icon, so both the native and the Wails
-// interfaces use the single copy shipped in this directory.
+// Package icon exposes the application icon used by the window and tray.
 package icon
 
 import _ "embed"

@@ -26,7 +26,7 @@ import (
 )
 
 // confirm shows a native modal question dialog and reports the choice. The
-// call blocks until the user answers, like walk.MsgBox in the native client.
+// call blocks until the user answers.
 func (host *dashboardHost) confirm(title, message, yesLabel, noLabel string) bool {
 	if host.app == nil {
 		return false

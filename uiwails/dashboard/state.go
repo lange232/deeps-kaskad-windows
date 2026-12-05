@@ -6,8 +6,8 @@ import (
 	"deepskaskad/windows/kaskad"
 )
 
-// Problem kinds let the frontend highlight the same failures the native UI
-// distinguishes. Messages are already localized by the host.
+// Problem kinds let the frontend highlight distinct failures. Messages are
+// already localized by the host.
 const (
 	KindIdentity         = "identity-changed"
 	KindBusy             = "tunnel-busy"

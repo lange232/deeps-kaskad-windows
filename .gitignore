@@ -20,4 +20,4 @@
 *.syso
 .idea
 *.ico
-!/ui/icon/deeps-kaskad.ico
+!/icon/deeps-kaskad.ico

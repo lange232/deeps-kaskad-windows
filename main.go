@@ -26,7 +26,6 @@ import (
 	"deepskaskad/windows/l18n"
 	"deepskaskad/windows/manager"
 	"deepskaskad/windows/ringlogger"
-	"deepskaskad/windows/ui"
 	"deepskaskad/windows/uiwails"
 	"deepskaskad/windows/version"
 )
@@ -167,12 +166,11 @@ func main() {
 	checkForWow64()
 
 	if len(os.Args) <= 1 {
-		if ui.RaiseUI() {
+		if uiwails.Raise() {
 			return
 		}
-		// Wails is the default; the native fallback (UI=walk) is handled by
-		// RaiseUI above. Without a running Wails instance this returns at once.
-		if uiwails.Raise() {
+		if !uiwails.WebView2Available() {
+			uiwails.NotifyWebView2Required()
 			return
 		}
 		checkForAdminGroup()
@@ -208,9 +206,6 @@ func main() {
 		if len(os.Args) != 2 {
 			usage()
 		}
-		// The manager may start either interface, including the native
-		// fallback when WebView2 is missing. Wait for whichever appears first.
-		go ui.WaitForRaiseUIThenQuit()
 		go uiwails.WaitForWindowThenQuit()
 		err := manager.InstallManager()
 		if err != nil {
@@ -307,26 +302,16 @@ func main() {
 		log.SetFlags(0)
 		log.Printf("UI: log mapping ready")
 		manager.InitializeIPCClient(readPipe, writePipe, eventPipe)
-		ui.IsAdmin = isAdmin
 		log.Printf("UI: manager IPC initialized")
-		wailsSelected := ui.WailsUIEnabled()
-		if wailsSelected {
-			log.Printf("UI: interface Wails selected")
-			if uiwails.WebView2Available() {
-				uiwails.ClearWebView2Notice()
-				if err := uiwails.Run(ui.IsAdmin); err != nil {
-					log.Printf("Wails interface failed: %v", err)
-				}
-				return
-			}
-			// The native interface has no WebView2 prerequisite. Keep the
-			// client usable and explain the one-time fallback.
-			log.Printf("UI: WebView2 runtime missing; falling back to native")
-			uiwails.NotifyWebView2Fallback()
-		} else {
-			log.Printf("UI: interface native selected")
+		if !uiwails.WebView2Available() {
+			log.Printf("UI: WebView2 runtime missing; the manager will retry")
+			uiwails.NotifyWebView2Required()
+			return
 		}
-		ui.RunUI()
+		uiwails.ClearWebView2Notice()
+		if err := uiwails.Run(isAdmin); err != nil {
+			log.Printf("Wails interface failed: %v", err)
+		}
 		return
 	case "/dumplog":
 		if len(os.Args) != 2 && len(os.Args) != 3 {

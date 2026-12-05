@@ -1,14 +1,11 @@
 # Kaskad on Windows
 
-The client has two interfaces: the Wails/WebView2 UI is the default, and the
-classic native Windows UI remains available with
-`HKCU\Software\DEEPS KASKAD\UI = walk` (or `native`). Wails requires the
-Microsoft Edge WebView2 Runtime; when it is missing the client falls back to
-the classic interface with a one-time notice. Build notes, the exact registry
-commands and the runtime prerequisite are in `README.md`. Both interfaces
-expose the same local-tunnel dashboard, panel sign-in, **Advanced** tunnel
-list with a profile editor (kill-switch and application routing), log viewer
-and test-driver page.
+The client has one interface: the Wails/WebView2 dashboard. It requires the
+Microsoft Edge WebView2 Runtime; the MSI checks for it and a direct launch
+explains how to install it. Build notes and the runtime prerequisite are in
+`README.md`. The interface exposes the local-tunnel dashboard, panel sign-in,
+**Advanced** tunnel list with a profile editor (kill-switch and application
+routing), log viewer and test-driver page.
 
 Open **DEEPS KASKAD** from Start. Enter the HTTPS address of the panel and
 sign in with a regular panel account. The first sign-in with Windows
@@ -78,6 +75,6 @@ previous previews with temporary 3.1.x version numbers. It installs to
 `C:\Program Files\AmneziaWG\Data`, and replaces the preview driver with
 `DEEPSKASKADSplit`. Disconnect any
 active tunnel and quit the old client before installing. The client uses
-the branded Android launcher icon (`ui/icon/deeps-kaskad.ico`,
+the branded Android launcher icon (`icon/deeps-kaskad.ico`,
 converted from `deeps-kaskad-awg`'s `mipmap-xxxhdpi/ic_launcher.webp`) and the
 same graphite and peach theme.

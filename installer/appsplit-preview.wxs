@@ -19,6 +19,16 @@
     <Property Id="LEGACY_DRIVER_IMAGE" Secure="yes">
       <RegistrySearch Id="LegacyDriverImage" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\AmneziaWGAppSplit" Name="ImagePath" Type="raw"/>
     </Property>
+    <Property Id="WEBVIEW2_X86">
+      <RegistrySearch Id="WebView2X86" Root="HKLM" Key="SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw"/>
+    </Property>
+    <Property Id="WEBVIEW2_X64">
+      <RegistrySearch Id="WebView2X64" Root="HKLM" Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw"/>
+    </Property>
+    <Property Id="WEBVIEW2_USER">
+      <RegistrySearch Id="WebView2User" Root="HKCU" Key="Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw"/>
+    </Property>
+    <Condition Message="Microsoft Edge WebView2 Runtime is required. Install the Evergreen runtime from https://developer.microsoft.com/microsoft-edge/webview2/ and run this installer again.">Installed OR REMOVE OR (WEBVIEW2_X86 AND WEBVIEW2_X86 &lt;&gt; "0.0.0.0") OR (WEBVIEW2_X64 AND WEBVIEW2_X64 &lt;&gt; "0.0.0.0") OR (WEBVIEW2_USER AND WEBVIEW2_USER &lt;&gt; "0.0.0.0")</Condition>
     <Condition Message="This version of DEEPS KASKAD is already installed. Uninstall it before repairing or reinstalling. A newer version also blocks this installer.">Installed OR (NOT KASKAD_NEWER AND NOT KASKAD_NEWER_PREVIEW AND NOT KASKAD_SAME)</Condition>
     <!-- Older MSIs remove these shared services during their own uninstall. -->
     <Condition Message="An older installer would remove a shared AmneziaWG service. Exit the old client from the system tray before upgrading.">Installed OR (NOT KASKAD_OLDER_OR_SAME AND NOT KASKAD_LEGACY_PREVIEW) OR (NOT LEGACY_MANAGER_IMAGE AND NOT LEGACY_DRIVER_IMAGE)</Condition>

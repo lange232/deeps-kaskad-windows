@@ -23,7 +23,7 @@ var (
 )
 
 // CopySelection clones a route selection and sorts the preset lists, matching
-// the order the native interface keeps.
+// the order the panel keeps.
 func CopySelection(selection kaskad.RouteSelection) kaskad.RouteSelection {
 	selection.Presets = slices.Clone(selection.Presets)
 	slices.Sort(selection.Presets)

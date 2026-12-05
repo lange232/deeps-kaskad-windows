@@ -14,19 +14,19 @@ import (
 
 const (
 	webView2DownloadURL = "https://developer.microsoft.com/microsoft-edge/webview2/"
-	webView2NoticeValue = "WebView2FallbackNotice"
+	webView2NoticeValue = "WebView2RequiredNotice"
 	webView2RegistryKey = `Software\DEEPS KASKAD`
 )
 
 // WebView2Available reports whether the Evergreen WebView2 Runtime is
-// installed. The client falls back to the native interface when it is not.
+// installed. The interface cannot start without it.
 func WebView2Available() bool {
 	return webView2RuntimeInstalled()
 }
 
 func webView2RuntimeInstalled() bool {
-	// Diagnostic override: lets the fallback path be exercised on a machine
-	// that does have the runtime. It is not used by normal installations.
+	// Diagnostic override: lets the missing-runtime path be exercised on a
+	// machine that does have the runtime. It is not used by installations.
 	if os.Getenv("DEEPS_KASKAD_NO_WEBVIEW2") == "1" {
 		return false
 	}
@@ -80,10 +80,11 @@ func webView2RuntimeInstalled() bool {
 	return false
 }
 
-// NotifyWebView2Fallback explains once per user why the classic interface is
-// being used. The value is cleared when Wails starts successfully, so losing
-// the runtime again produces a new notice.
-func NotifyWebView2Fallback() {
+// NotifyWebView2Required explains once per user why the client cannot start.
+// The manager retries the UI process, so the window appears by itself once the
+// runtime is installed. ClearWebView2Notice allows the notice to return if the
+// runtime is removed later.
+func NotifyWebView2Required() {
 	key, _, err := registry.CreateKey(registry.CURRENT_USER, webView2RegistryKey, registry.SET_VALUE|registry.QUERY_VALUE)
 	if err == nil {
 		shown, _, readErr := key.GetIntegerValue(webView2NoticeValue)
@@ -95,21 +96,21 @@ func NotifyWebView2Fallback() {
 		key.Close()
 	}
 
-	message := version.ProductName + " will use the classic interface because the " +
-		"Microsoft Edge WebView2 Runtime is not installed.\n\n" +
+	message := version.ProductName + " cannot start because the Microsoft Edge " +
+		"WebView2 Runtime is not installed.\n\n" +
 		"Install the Evergreen WebView2 Runtime from\n" + webView2DownloadURL +
-		"\nto use the Wails interface. The classic interface needs no additional components.\n\n" +
-		version.ProductName + " будет использовать классический интерфейс: " +
-		"не установлена среда Microsoft Edge WebView2.\n\n" +
+		"\nthen start " + version.ProductName + " again.\n\n" +
+		version.ProductName + " не может запуститься: не установлена среда " +
+		"Microsoft Edge WebView2.\n\n" +
 		"Установите Evergreen WebView2 Runtime:\n" + webView2DownloadURL +
-		"\nчтобы использовать интерфейс Wails. Классическому интерфейсу дополнительные компоненты не нужны."
+		"\nи снова запустите " + version.ProductName + "."
 	windows.MessageBox(0,
 		windows.StringToUTF16Ptr(message),
 		windows.StringToUTF16Ptr(version.ProductName),
-		windows.MB_OK|windows.MB_ICONINFORMATION|windows.MB_SETFOREGROUND)
+		windows.MB_OK|windows.MB_ICONERROR|windows.MB_SETFOREGROUND)
 }
 
-// ClearWebView2Notice allows a future missing-runtime fallback to notify again.
+// ClearWebView2Notice allows a future missing-runtime notice.
 func ClearWebView2Notice() {
 	key, err := registry.OpenKey(registry.CURRENT_USER, webView2RegistryKey, registry.SET_VALUE)
 	if err != nil {

@@ -1,8 +1,7 @@
 //go:build windows
 
 // Package uiwails hosts the Wails v3 user interface. It runs inside the UI
-// process started by the manager, so it uses the same manager IPC client as the
-// native interface.
+// process started by the manager and talks to it over the same manager IPC.
 package uiwails
 
 import (
@@ -20,7 +19,7 @@ import (
 	"time"
 
 	"deepskaskad/windows/manager"
-	"deepskaskad/windows/ui/icon"
+	"deepskaskad/windows/icon"
 	"deepskaskad/windows/version"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
