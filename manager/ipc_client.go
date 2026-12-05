@@ -40,7 +40,7 @@ type MethodType int
 
 const (
 	StoredConfigMethodType MethodType = iota
-	RuntimeConfigMethodType
+	_                                 // Former synchronous runtime configuration read.
 	StartMethodType
 	StopMethodType
 	WaitForStopMethodType
@@ -64,6 +64,7 @@ const (
 	TestDriverSetupMethodType
 	SetAllowedIPsAndLocalSubnetsMethodType
 	ApplyAppRoutingMethodType
+	TunnelTrafficMethodType
 )
 
 var (
@@ -180,23 +181,15 @@ func (t *Tunnel) StoredConfig() (c conf.Config, err error) {
 	return
 }
 
-func (t *Tunnel) RuntimeConfig() (c conf.Config, err error) {
+func IPCClientTunnelTraffic() (samples map[string]TunnelTrafficSample, err error) {
 	rpcMutex.Lock()
 	defer rpcMutex.Unlock()
 
-	err = rpcEncoder.Encode(RuntimeConfigMethodType)
+	err = rpcEncoder.Encode(TunnelTrafficMethodType)
 	if err != nil {
 		return
 	}
-	err = rpcEncoder.Encode(t.Name)
-	if err != nil {
-		return
-	}
-	err = rpcDecoder.Decode(&c)
-	if err != nil {
-		return
-	}
-	err = rpcDecodeError()
+	err = rpcDecoder.Decode(&samples)
 	return
 }
 

@@ -2196,14 +2196,14 @@ async function deviceCommand(path, body) {
   }
 }
 
-async function requestDeviceExits(path, body) {
-  const response = await fetch(path, {
+async function loadDeviceExits(id) {
+  const response = await fetch('/api/devices/exits', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(body),
+    body: JSON.stringify({id}),
   });
   if (!response.ok) throw new Error((await response.text()).trim() || 'HTTP ' + response.status);
-  if (response.status !== 204) return response.json();
+  return response.json();
 }
 
 async function openDeviceExits(id) {
@@ -2215,7 +2215,7 @@ async function openDeviceExits(id) {
   $('deviceExitsDialog').showModal();
   renderDeviceExits();
   try {
-    draft.rows = await requestDeviceExits('/api/devices/exits', {id});
+    draft.rows = await loadDeviceExits(id);
     draft.original = draft.rows.map(row => row.id);
   } catch (err) {
     draft.error = err.message;
@@ -2294,7 +2294,7 @@ async function applyDeviceExitOrder() {
   draft.saving = true;
   renderDeviceExits();
   try {
-    await requestDeviceExits('/api/devices/exits/order', {
+    await post('/api/devices/exits/order', {
       id: draft.id, original: draft.original, order: draft.rows.map(row => row.id),
     });
     closeDeviceExits();

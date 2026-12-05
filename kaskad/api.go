@@ -262,28 +262,39 @@ var (
 	ErrInvalidExitOrder = errors.New("invalid exit order")
 )
 
-// UpdateExitOrder compares the editor's original order with the panel before
-// replacing it. The editor must send a full permutation of the original IDs.
-func (c *Client) UpdateExitOrder(ctx context.Context, id int, original, order []int) error {
+// UpdateExitOrder checks the editor's original order before writing the new
+// order, then returns the exit rows in their saved order.
+func (c *Client) UpdateExitOrder(ctx context.Context, id int, original, order []int) ([]Exit, error) {
 	before, after := slices.Clone(original), slices.Clone(order)
 	slices.Sort(before)
 	slices.Sort(after)
 	if id <= 0 || len(before) == 0 || before[0] <= 0 || !slices.Equal(before, after) ||
 		len(slices.Compact(before)) != len(before) {
-		return ErrInvalidExitOrder
+		return nil, ErrInvalidExitOrder
 	}
 	exits, err := c.Exits(ctx, id)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	current := NewExitDraft(exits).IDs()
+	current := make([]int, len(exits))
+	byID := make(map[int]Exit, len(exits))
+	for i, exit := range exits {
+		current[i] = exit.ID
+		byID[exit.ID] = exit
+	}
 	if slices.Equal(current, order) {
-		return nil
+		return exits, nil
 	}
 	if !slices.Equal(current, original) {
-		return ErrExitOrderChanged
+		return nil, ErrExitOrderChanged
 	}
-	return c.Order(ctx, id, order)
+	if err := c.Order(ctx, id, order); err != nil {
+		return nil, err
+	}
+	for i, exitID := range order {
+		exits[i] = byID[exitID]
+	}
+	return exits, nil
 }
 
 func (c *Client) Subnets(ctx context.Context, id int) (subnets []Subnet, err error) {

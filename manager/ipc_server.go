@@ -67,44 +67,6 @@ func (s *ManagerService) StoredConfig(tunnelName string) (*conf.Config, error) {
 	return conf, nil
 }
 
-func (s *ManagerService) RuntimeConfig(tunnelName string) (*conf.Config, error) {
-	storedConfig, err := conf.LoadFromName(tunnelName)
-	if err != nil {
-		return nil, err
-	}
-	pipe, err := connectTunnelServicePipe(tunnelName)
-	if err != nil {
-		return nil, err
-	}
-	pipe.SetDeadline(time.Now().Add(time.Second * 2))
-	_, err = pipe.Write([]byte("get=1\n\n"))
-	if err == windows.ERROR_NO_DATA {
-		log.Println("IPC pipe closed unexpectedly, so reopening")
-		pipe.Unlock()
-		disconnectTunnelServicePipe(tunnelName)
-		pipe, err = connectTunnelServicePipe(tunnelName)
-		if err != nil {
-			return nil, err
-		}
-		pipe.SetDeadline(time.Now().Add(time.Second * 2))
-		_, err = pipe.Write([]byte("get=1\n\n"))
-	}
-	if err != nil {
-		pipe.Unlock()
-		disconnectTunnelServicePipe(tunnelName)
-		return nil, err
-	}
-	conf, err := conf.FromUAPI(pipe, storedConfig)
-	pipe.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	if s.elevatedToken == 0 {
-		conf.Redact()
-	}
-	return conf, nil
-}
-
 func (s *ManagerService) start(tunnelName string) error {
 	c, err := conf.LoadFromName(tunnelName)
 	if err != nil {
@@ -690,22 +652,8 @@ func (s *ManagerService) ServeConn(reader io.Reader, writer io.Writer) {
 			if err != nil {
 				return
 			}
-		case RuntimeConfigMethodType:
-			var tunnelName string
-			err := decoder.Decode(&tunnelName)
-			if err != nil {
-				return
-			}
-			config, retErr := s.RuntimeConfig(tunnelName)
-			if config == nil {
-				config = &conf.Config{}
-			}
-			err = encoder.Encode(*config)
-			if err != nil {
-				return
-			}
-			err = encoder.Encode(errToString(retErr))
-			if err != nil {
+		case TunnelTrafficMethodType:
+			if encoder.Encode(tunnelTraffic.snapshot()) != nil {
 				return
 			}
 		case StartMethodType, StopMethodType:
@@ -962,6 +910,9 @@ func errToString(err error) string {
 }
 
 func IPCServerNotifyTunnelChange(name string, state TunnelState, err error) {
+	if state != TunnelStarted {
+		tunnelTraffic.forget(name)
+	}
 	notifyAll(TunnelChangeNotificationType, false, name, state, trackedTunnelsGlobalState(), errToString(err))
 }
 

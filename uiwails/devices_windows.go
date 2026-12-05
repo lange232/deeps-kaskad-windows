@@ -155,10 +155,15 @@ func (host *dashboardHost) handleDeviceExitOrder(w http.ResponseWriter, r *http.
 
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	err := client.UpdateExitOrder(ctx, body.ID, body.Original, body.Order)
+	exits, err := client.UpdateExitOrder(ctx, body.ID, body.Original, body.Order)
 	host.mu.Lock()
 	host.busy = ""
-	refresh := err == nil && host.client == client && host.own.ID == body.ID
+	if err == nil && host.client == client && host.own.ID == body.ID {
+		host.exits = kaskad.NewExitDraft(exits)
+		host.exitsLoaded = true
+		host.exitsErr = nil
+		host.exitOrderRevision++
+	}
 	host.mu.Unlock()
 	switch {
 	case errors.Is(err, kaskad.ErrInvalidExitOrder):
@@ -169,10 +174,7 @@ func (host *dashboardHost) handleDeviceExitOrder(w http.ResponseWriter, r *http.
 	case err != nil:
 		http.Error(w, localizeProblem(err).Message, http.StatusBadGateway)
 	default:
-		if refresh {
-			host.requestPanelRefresh()
-		}
-		w.WriteHeader(http.StatusNoContent)
+		writeState(w, host)
 	}
 }
 

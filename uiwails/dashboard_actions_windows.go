@@ -396,6 +396,11 @@ func (host *dashboardHost) handleExitPin(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	host.mu.Lock()
+	if host.busy == "device-exits" {
+		host.mu.Unlock()
+		writeState(w, host)
+		return
+	}
 	if index := slices.IndexFunc(host.exits.Rows, func(row kaskad.Exit) bool { return row.ID == body.ID }); index >= 0 {
 		host.exits.TogglePin(index)
 	}
@@ -416,6 +421,11 @@ func (host *dashboardHost) handleExitMove(w http.ResponseWriter, r *http.Request
 		return
 	}
 	host.mu.Lock()
+	if host.busy == "device-exits" {
+		host.mu.Unlock()
+		writeState(w, host)
+		return
+	}
 	index := slices.IndexFunc(host.exits.Rows, func(row kaskad.Exit) bool { return row.ID == body.ID })
 	if index >= 0 {
 		gap := index + body.Delta

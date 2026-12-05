@@ -31,8 +31,8 @@ func TestUpdateExitOrder(t *testing.T) {
 		wantErr     error
 		wantRequest bool
 	}{
-		{"save", `[{"id":7},{"id":9},{"id":12}]`, []int{9, 12, 7}, nil, true},
-		{"retry after success", `[{"id":9},{"id":12},{"id":7}]`, []int{9, 12, 7}, nil, false},
+		{"save", `[{"id":7,"pinned":true},{"id":9},{"id":12}]`, []int{9, 12, 7}, nil, true},
+		{"retry after success", `[{"id":9},{"id":12},{"id":7,"pinned":true}]`, []int{9, 12, 7}, nil, false},
 		{"changed on panel", `[{"id":7},{"id":12},{"id":9}]`, []int{9, 12, 7}, ErrExitOrderChanged, false},
 		{"unknown exit", `[]`, []int{9, 12, 18}, ErrInvalidExitOrder, false},
 		{"duplicate exit", `[]`, []int{9, 9, 7}, ErrInvalidExitOrder, false},
@@ -60,9 +60,15 @@ func TestUpdateExitOrder(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			err := testClient(t, server, "session").UpdateExitOrder(context.Background(), 42, []int{7, 9, 12}, tt.order)
+			exits, err := testClient(t, server, "session").UpdateExitOrder(context.Background(), 42, []int{7, 9, 12}, tt.order)
 			if !errors.Is(err, tt.wantErr) || written.Load() != tt.wantRequest {
 				t.Fatalf("error = %v, order written = %v", err, written.Load())
+			}
+			if err == nil {
+				draft := NewExitDraft(exits)
+				if ids := draft.IDs(); !reflect.DeepEqual(ids, tt.order) || draft.Pin != 7 {
+					t.Fatalf("returned order = %v, pinned exit = %d", ids, draft.Pin)
+				}
 			}
 		})
 	}

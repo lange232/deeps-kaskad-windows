@@ -42,6 +42,7 @@ func (host *dashboardHost) refreshPanel(forceCatalog bool) {
 	host.mu.Lock()
 	client := host.client
 	settings := host.settings
+	exitOrderRevision := host.exitOrderRevision
 	host.mu.Unlock()
 	if client == nil {
 		return
@@ -113,13 +114,19 @@ func (host *dashboardHost) refreshPanel(forceCatalog bool) {
 			host.settings = current
 		}
 	}
+	ownChanged := host.own.ID != own.ID
 	host.own = own
+	if ownChanged {
+		host.exits = kaskad.ExitDraft{}
+		host.exitsLoaded = false
+	}
 
-	if exitsErr == nil {
-		host.exits.Refresh(exits)
-		host.exitsLoaded = own.ID > 0
-		host.exitsErr = nil
-	} else {
+	// A refresh that started before the order was saved can carry the old order.
+	if ownChanged || host.exitOrderRevision == exitOrderRevision {
+		if exitsErr == nil {
+			host.exits.Refresh(exits)
+			host.exitsLoaded = own.ID > 0
+		}
 		host.exitsErr = exitsErr
 	}
 	if subnetsErr == nil {

@@ -6,6 +6,7 @@
 package manager
 
 import (
+	"context"
 	"errors"
 	"log"
 	"os"
@@ -76,21 +77,25 @@ func (service *managerService) Execute(args []string, r <-chan svc.ChangeRequest
 		serviceError = services.ErrorTrackTunnels
 		return
 	}
+	trafficContext, stopTraffic := context.WithCancel(context.Background())
+	defer stopTraffic()
+	go monitorTunnelTraffic(trafficContext)
 
 	conf.RegisterStoreChangeCallback(func() { conf.MigrateUnencryptedConfigs(changeTunnelServiceConfigFilePath) })
 	conf.RegisterStoreChangeCallback(IPCServerNotifyTunnelsChange)
 
 	procs := make(map[uint32]*uiProcess)
-	aliveSessions := make(map[uint32]bool)
+	aliveSessions := make(map[uint32]chan struct{})
 	procsLock := sync.Mutex{}
-	stoppingManager := false
 	operatorGroupSid, _ := windows.CreateWellKnownSid(windows.WinBuiltinNetworkConfigurationOperatorsSid)
 
-	startProcess := func(session uint32) {
+	startProcess := func(session uint32, sessionDone chan struct{}) {
 		defer func() {
 			runtime.UnlockOSThread()
 			procsLock.Lock()
-			delete(aliveSessions, session)
+			if aliveSessions[session] == sessionDone {
+				delete(aliveSessions, session)
+			}
 			procsLock.Unlock()
 		}()
 
@@ -160,23 +165,16 @@ func (service *managerService) Execute(args []string, r <-chan svc.ChangeRequest
 		}
 		defer runToken.Close()
 		userToken = 0
-		first := true
+		var retryDelay time.Duration
 		for {
-			if stoppingManager {
-				return
-			}
-
-			procsLock.Lock()
-			if alive := aliveSessions[session]; !alive {
-				procsLock.Unlock()
-				return
-			}
-			procsLock.Unlock()
-
-			if !first {
-				time.Sleep(time.Second)
-			} else {
-				first = false
+			if retryDelay > 0 {
+				timer := time.NewTimer(retryDelay)
+				select {
+				case <-sessionDone:
+					timer.Stop()
+					return
+				case <-timer.C:
+				}
 			}
 
 			ourReader, theirWriter, err := os.Pipe()
@@ -204,7 +202,7 @@ func (service *managerService) Execute(args []string, r <-chan svc.ChangeRequest
 			log.Printf("Starting UI process for user ‘%s@%s’ for session %d", username, domain, session)
 			procsLock.Lock()
 			var proc *uiProcess
-			if alive := aliveSessions[session]; alive {
+			if aliveSessions[session] == sessionDone {
 				proc, err = launchUIProcess(path, []string{
 					path,
 					"/ui",
@@ -218,6 +216,9 @@ func (service *managerService) Execute(args []string, r <-chan svc.ChangeRequest
 					windows.Handle(theirEvents.Fd()),
 					theirLogMapping,
 				}, runToken)
+				if err == nil {
+					procs[session] = proc
+				}
 			} else {
 				err = errors.New("Session has logged out")
 			}
@@ -234,21 +235,23 @@ func (service *managerService) Execute(args []string, r <-chan svc.ChangeRequest
 				return
 			}
 
-			procsLock.Lock()
-			procs[session] = proc
-			procsLock.Unlock()
-
+			retryDelay = time.Second
 			sessionIsDead := false
 			if exitCode, err := proc.Wait(); err == nil {
 				log.Printf("Exited UI process for user '%s@%s' for session %d with status %x", username, domain, session, exitCode)
 				const STATUS_DLL_INIT_FAILED_LOGOFF = 0xC000026B
 				sessionIsDead = exitCode == STATUS_DLL_INIT_FAILED_LOGOFF
+				if exitCode == UIMissingWebView2ExitCode {
+					retryDelay = 30 * time.Second
+				}
 			} else {
 				log.Printf("Unable to wait for UI process for user '%s@%s' for session %d: %v", username, domain, session, err)
 			}
 
 			procsLock.Lock()
-			delete(procs, session)
+			if procs[session] == proc {
+				delete(procs, session)
+			}
 			procsLock.Unlock()
 			ourReader.Close()
 			ourWriter.Close()
@@ -260,10 +263,16 @@ func (service *managerService) Execute(args []string, r <-chan svc.ChangeRequest
 		}
 	}
 	procsGroup := sync.WaitGroup{}
+	// Call with procsLock held to keep one UI launcher per session.
 	goStartProcess := func(session uint32) {
+		if aliveSessions[session] != nil {
+			return
+		}
+		sessionDone := make(chan struct{})
+		aliveSessions[session] = sessionDone
 		procsGroup.Add(1)
 		go func() {
-			startProcess(session)
+			startProcess(session, sessionDone)
 			procsGroup.Done()
 		}()
 	}
@@ -280,12 +289,7 @@ func (service *managerService) Execute(args []string, r <-chan svc.ChangeRequest
 			continue
 		}
 		procsLock.Lock()
-		if alive := aliveSessions[session.SessionID]; !alive {
-			aliveSessions[session.SessionID] = true
-			if _, ok := procs[session.SessionID]; !ok {
-				goStartProcess(session.SessionID)
-			}
-		}
+		goStartProcess(session.SessionID)
 		procsLock.Unlock()
 	}
 	windows.WTSFreeMemory(uintptr(unsafe.Pointer(sessionsPointer)))
@@ -316,19 +320,19 @@ loop:
 				}
 				if c.EventType == windows.WTS_SESSION_LOGOFF {
 					procsLock.Lock()
-					delete(aliveSessions, sessionNotification.SessionID)
-					if proc, ok := procs[sessionNotification.SessionID]; ok {
+					session := sessionNotification.SessionID
+					if done := aliveSessions[session]; done != nil {
+						close(done)
+						delete(aliveSessions, session)
+					}
+					if proc, ok := procs[session]; ok {
 						proc.Kill()
+						delete(procs, session)
 					}
 					procsLock.Unlock()
 				} else if c.EventType == windows.WTS_SESSION_LOGON {
 					procsLock.Lock()
-					if alive := aliveSessions[sessionNotification.SessionID]; !alive {
-						aliveSessions[sessionNotification.SessionID] = true
-						if _, ok := procs[sessionNotification.SessionID]; !ok {
-							goStartProcess(sessionNotification.SessionID)
-						}
-					}
+					goStartProcess(sessionNotification.SessionID)
 					procsLock.Unlock()
 				}
 
@@ -339,8 +343,12 @@ loop:
 	}
 
 	changes <- svc.Status{State: svc.StopPending}
+	stopTraffic()
 	procsLock.Lock()
-	stoppingManager = true
+	for _, done := range aliveSessions {
+		close(done)
+	}
+	clear(aliveSessions)
 	IPCServerNotifyManagerStopping()
 	for _, proc := range procs {
 		proc.Kill()

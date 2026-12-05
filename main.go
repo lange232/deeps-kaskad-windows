@@ -306,7 +306,7 @@ func main() {
 		if !uiwails.WebView2Available() {
 			log.Printf("UI: WebView2 runtime missing; the manager will retry")
 			uiwails.NotifyWebView2Required()
-			return
+			os.Exit(manager.UIMissingWebView2ExitCode)
 		}
 		uiwails.ClearWebView2Notice()
 		if err := uiwails.Run(isAdmin); err != nil {

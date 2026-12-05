@@ -71,9 +71,10 @@ type dashboardHost struct {
 	panelErr       error
 	panelRefreshed time.Time
 
-	exits       kaskad.ExitDraft
-	exitsLoaded bool
-	exitsErr    error
+	exits             kaskad.ExitDraft
+	exitsLoaded       bool
+	exitsErr          error
+	exitOrderRevision uint64
 
 	subnets        kaskad.SubnetDraft
 	subnetsLoaded  bool
@@ -252,7 +253,7 @@ func (host *dashboardHost) refreshLocal() {
 		name, key = settings.OwnTunnelName, settings.OwnTunnelKey
 	}
 	local := findTunnel(tunnels, keys, name, key)
-	var primaryLive *conf.Config
+	samples, _ := manager.IPCClientTunnelTraffic()
 	states := make(map[string]manager.TunnelState, len(tunnels))
 	traffic := make(map[string]dashboard.TunnelTraffic)
 	for index := range tunnels {
@@ -266,13 +267,10 @@ func (host *dashboardHost) refreshLocal() {
 			continue
 		}
 		entry := dashboard.TunnelTraffic{ProfileKey: keys[tunnel.Name]}
-		if live, err := tunnel.RuntimeConfig(); err == nil {
-			if private := &live.Interface.PrivateKey; !private.IsZero() {
-				entry.ProfileKey = private.Public().String()
-			}
-			entry.Sample = readTrafficSample(live)
-			if tunnel == local {
-				primaryLive = &live
+		if sample, ok := samples[tunnel.Name]; ok {
+			entry.ProfileKey = sample.ProfileKey
+			entry.Sample = &dashboard.TrafficSample{
+				At: sample.At, RxBytes: sample.RxBytes, TxBytes: sample.TxBytes,
 			}
 		}
 		traffic[strings.ToLower(tunnel.Name)] = entry
@@ -293,8 +291,11 @@ func (host *dashboardHost) refreshLocal() {
 				// it would change a panel-issued key.
 				profile = nil
 			}
-			sample := traffic[strings.ToLower(local.Name)].Sample
-			details = tunnelDetails(local.Name, state, stored, primaryLive, sample, settings, host.isAdmin)
+			sample := samples[local.Name]
+			if state != manager.TunnelStarted || profileKey != "" && sample.ProfileKey != profileKey {
+				sample = manager.TunnelTrafficSample{}
+			}
+			details = tunnelDetails(local.Name, state, stored, sample, settings, host.isAdmin)
 		}
 	}
 

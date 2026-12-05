@@ -15,6 +15,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// UIMissingWebView2ExitCode requests a slower retry while WebView2 is missing.
+const UIMissingWebView2ExitCode = 20
+
 type uiProcess struct {
 	handle uintptr
 }
