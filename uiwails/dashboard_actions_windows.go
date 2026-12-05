@@ -232,6 +232,12 @@ func (host *dashboardHost) handlePrimary(w http.ResponseWriter, r *http.Request)
 	}
 
 	host.mu.Lock()
+	if host.busy != "" {
+		host.mu.Unlock()
+		writeProblem(w, errors.New(ktext("Wait for the current operation to finish.",
+			"Дождитесь завершения текущей операции.")), http.StatusConflict)
+		return
+	}
 	if source == "panel" && host.client == nil {
 		host.problems = []dashboard.Problem{{
 			Kind:    dashboard.KindPanel,
@@ -253,16 +259,24 @@ func (host *dashboardHost) handlePrimary(w http.ResponseWriter, r *http.Request)
 		writeState(w, host)
 		return
 	}
+	previous := host.primarySelectionLocked()
 	host.settings = settings
 	host.problems = nil
-	host.local, host.localState, host.profile = nil, manager.TunnelUnknown, nil
-	// The card belongs to the old primary tunnel until the refresh resolves
-	// the new one; never answer with the previous profile's actions.
-	host.advancedDetails = nil
-	host.exitsLoaded, host.subnetsLoaded = false, false
-	host.routes = dashboard.RouteDraft{}
-	host.apps = dashboard.AppsDraft{}
-	host.own = settings.OwnConfig
+	selected := host.primarySelectionLocked()
+	if previous != selected {
+		if previous.key == "" {
+			previous.key = host.profileID
+		}
+		if host.local != nil && previous.key != "" {
+			host.primaryViews[previous] = host.primaryView
+		}
+		host.primaryView = host.primaryViews[selected]
+		delete(host.primaryViews, selected)
+		host.primaryRevision++
+		host.primaryLoading = host.local == nil && (selected.name != "" || selected.key != "")
+		host.subnetsPending = false
+		host.syncDraftsLocked(host.profileID)
+	}
 	host.mu.Unlock()
 
 	go host.refreshLocal()

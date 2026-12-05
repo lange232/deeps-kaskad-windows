@@ -10,9 +10,7 @@ import (
 	"time"
 
 	"deepskaskad/windows/kaskad"
-	"deepskaskad/windows/manager"
 	"deepskaskad/windows/provision"
-	"deepskaskad/windows/uiwails/dashboard"
 
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 )
@@ -84,10 +82,11 @@ func (host *dashboardHost) handlePanelSignIn(w http.ResponseWriter, r *http.Requ
 		host.own = settings.OwnConfig
 		host.catalog, host.catalogETag = loadCachedCatalog(settings)
 		host.catalogFetched = time.Time{}
-		host.profile, host.local = nil, nil
-		host.localState = manager.TunnelUnknown
-		// The old local profile's card must not survive the switch to panel mode.
-		host.advancedDetails = nil
+		host.primaryView = primaryView{}
+		clear(host.primaryViews)
+		host.primaryRevision++
+		host.primaryLoading = host.primaryName() != "" || host.primaryKey() != ""
+		host.exitsLoaded, host.subnetsLoaded, host.subnetsPending = false, false, false
 		host.devicesErr = nil
 		host.busy = ""
 		host.mu.Unlock()
@@ -143,11 +142,11 @@ func (host *dashboardHost) handlePanelSignOut(w http.ResponseWriter, r *http.Req
 		host.client = nil
 		host.account = kaskad.Account{}
 		host.own = settings.OwnConfig
-		host.local, host.localState, host.profile = nil, manager.TunnelUnknown, nil
-		host.exitsLoaded, host.subnetsLoaded = false, false
-		host.routes = dashboard.RouteDraft{}
-		host.apps = dashboard.AppsDraft{}
-		host.advancedDetails = nil
+		host.primaryView = primaryView{}
+		clear(host.primaryViews)
+		host.primaryRevision++
+		host.primaryLoading = host.primaryName() != "" || host.primaryKey() != ""
+		host.exitsLoaded, host.subnetsLoaded, host.subnetsPending = false, false, false
 		host.devicesErr = nil
 		host.busy = ""
 		host.mu.Unlock()

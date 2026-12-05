@@ -44,6 +44,8 @@ type State struct {
 	Tunnels  []Tunnel  `json:"tunnels"`
 	Problems []Problem `json:"problems,omitempty"`
 
+	TunnelTraffic map[string]TunnelTraffic `json:"tunnelTraffic,omitempty"`
+
 	Exits   ExitsSection   `json:"exits"`
 	Subnets SubnetsSection `json:"subnets"`
 	Routes  RoutesSection  `json:"routes"`
@@ -58,12 +60,15 @@ type Primary struct {
 	Name string `json:"name"`
 	// Selected is the name saved in the settings.
 	Selected string `json:"selected"`
+	// ProfileKey is the public key of the selected profile.
+	ProfileKey string `json:"profileKey,omitempty"`
 	// Source is "panel" or "local".
 	Source string `json:"source"`
 	// State is connected, connecting, disconnecting, disconnected or unknown.
 	State string `json:"state"`
 	// Available reports that the configured profile exists locally.
 	Available bool `json:"available"`
+	Loading   bool `json:"loading,omitempty"`
 	// AdminRequired reports that applying changes needs an elevated client.
 	AdminRequired bool `json:"adminRequired"`
 	// Enabled reports the panel profile's server-side switch.
@@ -72,10 +77,15 @@ type Primary struct {
 	ExitSummary string `json:"exitSummary,omitempty"`
 	// Handshake is the last handshake time in Unix seconds.
 	Handshake int64 `json:"handshake,omitempty"`
-	// Traffic is absent when the running tunnel's counters are unavailable.
-	Traffic *TrafficSample `json:"traffic,omitempty"`
 	// Note is a localized explanation for a disabled connect button.
 	Note string `json:"note,omitempty"`
+}
+
+// TunnelTraffic reports the latest counters for a running local tunnel.
+// The sample may be absent when reading its counters failed.
+type TunnelTraffic struct {
+	ProfileKey string         `json:"profileKey,omitempty"`
+	Sample     *TrafficSample `json:"sample,omitempty"`
 }
 
 // TrafficSample contains cumulative byte counters and the monotonic sample time.

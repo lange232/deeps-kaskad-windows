@@ -49,16 +49,17 @@ type dashboardHost struct {
 	own        kaskad.Config
 
 	// Local profiles and the resolved primary tunnel.
-	tunnels      []manager.Tunnel
-	tunnelStates map[string]manager.TunnelState
-	tunnelKeys   map[string]string
-	local        *manager.Tunnel
-	localState   manager.TunnelState
-	profile      *dashboard.Profile
-	profileID    string
+	tunnels        []manager.Tunnel
+	tunnelStates   map[string]manager.TunnelState
+	tunnelKeys     map[string]string
+	tunnelTraffic  map[string]dashboard.TunnelTraffic
+	trafficChecked time.Time
+	primaryView
+	primaryViews    map[primarySelection]primaryView
+	primaryRevision uint64
+	primaryLoading  bool
 
 	// Advanced page.
-	advancedDetails      *dashboard.TunnelDetails
 	advancedNotice       *dashboard.Message
 	driverDisablePending bool
 	driverStatus         dashboard.DriverStatus
@@ -84,17 +85,32 @@ type dashboardHost struct {
 	catalogErr     error
 	catalogFetched time.Time
 
-	routes   dashboard.RouteDraft
-	routeErr error
-
-	apps             dashboard.AppsDraft
-	appsErr          error
 	appsSaveRevision uint64
 
 	// busy names the operation in flight; problems are dashboard-level
 	// failures such as connect or primary selection.
 	busy     string
 	problems []dashboard.Problem
+}
+
+// primaryView keeps the last resolved data and uncommitted changes together.
+// Inactive views are kept in memory and aren't refreshed.
+type primaryView struct {
+	local           *manager.Tunnel
+	localState      manager.TunnelState
+	profile         *dashboard.Profile
+	profileID       string
+	advancedDetails *dashboard.TunnelDetails
+	routes          dashboard.RouteDraft
+	routeErr        error
+	apps            dashboard.AppsDraft
+	appsErr         error
+}
+
+type primarySelection struct {
+	name, key string
+	panel     bool
+	configID  int
 }
 
 func newDashboardHost(app *application.App, logger *slog.Logger, isAdmin bool, quit func(), window func() *application.WebviewWindow) *dashboardHost {
@@ -106,6 +122,7 @@ func newDashboardHost(app *application.App, logger *slog.Logger, isAdmin bool, q
 		window:       window,
 		tunnelKeys:   make(map[string]string),
 		tunnelStates: make(map[string]manager.TunnelState),
+		primaryViews: make(map[primarySelection]primaryView),
 	}
 }
 
@@ -157,6 +174,7 @@ func (host *dashboardHost) loadSettings() {
 	if err == nil {
 		host.own = settings.OwnConfig
 		host.catalog, host.catalogETag = loadCachedCatalog(settings)
+		host.primaryLoading = host.primaryName() != "" || host.primaryKey() != ""
 	}
 }
 
@@ -198,45 +216,75 @@ func (host *dashboardHost) primaryKey() string {
 	return host.settings.MainTunnelKey
 }
 
+func (host *dashboardHost) primarySelectionLocked() primarySelection {
+	selection := primarySelection{
+		name: strings.ToLower(host.primaryName()), key: host.primaryKey(), panel: host.panelMode(),
+	}
+	if selection.panel {
+		selection.configID = host.settings.OwnConfig.ID
+	}
+	return selection
+}
+
 // refreshLocal resolves the configured primary profile, its state and the
-// editable parts of its configuration. It never touches the panel.
+// editable parts of its configuration, and reads counters for running tunnels.
+// It never touches the panel.
 func (host *dashboardHost) refreshLocal() {
 	host.mu.Lock()
 	settings := host.settings
 	panel := host.panelMode()
+	primaryRevision := host.primaryRevision
 	appsSaveRevision := host.appsSaveRevision
+	storageErr := host.storageErr
 	host.mu.Unlock()
-	if host.storageErr != nil {
+	if storageErr != nil {
 		return
 	}
 
+	refreshStarted := time.Now()
 	tunnels, listErr := manager.IPCClientTunnels()
 	if listErr != nil {
 		return
 	}
 	keys := host.knownKeys(tunnels)
 
-	states := make(map[string]manager.TunnelState, len(tunnels))
-	for index := range tunnels {
-		value, err := tunnels[index].State()
-		if err != nil {
-			value = manager.TunnelUnknown
-		}
-		states[tunnels[index].Name] = value
-	}
-
 	name, key := settings.MainTunnelName, settings.MainTunnelKey
 	if panel {
 		name, key = settings.OwnTunnelName, settings.OwnTunnelKey
 	}
 	local := findTunnel(tunnels, keys, name, key)
+	var primaryLive *conf.Config
+	states := make(map[string]manager.TunnelState, len(tunnels))
+	traffic := make(map[string]dashboard.TunnelTraffic)
+	for index := range tunnels {
+		tunnel := &tunnels[index]
+		value, err := tunnel.State()
+		if err != nil {
+			value = manager.TunnelUnknown
+		}
+		states[tunnel.Name] = value
+		if value != manager.TunnelStarted {
+			continue
+		}
+		entry := dashboard.TunnelTraffic{ProfileKey: keys[tunnel.Name]}
+		if live, err := tunnel.RuntimeConfig(); err == nil {
+			if private := &live.Interface.PrivateKey; !private.IsZero() {
+				entry.ProfileKey = private.Public().String()
+			}
+			entry.Sample = readTrafficSample(live)
+			if tunnel == local {
+				primaryLive = &live
+			}
+		}
+		traffic[strings.ToLower(tunnel.Name)] = entry
+	}
+
 	state := manager.TunnelUnknown
+	var profile *dashboard.Profile
+	var profileKey string
+	var details *dashboard.TunnelDetails
 	if local != nil {
 		state = states[local.Name]
-	}
-	var profile *dashboard.Profile
-	profileKey := ""
-	if local != nil {
 		if stored, err := local.StoredConfig(); err == nil {
 			profile = profileFromConfig(stored)
 			if storedKey := stored.Interface.PrivateKey.Public().String(); key == "" || storedKey == key {
@@ -246,37 +294,31 @@ func (host *dashboardHost) refreshLocal() {
 				// it would change a panel-issued key.
 				profile = nil
 			}
-		}
-	}
-
-	// The Advanced card always describes the primary tunnel: the tunnel list
-	// lives in the sidebar, so there is no separate selection to honour.
-	var details *dashboard.TunnelDetails
-	if local != nil {
-		if stored, err := local.StoredConfig(); err == nil {
-			var live *conf.Config
-			if state == manager.TunnelStarted {
-				if runtimeConfig, runtimeErr := local.RuntimeConfig(); runtimeErr == nil {
-					live = &runtimeConfig
-				}
-			}
-			details = tunnelDetails(local.Name, state, stored, live, settings, host.isAdmin)
+			sample := traffic[strings.ToLower(local.Name)].Sample
+			details = tunnelDetails(local.Name, state, stored, primaryLive, sample, settings, host.isAdmin)
 		}
 	}
 
 	host.mu.Lock()
 	defer host.mu.Unlock()
+	// Counter reads are independent of selection. A slower overlapping
+	// refresh must not replace a more recent set of running tunnels.
+	if refreshStarted.After(host.trafficChecked) {
+		host.tunnelTraffic = traffic
+		host.trafficChecked = refreshStarted
+	}
 	// Discard the result when the selection changed while it was being read.
 	if host.settings.MainTunnelSource != settings.MainTunnelSource ||
 		host.settings.MainTunnelName != settings.MainTunnelName ||
 		host.settings.MainTunnelKey != settings.MainTunnelKey ||
 		host.settings.OwnTunnelName != settings.OwnTunnelName ||
 		host.settings.OwnTunnelKey != settings.OwnTunnelKey ||
-		host.panelMode() != panel || host.appsSaveRevision != appsSaveRevision {
+		host.panelMode() != panel || host.primaryRevision != primaryRevision || host.appsSaveRevision != appsSaveRevision {
 		return
 	}
 	host.tunnels = tunnels
 	host.tunnelStates = states
+	host.primaryLoading = false
 	host.local, host.localState = local, state
 	host.advancedDetails = details
 	if panel && local != nil && (host.settings.OwnTunnelName != local.Name || profileKey != "" && host.settings.OwnTunnelKey != profileKey) {
@@ -475,15 +517,16 @@ func (host *dashboardHost) snapshot() dashboard.State {
 
 	host.revision++
 	state := dashboard.State{
-		Revision:  host.revision,
-		Language:  host.language(),
-		SignedIn:  host.client != nil,
-		Email:     host.settings.Email,
-		Server:    host.settings.Server,
-		ExpiresAt: host.settings.ExpiresAt,
-		IsAdmin:   host.isAdmin,
-		Busy:      host.busy,
-		Problems:  append([]dashboard.Problem(nil), host.problems...),
+		Revision:      host.revision,
+		Language:      host.language(),
+		SignedIn:      host.client != nil,
+		Email:         host.settings.Email,
+		Server:        host.settings.Server,
+		ExpiresAt:     host.settings.ExpiresAt,
+		IsAdmin:       host.isAdmin,
+		Busy:          host.busy,
+		Problems:      append([]dashboard.Problem(nil), host.problems...),
+		TunnelTraffic: host.tunnelTraffic,
 	}
 	if host.panelMode() {
 		state.Mode = "panel"
@@ -492,22 +535,24 @@ func (host *dashboardHost) snapshot() dashboard.State {
 	}
 
 	primary := dashboard.Primary{
-		Selected:  host.primaryName(),
-		Source:    state.Mode,
-		Available: host.local != nil,
-		Enabled:   state.Mode != "panel" || host.own.Enabled,
-		State:     stateToken(host.localState),
-		Handshake: host.own.Handshake,
+		Selected:   host.primaryName(),
+		ProfileKey: host.primaryKey(),
+		Source:     state.Mode,
+		Available:  host.local != nil,
+		Loading:    host.primaryLoading,
+		Enabled:    state.Mode != "panel" || host.own.Enabled,
+		State:      stateToken(host.localState),
+		Handshake:  host.own.Handshake,
+	}
+	if primary.ProfileKey == "" {
+		primary.ProfileKey = host.profileID
 	}
 	if host.local != nil {
 		primary.Name = host.local.Name
-		if host.localState == manager.TunnelStarted && host.advancedDetails != nil &&
-			host.advancedDetails.Name == primary.Name {
-			primary.Traffic = host.advancedDetails.Sample
-		}
 	}
 	if host.local == nil {
 		switch {
+		case primary.Loading:
 		case primary.Selected == "":
 			primary.Note = ktext("Choose a local tunnel to connect.",
 				"Выберите локальный туннель для подключения.")

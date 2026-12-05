@@ -19,9 +19,21 @@ import (
 
 var trafficClockStart = time.Now()
 
+func readTrafficSample(live conf.Config) *dashboard.TrafficSample {
+	if len(live.Peers) == 0 {
+		return nil
+	}
+	sample := &dashboard.TrafficSample{At: time.Since(trafficClockStart).Milliseconds()}
+	for _, peer := range live.Peers {
+		sample.TxBytes += uint64(peer.TxBytes)
+		sample.RxBytes += uint64(peer.RxBytes)
+	}
+	return sample
+}
+
 // tunnelDetails builds the Advanced detail card from the stored and live
 // configuration, mirroring the native Tunnels list.
-func tunnelDetails(name string, state manager.TunnelState, stored conf.Config, live *conf.Config, settings kaskad.Settings, isAdmin bool) *dashboard.TunnelDetails {
+func tunnelDetails(name string, state manager.TunnelState, stored conf.Config, live *conf.Config, sample *dashboard.TrafficSample, settings kaskad.Settings, isAdmin bool) *dashboard.TunnelDetails {
 	primaryName := settings.MainTunnelName
 	if settings.MainTunnelSource == "panel" ||
 		(settings.MainTunnelSource != "local" && settings.Token != "" && settings.ExpiresAt > time.Now().Unix()) {
@@ -50,19 +62,11 @@ func tunnelDetails(name string, state manager.TunnelState, stored conf.Config, l
 			details.AllowedIPs = append(details.AllowedIPs, prefix.String())
 		}
 	}
-	if live != nil && len(live.Peers) > 0 {
+	if sample != nil {
 		if handshake := live.Peers[0].LastHandshakeTime; !handshake.IsEmpty() {
 			details.Handshake = handshake.String()
 		}
-		for _, peer := range live.Peers {
-			details.TxBytes += uint64(peer.TxBytes)
-			details.RxBytes += uint64(peer.RxBytes)
-		}
-		details.Sample = &dashboard.TrafficSample{
-			At:      time.Since(trafficClockStart).Milliseconds(),
-			RxBytes: details.RxBytes,
-			TxBytes: details.TxBytes,
-		}
+		details.TxBytes, details.RxBytes = sample.TxBytes, sample.RxBytes
 		details.Traffic = fmt.Sprintf("↑ %s  ↓ %s",
 			dashboard.FormatBytes(details.TxBytes), dashboard.FormatBytes(details.RxBytes))
 	}

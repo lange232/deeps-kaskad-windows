@@ -1651,6 +1651,11 @@ function renderPreserving() {
   const scroll = window.scrollY;
   const focus = captureFocus();
   render();
+  if (pendingTunnelScroll !== null) {
+    contentScroller.scrollTop = pendingTunnelScroll;
+    pendingTunnelScroll = null;
+    syncHeroCompact();
+  }
   if (window.scrollY !== scroll) window.scrollTo(0, scroll);
   restoreFocus(focus);
 }
@@ -1751,7 +1756,7 @@ function renderAdvanced() {
   const advanced = state.advanced || {};
   const current0 = advanced.details;
   const signature = JSON.stringify([
-    state.language, state.busy, state.isAdmin,
+    state.language, state.busy, state.isAdmin, state.primary.loading,
     advanced.notice, advanced.driver,
     current0 ? {
       name: current0.name, state: current0.state, own: current0.own, primary: current0.primary,
@@ -1793,7 +1798,9 @@ function renderAdvanced() {
   clear(details);
   const current = advanced.details;
   if (!current) {
-    details.appendChild(el('div', 'empty', t('No primary tunnel.', 'Основной туннель не выбран.')));
+    const text = state.primary.loading ? t('Loading tunnel…', 'Загрузка туннеля…')
+      : t('No primary tunnel.', 'Основной туннель не выбран.');
+    details.appendChild(el('div', 'empty', text));
   } else {
     const header = el('div', 'status');
     header.appendChild(el('span', 'dot ' + stateDotClass(current.state)));
@@ -1867,7 +1874,7 @@ function render() {
 
   const primary = state.primary;
   $('tunnelTitle').textContent = primary.name || primary.selected || t('No tunnel selected', 'Туннель не выбран');
-  $('statusText').textContent = statusText(primary.state);
+  $('statusText').textContent = primary.loading ? t('Loading tunnel…', 'Загрузка туннеля…') : statusText(primary.state);
   const dot = $('statusDot');
   dot.className = 'dot';
   if (primary.state === 'connected') dot.classList.add('on');
@@ -2322,7 +2329,7 @@ function deviceStatus(device) {
     : {className: 'down', label: t('offline', 'не в сети')};
 }
 
-// Sample the running primary tunnel, not the panel's device history.
+// The connection chart uses local tunnel counters, not the panel's device history.
 const heroTrafficWindow = 60000;
 const heroTrafficLead = 4500;
 const heroTrafficWidth = 200;
@@ -2330,58 +2337,77 @@ const heroTrafficRight = 197;
 const heroTrafficScale = heroTrafficRight / heroTrafficWindow;
 const heroTrafficBaseline = 54;
 const heroTrafficZoomDuration = 500;
-const heroTraffic = {key: '', previous: null, rates: [], anchor: null, drawn: null, zoom: null, frame: 0, nextAverageAt: 0};
+function newHeroTraffic() {
+  return {previous: null, rates: [], anchor: null, drawn: null, zoom: null, frame: 0, nextAverageAt: 0};
+}
+const emptyHeroTraffic = newHeroTraffic();
+const tunnelGraphs = new Map();
+let heroTraffic = emptyHeroTraffic;
 const heroTrafficReducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
-function resetHeroTrafficRates() {
-  heroTraffic.rates.length = 0;
-  heroTraffic.anchor = null;
-  heroTraffic.drawn = null;
-  heroTraffic.zoom = null;
-}
-
-function bufferedHeroTrafficTime(now) {
-  const anchor = heroTraffic.anchor;
+function bufferedHeroTrafficTime(traffic, now) {
+  const anchor = traffic.anchor;
   // Only elapsed durations cross the browser and tunnel clock domains.
   return anchor.at + (now - anchor.local) - heroTrafficLead;
 }
 
-function updateHeroTraffic(primary) {
-  const sample = primary.state === 'connected' && primary.traffic || null;
-  const key = sample ? JSON.stringify([primary.source, primary.name]) : '';
-  if (key !== heroTraffic.key) {
-    heroTraffic.key = key;
-    heroTraffic.previous = null;
-    resetHeroTrafficRates();
-  }
+function updateHeroTraffic(traffic, sample, now) {
   if (!sample) return;
-  const prev = heroTraffic.previous;
+  const prev = traffic.previous;
   if (prev && sample.at <= prev.at) return;
-  heroTraffic.previous = sample;
+  traffic.previous = sample;
   if (!prev) return;
   if (sample.rxBytes < prev.rxBytes || sample.txBytes < prev.txBytes) {
-    resetHeroTrafficRates();
+    traffic.rates.length = 0;
+    traffic.anchor = null;
+    traffic.drawn = null;
+    traffic.zoom = null;
     return;
   }
+  const rates = traffic.rates;
   const seconds = (sample.at - prev.at) / 1000;
-  heroTraffic.rates.push({
+  rates.push({
     start: prev.at, at: sample.at, down: (sample.rxBytes - prev.rxBytes) / seconds,
     up: (sample.txBytes - prev.txBytes) / seconds,
   });
-  const rates = heroTraffic.rates;
-  const now = performance.now();
-  if (!heroTraffic.anchor) heroTraffic.anchor = {at: sample.at, local: now};
+  if (!traffic.anchor) traffic.anchor = {at: sample.at, local: now};
   if (rates.length === 2) {
     // If the second rate arrived late, start the first complete segment
     // beyond the clip edge instead of revealing it halfway across the plot.
     const entry = rates[0].at - (heroTrafficWidth - heroTrafficRight + 1) / heroTrafficScale;
-    if (bufferedHeroTrafficTime(now) > entry) {
-      heroTraffic.anchor = {at: entry + heroTrafficLead, local: now};
+    if (bufferedHeroTrafficTime(traffic, now) > entry) {
+      traffic.anchor = {at: entry + heroTrafficLead, local: now};
     }
   }
   // Keep the segment that crosses the left edge so it can be clipped.
-  const cutoff = Math.min(sample.at, bufferedHeroTrafficTime(now)) - heroTrafficWindow;
+  const cutoff = Math.min(sample.at, bufferedHeroTrafficTime(traffic, now)) - heroTrafficWindow;
   while (rates.length > 1 && rates[1].at <= cutoff) rates.shift();
+}
+
+function updateTunnelGraphs(next) {
+  const running = next.tunnelTraffic || {};
+  const now = performance.now();
+  for (const [name, counters] of Object.entries(running)) {
+    let entry = tunnelGraphs.get(name);
+    if (!entry || entry.key !== counters.profileKey) {
+      entry = {key: counters.profileKey, traffic: newHeroTraffic()};
+      tunnelGraphs.set(name, entry);
+    }
+    updateHeroTraffic(entry.traffic, counters.sample, now);
+  }
+  for (const name of tunnelGraphs.keys()) {
+    if (!Object.hasOwn(running, name)) tunnelGraphs.delete(name);
+  }
+
+  const primary = next.primary;
+  const entry = tunnelGraphs.get(primary.name.toLowerCase());
+  const selected = primary.state === 'connected' && entry && (!primary.profileKey || entry.key === primary.profileKey)
+    ? entry.traffic : emptyHeroTraffic;
+  if (heroTraffic === selected) return;
+  if (heroTraffic.frame) cancelAnimationFrame(heroTraffic.frame);
+  heroTraffic.frame = 0;
+  heroTraffic = selected;
+  heroTraffic.drawn = null;
 }
 
 function currentHeroTrafficZoom(now) {
@@ -2455,7 +2481,7 @@ function renderHeroTrafficAverage(rightAt) {
 
 function positionHeroTraffic(now, refreshAverage = false) {
   const last = heroTraffic.rates[heroTraffic.rates.length - 1];
-  const rightAt = heroTrafficReducedMotion.matches ? last.at : bufferedHeroTrafficTime(now);
+  const rightAt = heroTrafficReducedMotion.matches ? last.at : bufferedHeroTrafficTime(heroTraffic, now);
   const offset = (last.at - rightAt) * heroTrafficScale;
   const zoom = currentHeroTrafficZoom(now);
   const y = heroTrafficBaseline * (1 - zoom);
@@ -4251,15 +4277,49 @@ $('deviceExitsDialog').addEventListener('cancel', (event) => {
   if (!deviceExitEditor?.saving) closeDeviceExits();
 });
 
+const tunnelViews = new Map();
+let activeTunnelView = '';
+let pendingTunnelScroll = null;
+
+function restoreTunnelView(next) {
+  const sessionChanged = state && (state.signedIn !== next.signedIn || state.email !== next.email ||
+    state.server !== next.server);
+  const {primary} = next;
+  const name = primary.selected || primary.name;
+  const key = name ? JSON.stringify([primary.source, name.toLowerCase(), primary.profileKey]) : '';
+  if (key === activeTunnelView && !sessionChanged) return;
+
+  if (sessionChanged) {
+    tunnelViews.clear();
+  } else if (activeTunnelView) {
+    tunnelViews.set(activeTunnelView, {
+      view, dashboardTab, advancedTab, groups: [...expandedGroups],
+      scroll: pendingTunnelScroll ?? contentScroller.scrollTop,
+    });
+  }
+  const saved = tunnelViews.get(key);
+  tunnelViews.delete(key);
+  if (saved) {
+    dashboardTab = saved.dashboardTab;
+    advancedTab = saved.advancedTab;
+  }
+  expandedGroups.clear();
+  for (const group of saved?.groups || []) expandedGroups.add(group);
+  if (state) pendingTunnelScroll = saved?.view === view ? saved.scroll : 0;
+
+  activeTunnelView = key;
+}
+
 function apply(next) {
   // Polls and command responses may arrive out of snapshot order.
   if (state && next.revision <= state.revision) return;
+  restoreTunnelView(next);
   state = next;
-  updateHeroTraffic(next.primary);
+  updateTunnelGraphs(next);
   renderHeroTraffic();
   // The graph is updated in place; a sample alone must not repaint the page.
   const signature = JSON.stringify({
-    ...next, revision: undefined, primary: {...next.primary, traffic: undefined},
+    ...next, revision: undefined, tunnelTraffic: undefined,
   });
   if (signature === stateSignature) return;
   stateSignature = signature;
