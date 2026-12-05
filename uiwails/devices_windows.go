@@ -7,9 +7,11 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
+	"deepskaskad/windows/kaskad"
 	"deepskaskad/windows/uiwails/dashboard"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -91,6 +93,87 @@ func (host *dashboardHost) refreshAccount() error {
 
 func (host *dashboardHost) handleDevicesList(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, host.devicesSnapshot())
+}
+
+func (host *dashboardHost) hasDeviceLocked(id int) bool {
+	return slices.ContainsFunc(host.account.Configs, func(config kaskad.Config) bool { return config.ID == id })
+}
+
+func (host *dashboardHost) handleDeviceExits(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID int `json:"id"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	host.mu.Lock()
+	client := host.client
+	found := host.hasDeviceLocked(body.ID)
+	host.mu.Unlock()
+	if client == nil || body.ID <= 0 || !found {
+		invalidRequest(w)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	exits, err := client.Exits(ctx, body.ID)
+	if err != nil {
+		http.Error(w, localizeProblem(err).Message, http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, dashboard.BuildExits(kaskad.NewExitDraft(exits), false))
+}
+
+func (host *dashboardHost) handleDeviceExitOrder(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID       int   `json:"id"`
+		Original []int `json:"original"`
+		Order    []int `json:"order"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	host.mu.Lock()
+	client := host.client
+	switch {
+	case client == nil || body.ID <= 0 || !host.hasDeviceLocked(body.ID):
+		host.mu.Unlock()
+		invalidRequest(w)
+		return
+	case host.busy != "":
+		host.mu.Unlock()
+		http.Error(w, ktext("Wait for the current operation to finish.", "Дождитесь завершения текущей операции."), http.StatusConflict)
+		return
+	case host.own.ID == body.ID && host.exits.Dirty():
+		host.mu.Unlock()
+		http.Error(w, ktext("Apply this PC's exit changes on Home first.",
+			"Сначала примените изменения выходов этого ПК на главной."), http.StatusConflict)
+		return
+	}
+	host.busy = "device-exits"
+	host.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	err := client.UpdateExitOrder(ctx, body.ID, body.Original, body.Order)
+	host.mu.Lock()
+	host.busy = ""
+	refresh := err == nil && host.client == client && host.own.ID == body.ID
+	host.mu.Unlock()
+	switch {
+	case errors.Is(err, kaskad.ErrInvalidExitOrder):
+		invalidRequest(w)
+	case errors.Is(err, kaskad.ErrExitOrderChanged):
+		http.Error(w, ktext("The exit list or order changed on the panel. Reopen this editor to load it.",
+			"Список или порядок выходов на панели изменился. Откройте редактор заново."), http.StatusConflict)
+	case err != nil:
+		http.Error(w, localizeProblem(err).Message, http.StatusBadGateway)
+	default:
+		if refresh {
+			host.requestPanelRefresh()
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 func (host *dashboardHost) handleDevicesAdd(w http.ResponseWriter, r *http.Request) {

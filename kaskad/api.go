@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -254,6 +255,35 @@ func (c *Client) Pin(ctx context.Context, id, exit int) error {
 
 func (c *Client) Order(ctx context.Context, id int, exits []int) error {
 	return c.setIDs(ctx, "/api/me/exits/order", "exit_id", id, exits)
+}
+
+var (
+	ErrExitOrderChanged = errors.New("the exit list or order changed on the panel")
+	ErrInvalidExitOrder = errors.New("invalid exit order")
+)
+
+// UpdateExitOrder compares the editor's original order with the panel before
+// replacing it. The editor must send a full permutation of the original IDs.
+func (c *Client) UpdateExitOrder(ctx context.Context, id int, original, order []int) error {
+	before, after := slices.Clone(original), slices.Clone(order)
+	slices.Sort(before)
+	slices.Sort(after)
+	if id <= 0 || len(before) == 0 || before[0] <= 0 || !slices.Equal(before, after) ||
+		len(slices.Compact(before)) != len(before) {
+		return ErrInvalidExitOrder
+	}
+	exits, err := c.Exits(ctx, id)
+	if err != nil {
+		return err
+	}
+	current := NewExitDraft(exits).IDs()
+	if slices.Equal(current, order) {
+		return nil
+	}
+	if !slices.Equal(current, original) {
+		return ErrExitOrderChanged
+	}
+	return c.Order(ctx, id, order)
 }
 
 func (c *Client) Subnets(ctx context.Context, id int) (subnets []Subnet, err error) {

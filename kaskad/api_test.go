@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -20,6 +21,51 @@ func testClient(t *testing.T, server *httptest.Server, token string) *Client {
 	}
 	c.http.Transport = server.Client().Transport
 	return c
+}
+
+func TestUpdateExitOrder(t *testing.T) {
+	tests := []struct {
+		name        string
+		panel       string
+		order       []int
+		wantErr     error
+		wantRequest bool
+	}{
+		{"save", `[{"id":7},{"id":9},{"id":12}]`, []int{9, 12, 7}, nil, true},
+		{"retry after success", `[{"id":9},{"id":12},{"id":7}]`, []int{9, 12, 7}, nil, false},
+		{"changed on panel", `[{"id":7},{"id":12},{"id":9}]`, []int{9, 12, 7}, ErrExitOrderChanged, false},
+		{"unknown exit", `[]`, []int{9, 12, 18}, ErrInvalidExitOrder, false},
+		{"duplicate exit", `[]`, []int{9, 9, 7}, ErrInvalidExitOrder, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var written atomic.Bool
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method + " " + r.URL.Path {
+				case "GET /api/me/exits":
+					if r.URL.Query().Get("config_id") != "42" {
+						t.Error("exits loaded for the wrong config")
+					}
+					fmt.Fprint(w, tt.panel)
+				case "POST /api/me/exits/order":
+					written.Store(true)
+					if err := r.ParseForm(); err != nil || r.PostForm.Get("config_id") != "42" ||
+						!reflect.DeepEqual(r.PostForm["exit_id"], []string{"9", "12", "7"}) {
+						t.Errorf("unexpected config or exit priority: %v (%v)", r.PostForm, err)
+					}
+					fmt.Fprint(w, `{"ok":true}`)
+				default:
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer server.Close()
+			err := testClient(t, server, "session").UpdateExitOrder(context.Background(), 42, []int{7, 9, 12}, tt.order)
+			if !errors.Is(err, tt.wantErr) || written.Load() != tt.wantRequest {
+				t.Fatalf("error = %v, order written = %v", err, written.Load())
+			}
+		})
+	}
 }
 
 func TestProvisioning(t *testing.T) {

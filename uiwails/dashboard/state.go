@@ -202,7 +202,6 @@ type AppsSection struct {
 	// VPNOnlyAvailable reports that this PC can use the VPN-only mode.
 	VPNOnlyAvailable bool  `json:"vpnOnlyAvailable"`
 	CanApplyLive     bool  `json:"canApplyLive"`
-	AppliedLive      bool  `json:"appliedLive"`
 	CanAdd           bool  `json:"canAdd"`
 	Rows             []App `json:"rows"`
 	// Groups is the display order of the local application groups.

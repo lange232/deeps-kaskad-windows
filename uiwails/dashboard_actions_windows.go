@@ -109,6 +109,8 @@ func (host *dashboardHost) handler() http.Handler {
 	mux.HandleFunc("/api/devices/toggle", host.handleDevicesToggle)
 	mux.HandleFunc("/api/devices/traffic", host.handleDevicesTraffic)
 	mux.HandleFunc("/api/devices/export", host.handleDevicesExport)
+	mux.HandleFunc("/api/devices/exits", host.handleDeviceExits)
+	mux.HandleFunc("/api/devices/exits/order", host.handleDeviceExitOrder)
 	mux.HandleFunc("/api/apps/edit", host.handleAppEdit)
 	mux.HandleFunc("/api/apps/remove", host.handleAppRemove)
 	mux.HandleFunc("/api/apps/toggle", host.handleAppToggle)
@@ -1128,7 +1130,7 @@ func (host *dashboardHost) handleAppApply(w http.ResponseWriter, r *http.Request
 	host.mu.Unlock()
 
 	go func() {
-		appliedLive, err := tunnel.SetAppSelection(key, apps, off, vpnOnly, routingDisabled)
+		_, err := tunnel.SetAppSelection(key, apps, off, vpnOnly, routingDisabled)
 
 		host.mu.Lock()
 		host.busy = ""
@@ -1141,7 +1143,6 @@ func (host *dashboardHost) handleAppApply(w http.ResponseWriter, r *http.Request
 			host.appsErr = err
 		} else {
 			host.appsSaveRevision++
-			host.appsAppliedLive = appliedLive
 			host.apps.MarkSaved()
 			host.appsErr = nil
 		}

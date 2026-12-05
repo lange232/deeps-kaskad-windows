@@ -40,7 +40,6 @@ type kaskadAppsPage struct {
 	dirty               bool
 	key                 string
 	savedVPNOnlyRouting bool
-	appliedLive         bool
 }
 
 func newKaskadAppsPage(p *kaskadPage, parent walk.Container, b *kaskadUI) (*kaskadAppsPage, error) {
@@ -69,7 +68,7 @@ func newKaskadAppsPage(p *kaskadPage, parent walk.Container, b *kaskadUI) (*kask
 	walk.NewHSpacer(a.routingRow)
 	a.routingToggle = b.button(a.routingRow, "", false, a.toggleRouting)
 	a.modeRow = b.row(inner)
-	b.label(a.modeRow, ktext("Only selected apps use VPN (experimental)", "Только выбранные приложения через VPN (эксперимент)"), kText, 0)
+	b.label(a.modeRow, ktext("Selected apps only", "Только выбранные приложения"), kText, 0)
 	walk.NewHSpacer(a.modeRow)
 	a.modeToggle = b.button(a.modeRow, "", false, a.toggleMode)
 	if b.err == nil {
@@ -127,7 +126,6 @@ func (a *kaskadAppsPage) reset() {
 	a.vpnOnly = false
 	a.routingOff = false
 	a.savedVPNOnlyRouting = false
-	a.appliedLive = false
 	a.loaded = false
 	a.dirty = false
 	a.key = ""
@@ -147,17 +145,11 @@ func (a *kaskadAppsPage) setConfig(cfg conf.Config, key string) {
 	}
 	a.vpnOnly, a.routingOff = vpnOnly, cfg.AppRoutingDisabled
 	a.savedVPNOnlyRouting = cfg.VPNOnlyRouting()
-	if a.key != key {
-		a.appliedLive = false
-	}
 	a.key, a.loaded, a.dirty = key, true, false
 	a.render()
 }
 
 func (a *kaskadAppsPage) updateHint() {
-	if a.page.localState != manager.TunnelStarted {
-		a.appliedLive = false
-	}
 	canApplyLive := a.savedVPNOnlyRouting && a.vpnOnly && !a.routingOff && a.page.localState == manager.TunnelStarted
 	hint := ""
 	if canApplyLive {
@@ -169,8 +161,6 @@ func (a *kaskadAppsPage) updateHint() {
 	switch {
 	case !a.loaded:
 		a.note.SetText(ktext("The local profile is not available.", "Локальный профиль недоступен."))
-	case canApplyLive && a.appliedLive && !a.dirty && !a.saving:
-		a.note.SetText(ktext("Applied without reconnecting", "Применено без переподключения"))
 	case canApplyLive:
 		a.note.SetText(ktext("Apply updates the list without reconnecting.", "«Применить» обновит список без переподключения."))
 	case a.page.localState == manager.TunnelStarted:
@@ -349,13 +339,12 @@ func (a *kaskadAppsPage) applyDraft() {
 	a.saving = true
 	a.render()
 	a.page.run(func() (func(), error) {
-		appliedLive, err := tunnel.SetAppSelection(key, apps, off, vpnOnly, routingOff)
+		_, err := tunnel.SetAppSelection(key, apps, off, vpnOnly, routingOff)
 		return func() {
 			a.saving = false
 			if err == nil {
 				a.dirty = false
 				a.savedVPNOnlyRouting = vpnOnly && !routingOff
-				a.appliedLive = appliedLive
 			}
 			a.render()
 			if err == nil {

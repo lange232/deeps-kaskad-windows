@@ -389,10 +389,13 @@
   }
   .hero-traffic .row-meta { margin: 0; }
   .hero-traffic .rates {
-    display: flex; justify-content: space-between; gap: 8px;
-    color: var(--ui-text-muted); font-size: var(--ui-fs-xs);
+    display: grid; grid-template-columns: minmax(0, 1fr) 10ch;
+    grid-auto-rows: 15px; column-gap: 4px;
+    color: var(--ui-text-muted); font-size: var(--ui-fs-2xs); line-height: 15px;
     font-variant-numeric: tabular-nums;
   }
+  .hero-traffic .rate-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hero-traffic .rate-value { text-align: right; white-space: nowrap; }
   #connectBtn { height: 40px; padding: 0 20px; font-size: var(--ui-fs-md); }
   button.connected {
     background: var(--ui-green-900);
@@ -557,7 +560,6 @@
     letter-spacing: 0.08em; text-transform: uppercase; color: var(--ui-text-faint);
   }
   .section-body { display: flex; flex-direction: column; }
-  .apps-apply-status { padding: 8px 12px; font-size: 12px; }
   .row {
     display: flex; align-items: center; gap: 10px;
     min-height: 44px; padding: 9px 12px;
@@ -584,7 +586,8 @@
   .row.dragging { opacity: 0.5; }
   .row.drop-before { box-shadow: inset 0 2px 0 var(--ui-border-focus); }
   .row.drop-after { box-shadow: inset 0 -2px 0 var(--ui-border-focus); }
-  .row[draggable="true"] { cursor: grab; }
+  .exit-draggable { cursor: grab; user-select: none; }
+  .exit-draggable.dragging { cursor: grabbing; }
   /* Application groups: a header row and indented members. */
   .group-row { background: var(--ui-bg-layer-2); }
   .group-row .row-name { display: flex; align-items: center; gap: 8px; }
@@ -598,7 +601,6 @@
   .group-members { display: flex; flex-direction: column; margin-left: 12px; border-left: 1px solid var(--ui-border-muted); }
   .group-members > .row { padding-left: 10px; }
   .group-members > .row:last-child { border-bottom: 1px solid var(--ui-border-muted); }
-  .group-subhead { margin: 10px 12px 2px; }
   /* Rare actions stay out of the way until the row is used. The reserved
      space and keyboard focus keep the layout and tab order stable. An active
      pin stays visible: it shows which exit is selected. */
@@ -776,6 +778,10 @@
     display: flex; justify-content: flex-end; gap: 8px;
     padding: 12px 16px; border-top: 1px solid var(--ui-border-muted);
   }
+  #deviceExitsTitle { overflow-wrap: anywhere; }
+  .device-exits-message { height: 3.75em; margin: 0 0 6px; overflow: auto; }
+  .device-exits-message.failed { color: var(--ui-state-danger-fg); }
+  .device-exits-list { height: min(42vh, 360px); overflow: auto; }
 
   .subhead {
     margin: 16px 0 6px; color: var(--ui-text-faint);
@@ -958,6 +964,13 @@
     .hero.compact #heroControls #panelAccountButton { width: 32px; }
     .content { --content-pad-top: 16px; padding: var(--content-pad-top) 16px 16px; gap: 16px; }
   }
+  @media (max-width: 520px) {
+    button.nav-item { padding-inline: 10px; }
+    .advanced-toolbar { flex-direction: column; align-items: stretch; }
+    .advanced-toolbar > .subtabs { flex: none; }
+    #advancedControls { flex: none; width: min(232px, 100%); max-width: none; }
+    #connectBtn { padding-inline: 12px; }
+  }
 </style>
 </head>
 <body>
@@ -1034,7 +1047,10 @@
                 <circle class="traffic-dot traffic-dot--up" id="heroTrafficDotUp" r="1.5"/>
               </g>
             </svg>
-            <div class="rates"><span id="heroRateDown"></span><span id="heroRateUp"></span></div>
+            <div class="rates" id="heroTrafficRates">
+              <span class="rate-label" id="heroRateDownLabel"></span><span class="rate-value" id="heroRateDown"></span>
+              <span class="rate-label" id="heroRateUpLabel"></span><span class="rate-value" id="heroRateUp"></span>
+            </div>
           </div>
           <div class="hero-traffic-busy" id="busyLabel" role="status" hidden></div>
         </div>
@@ -1085,7 +1101,6 @@
         <button class="icon md" data-action="add-app" id="appsAdd">—</button>
         <button class="icon md" data-action="apply-apps" id="appsApply">—</button>
       </div>
-      <div class="muted apps-apply-status" id="appsApplyStatus" role="status" hidden></div>
       <div class="section-body" id="appsBody"></div>
     </section>
     </div>
@@ -1147,6 +1162,21 @@
   <button class="quiet" id="appRowEdit" type="button" role="menuitem" tabindex="-1">Edit</button>
   <button class="quiet danger" id="appRowRemove" type="button" role="menuitem" tabindex="-1">Remove</button>
 </div>
+
+<dialog id="deviceExitsDialog" aria-labelledby="deviceExitsTitle">
+  <div class="dialog-head">
+    <div class="dialog-title" id="deviceExitsTitle"></div>
+    <button class="quiet" id="deviceExitsClose" data-action="close-device-exits">×</button>
+  </div>
+  <div class="dialog-body">
+    <p class="device-exits-message muted" id="deviceExitsMessage" role="status"></p>
+    <div class="device-exits-list" id="deviceExitsList"></div>
+  </div>
+  <div class="dialog-foot">
+    <button id="deviceExitsCancel" data-action="close-device-exits"></button>
+    <button class="primary" id="deviceExitsApply" data-action="apply-device-exits"></button>
+  </div>
+</dialog>
 
 <dialog id="signInDialog">
   <div class="dialog-head">
@@ -1241,6 +1271,7 @@ let state = null;
 let selectedDevice = 0;
 let devicesCache = null;
 let deviceTraffic = null;
+let deviceExitEditor = null;
 let trafficLoadToken = 0;
 let uiError = '';
 let editor = null; // {split, presets:Set, custom:[{name,icon,prefixes,disabled,shareApps}], editing}
@@ -1272,7 +1303,7 @@ let signInForm = {server: '', email: '', password: '', touched: false};
 
 function editingControl() {
   const active = document.activeElement;
-  return !!appMenuTrigger ||
+  return !!appMenuTrigger || !!exitDrag ||
     (!!active && ['SELECT', 'INPUT', 'TEXTAREA'].includes(active.tagName));
 }
 
@@ -1924,10 +1955,11 @@ function renderTunnelPicker() {
   select.disabled = !tunnels.length || busy();
 }
 
-$('tunnelSelect').addEventListener('change', (event) => {
-  const select = event.currentTarget;
-  const value = select.value;
-  if (!value) return;
+let changingTunnel = false;
+
+function chooseTunnel(select, value) {
+  if (!value || changingTunnel || select.disabled) return;
+  changingTunnel = true;
   // A focused select defers page rendering; release focus so the new
   // primary is visible straight away.
   select.blur();
@@ -1935,10 +1967,26 @@ $('tunnelSelect').addEventListener('change', (event) => {
     try {
       await post('/api/primary', value === 'panel' ? {source: 'panel'} : {source: 'local', name: value.slice('local:'.length)});
     } finally {
+      changingTunnel = false;
       renderTunnelPicker();
     }
   });
+}
+
+$('tunnelSelect').addEventListener('change', (event) => {
+  const select = event.currentTarget;
+  chooseTunnel(select, select.value);
 });
+
+$('tunnelSelect').addEventListener('wheel', (event) => {
+  const select = event.currentTarget;
+  if (select.disabled || select.options.length < 3 || !event.deltaY ||
+      Math.abs(event.deltaX) > Math.abs(event.deltaY) || event.ctrlKey || event.shiftKey ||
+      event.altKey || event.metaKey) return;
+  event.preventDefault();
+  const next = select.options[select.selectedIndex + Math.sign(event.deltaY)];
+  if (next && !next.disabled) chooseTunnel(select, next.value);
+}, {passive: false});
 
 function sectionShell(body, section, emptyText) {
   clear(body);
@@ -2141,6 +2189,116 @@ async function deviceCommand(path, body) {
   }
 }
 
+async function requestDeviceExits(path, body) {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error((await response.text()).trim() || 'HTTP ' + response.status);
+  if (response.status !== 204) return response.json();
+}
+
+async function openDeviceExits(id) {
+  if ($('deviceExitsDialog').open) return;
+  const device = devicesCache?.devices?.find(device => device.id === id);
+  if (!device) return;
+  const draft = {id, name: device.name, rows: [], original: [], loading: true, saving: false, error: ''};
+  deviceExitEditor = draft;
+  $('deviceExitsDialog').showModal();
+  renderDeviceExits();
+  try {
+    draft.rows = await requestDeviceExits('/api/devices/exits', {id});
+    draft.original = draft.rows.map(row => row.id);
+  } catch (err) {
+    draft.error = err.message;
+  } finally {
+    draft.loading = false;
+    if (deviceExitEditor === draft && $('deviceExitsDialog').open) renderDeviceExits();
+  }
+}
+
+function renderDeviceExits() {
+  const draft = deviceExitEditor;
+  $('deviceExitsTitle').textContent = t('Internet exits', 'Интернет-выходы') + ' — ' + draft.name;
+  const close = t('Close', 'Закрыть');
+  $('deviceExitsClose').setAttribute('aria-label', close);
+  $('deviceExitsCancel').textContent = close;
+  $('deviceExitsClose').disabled = $('deviceExitsCancel').disabled = draft.saving;
+  const applyButton = $('deviceExitsApply');
+  applyButton.textContent = t('Apply', 'Применить');
+  applyButton.disabled = draft.loading || draft.saving || draft.rows.every((row, index) => row.id === draft.original[index]);
+
+  const message = $('deviceExitsMessage');
+  message.classList.toggle('failed', !!draft.error && !draft.saving);
+  message.textContent = draft.loading ? t('Loading exits…', 'Загрузка выходов…')
+    : draft.saving ? t('Saving order…', 'Сохранение порядка…')
+    : draft.error || (draft.rows.length ? t('Earlier exits have higher priority.', 'Выходы в начале списка имеют более высокий приоритет.')
+      : t('No exits are available for this device.', 'Для этого устройства нет доступных выходов.'));
+
+  const list = $('deviceExitsList');
+  const scroll = list.scrollTop;
+  const focus = list.contains(document.activeElement) ? document.activeElement.dataset : null;
+  clear(list);
+  for (const [index, row] of draft.rows.entries()) {
+    const item = el('div', 'row');
+    const main = el('div', 'row-main');
+    main.append(el('div', 'row-name', row.name || '—'), el('div', 'row-meta', exitMeta(row)));
+    item.appendChild(main);
+    const actions = el('div', 'row-actions');
+    for (const [delta, symbol, label] of [[-1, '↑', t('Move up', 'Выше')], [1, '↓', t('Move down', 'Ниже')]]) {
+      const button = el('button', 'small row-action', symbol);
+      Object.assign(button.dataset, {action: 'move-device-exit', id: String(row.id), delta: String(delta)});
+      button.title = label;
+      button.setAttribute('aria-label', label + ': ' + row.name);
+      button.disabled = draft.saving || index + delta < 0 || index + delta >= draft.rows.length;
+      actions.appendChild(button);
+    }
+    item.appendChild(actions);
+    list.appendChild(item);
+  }
+  list.scrollTop = scroll;
+  if (focus?.id) {
+    const buttons = [...list.querySelectorAll('button:not(:disabled)')].filter(button => button.dataset.id === focus.id);
+    (buttons.find(button => button.dataset.delta === focus.delta) || buttons[0])?.focus({preventScroll: true});
+  }
+}
+
+function moveDeviceExit(id, delta) {
+  const draft = deviceExitEditor;
+  if (!draft || draft.saving) return;
+  const index = draft.rows.findIndex(row => row.id === id);
+  const to = index + delta;
+  if (index < 0 || to < 0 || to >= draft.rows.length) return;
+  [draft.rows[index], draft.rows[to]] = [draft.rows[to], draft.rows[index]];
+  renderDeviceExits();
+}
+
+function closeDeviceExits() {
+  const id = deviceExitEditor?.id;
+  deviceExitEditor = null;
+  $('deviceExitsDialog').close();
+  if (id) $('devicesBody').querySelector(`[data-action="device-exits"][data-id="${id}"]`)?.focus({preventScroll: true});
+}
+
+async function applyDeviceExitOrder() {
+  const draft = deviceExitEditor;
+  if (!draft || $('deviceExitsApply').disabled) return;
+  draft.saving = true;
+  renderDeviceExits();
+  try {
+    await requestDeviceExits('/api/devices/exits/order', {
+      id: draft.id, original: draft.original, order: draft.rows.map(row => row.id),
+    });
+    closeDeviceExits();
+  } catch (err) {
+    draft.error = err.message;
+  } finally {
+    draft.saving = false;
+    if (deviceExitEditor === draft && $('deviceExitsDialog').open) renderDeviceExits();
+  }
+}
+
 async function addDevice() {
   const name = window.prompt(t('New device name', 'Имя нового устройства'), 'windows');
   if (!name) return;
@@ -2172,7 +2330,7 @@ const heroTrafficRight = 197;
 const heroTrafficScale = heroTrafficRight / heroTrafficWindow;
 const heroTrafficBaseline = 54;
 const heroTrafficZoomDuration = 500;
-const heroTraffic = {key: '', previous: null, rates: [], anchor: null, drawn: null, zoom: null, frame: 0};
+const heroTraffic = {key: '', previous: null, rates: [], anchor: null, drawn: null, zoom: null, frame: 0, nextAverageAt: 0};
 const heroTrafficReducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 function resetHeroTrafficRates() {
@@ -2207,7 +2365,7 @@ function updateHeroTraffic(primary) {
   }
   const seconds = (sample.at - prev.at) / 1000;
   heroTraffic.rates.push({
-    at: sample.at, down: (sample.rxBytes - prev.rxBytes) / seconds,
+    start: prev.at, at: sample.at, down: (sample.rxBytes - prev.rxBytes) / seconds,
     up: (sample.txBytes - prev.txBytes) / seconds,
   });
   const rates = heroTraffic.rates;
@@ -2277,14 +2435,37 @@ function drawHeroTraffic(rates, last, now) {
   }
 }
 
-function positionHeroTraffic(now) {
+function renderHeroTrafficAverage(rightAt) {
+  const leftAt = rightAt - heroTrafficWindow;
+  let duration = 0, down = 0, up = 0;
+  for (const rate of heroTraffic.rates) {
+    // Samples can arrive unevenly. Count only the part of each interval
+    // inside the visible window, without treating missing time as idle.
+    const overlap = Math.max(0, Math.min(rate.at, rightAt) - Math.max(rate.start, leftAt));
+    duration += overlap;
+    down += rate.down * overlap;
+    up += rate.up * overlap;
+  }
+  for (const [id, total] of [['heroRateDown', down], ['heroRateUp', up]]) {
+    const node = $(id);
+    const text = duration ? trafficRate(total / duration) : '—';
+    if (node.textContent !== text) node.textContent = text;
+  }
+}
+
+function positionHeroTraffic(now, refreshAverage = false) {
   const last = heroTraffic.rates[heroTraffic.rates.length - 1];
   const rightAt = heroTrafficReducedMotion.matches ? last.at : bufferedHeroTrafficTime(now);
   const offset = (last.at - rightAt) * heroTrafficScale;
   const zoom = currentHeroTrafficZoom(now);
   const y = heroTrafficBaseline * (1 - zoom);
   $('heroTrafficSeries').setAttribute('transform', 'matrix(1 0 0 ' + zoom + ' ' + offset.toFixed(3) + ' ' + y + ')');
-  return offset > -heroTrafficWidth;
+  const moving = offset > -heroTrafficWidth;
+  if (refreshAverage || now >= heroTraffic.nextAverageAt || !moving) {
+    renderHeroTrafficAverage(rightAt);
+    heroTraffic.nextAverageAt = now + 250;
+  }
+  return moving;
 }
 
 function animateHeroTraffic(now) {
@@ -2297,7 +2478,7 @@ function syncHeroTrafficMotion() {
   if (!visible || heroTraffic.rates.length < 2 || heroTrafficReducedMotion.matches) {
     if (heroTraffic.frame) cancelAnimationFrame(heroTraffic.frame);
     heroTraffic.frame = 0;
-    if (visible && heroTrafficReducedMotion.matches) positionHeroTraffic(performance.now());
+    if (visible && heroTrafficReducedMotion.matches) positionHeroTraffic(performance.now(), true);
   } else if (!heroTraffic.frame) {
     animateHeroTraffic(performance.now());
   }
@@ -2333,18 +2514,18 @@ function renderHeroTraffic() {
   if (heroTraffic.drawn !== last) {
     const now = performance.now();
     drawHeroTraffic(rates, last, now);
-    positionHeroTraffic(now);
+    positionHeroTraffic(now, true);
     heroTraffic.drawn = last;
   }
   syncHeroTrafficMotion();
-  for (const [id, arrow, label, rate] of [
-    ['heroRateDown', '↓', t('Download', 'Приём'), last.down],
-    ['heroRateUp', '↑', t('Upload', 'Отправка'), last.up],
+  $('heroTrafficRates').title = t('Average speed over the visible part of the chart',
+    'Средняя скорость за видимый период графика');
+  for (const [id, label] of [
+    ['heroRateDownLabel', t('↓ Download', '↓ Приём')],
+    ['heroRateUpLabel', t('↑ Upload', '↑ Отправка')],
   ]) {
     const node = $(id);
-    const text = trafficRate(rate);
-    node.textContent = arrow + ' ' + text;
-    node.title = label + ': ' + text;
+    if (node.textContent !== label) node.textContent = label;
   }
 }
 
@@ -2643,6 +2824,10 @@ function renderDevices(data) {
       : t('Turn on the device', 'Включить устройство');
     toggle.setAttribute('aria-label', toggle.title);
     toggle.setAttribute('aria-pressed', device.enabled ? 'true' : 'false');
+    const exits = el('button', 'small', t('Internet exits…', 'Интернет-выходы…'));
+    exits.dataset.action = 'device-exits';
+    exits.dataset.id = String(device.id);
+    actions.appendChild(exits);
     actions.appendChild(toggle);
     const save = iconButton('export', t('Export configuration', 'Экспортировать конфигурацию'), 'small');
     save.dataset.action = 'device-export';
@@ -2715,20 +2900,113 @@ function refreshDevices() {
   loadDevices().then(renderDevices);
 }
 
-let draggedExit = null;
+const exitsBody = $('exitsBody');
+let exitDrag = null;
 
-function clearDropMarks() {
-  document.querySelectorAll('#exitsBody .drop-before, #exitsBody .drop-after')
-    .forEach((node) => node.classList.remove('drop-before', 'drop-after'));
+function updateExitDropMark(drag) {
+  const row = document.elementFromPoint(drag.x, drag.y)?.closest('[data-exit-id]');
+  const target = row !== drag.source && exitsBody.contains(row) ? row : null;
+  const bounds = target?.getBoundingClientRect();
+  const after = bounds ? drag.y > bounds.top + bounds.height / 2 : false;
+  if (drag.target === target && drag.after === after) return;
+  drag.target?.classList.remove('drop-before', 'drop-after');
+  target?.classList.add(after ? 'drop-after' : 'drop-before');
+  drag.target = target;
+  drag.after = after;
 }
 
+function scrollExitDrag(drag) {
+  const bounds = contentScroller.getBoundingClientRect();
+  const headerBottom = $('dashboardTabs').parentElement.getBoundingClientRect().bottom;
+  const top = Math.max(bounds.top, headerBottom);
+  if (drag.x >= bounds.left && drag.x < bounds.right && drag.y >= top && drag.y < bounds.bottom) {
+    const scroll = contentScroller.scrollTop;
+    if (drag.y < top + 24) contentScroller.scrollTop -= 8;
+    else if (drag.y > bounds.bottom - 24) contentScroller.scrollTop += 8;
+    if (contentScroller.scrollTop !== scroll) updateExitDropMark(drag);
+  }
+  drag.frame = requestAnimationFrame(() => scrollExitDrag(drag));
+}
+
+function clearExitDrag() {
+  if (!exitDrag) return;
+  const drag = exitDrag;
+  exitDrag = null;
+  cancelAnimationFrame(drag.frame);
+  drag.target?.classList.remove('drop-before', 'drop-after');
+  drag.source.classList.remove('dragging');
+  if (exitsBody.hasPointerCapture(drag.pointerId)) exitsBody.releasePointerCapture(drag.pointerId);
+}
+
+exitsBody.addEventListener('pointerdown', (event) => {
+  const source = event.target.closest('.exit-draggable');
+  if (!source || exitDrag || !event.isPrimary || event.button !== 0 ||
+      event.pointerType === 'touch' || event.target.closest('button')) return;
+  exitDrag = {
+    source, pointerId: event.pointerId, startY: event.clientY,
+    x: event.clientX, y: event.clientY, frame: 0, target: null, after: false,
+  };
+  exitsBody.setPointerCapture(event.pointerId);
+});
+
+exitsBody.addEventListener('pointermove', (event) => {
+  const drag = exitDrag;
+  if (!drag || drag.pointerId !== event.pointerId) return;
+  drag.x = event.clientX;
+  drag.y = event.clientY;
+  if (!drag.frame) {
+    if (Math.abs(drag.y - drag.startY) < 4) return;
+    drag.source.classList.add('dragging');
+    drag.frame = requestAnimationFrame(() => scrollExitDrag(drag));
+  }
+  updateExitDropMark(drag);
+});
+
+function finishExitDrag(event) {
+  const drag = exitDrag;
+  if (!drag || (event && 'pointerId' in event && drag.pointerId !== event.pointerId)) return;
+  let move;
+  if (event?.type === 'pointerup' && drag.frame && state.exits.editable && !busy()) {
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    updateExitDropMark(drag);
+    if (drag.target) {
+      const id = Number(drag.source.dataset.exitId);
+      const targetId = Number(drag.target.dataset.exitId);
+      const from = state.exits.rows.findIndex(row => row.id === id);
+      const to = state.exits.rows.findIndex(row => row.id === targetId);
+      if (from >= 0 && to >= 0) {
+        // The API expects the final index after the source row is removed.
+        const gap = to + (drag.after ? 1 : 0);
+        const index = gap > from ? gap - 1 : gap;
+        if (index !== from) move = {id, index};
+      }
+    }
+  }
+  clearExitDrag();
+  renderPending();
+  if (move) run(() => post('/api/exits/reorder', move));
+}
+
+exitsBody.addEventListener('pointerup', finishExitDrag);
+exitsBody.addEventListener('pointercancel', finishExitDrag);
+exitsBody.addEventListener('lostpointercapture', finishExitDrag);
+window.addEventListener('blur', finishExitDrag);
+document.addEventListener('keydown', (event) => {
+  if (exitDrag && event.key === 'Escape') {
+    event.preventDefault();
+    finishExitDrag();
+  }
+});
+
 function renderExits() {
+  clearExitDrag();
   $('exitsTitle').textContent = t('INTERNET EXITS', 'ИНТЕРНЕТ-ВЫХОДЫ');
   setHint('exitsHint', t('Drag a row or use ↑ · Pin selects',
     'Перетащите строку или ↑ · «Закрепить» — выбор'));
   paintIcon($('exitsApply'), 'check', t('Apply', 'Применить'));
   $('exitsApply').disabled = !state.exits.canApply || busy();
-  const body = $('exitsBody');
+  const body = exitsBody;
   if (!sectionShell(body, state.exits, t('No exits are available.', 'Выходы недоступны.'))) return;
   state.exits.rows.forEach((row, index) => {
     const item = el('div', 'row');
@@ -2740,11 +3018,6 @@ function renderExits() {
     main.appendChild(el('div', 'row-meta', exitMeta(row)));
     item.appendChild(main);
     const actions = el('div', 'row-actions');
-    const pin = iconButton('pin', row.pin === 'pinned' || row.pin === 'willPin' ? t('Unpin', 'Открепить') : t('Pin', 'Закрепить'), 'small pin row-action' + (row.pin === 'pinned' || row.pin === 'willPin' ? ' on' : ''));
-    pin.dataset.action = 'pin-exit';
-    pin.dataset.id = String(row.id);
-    pin.disabled = busy() || !state.exits.editable;
-    actions.appendChild(pin);
     const up = el('button', 'small row-action', '↑');
     up.dataset.action = 'move-exit';
     up.dataset.id = String(row.id);
@@ -2753,53 +3026,16 @@ function renderExits() {
     up.setAttribute('aria-label', t('Move up', 'Выше'));
     up.disabled = busy() || !state.exits.editable || index === 0;
     actions.appendChild(up);
+    const pin = iconButton('pin', row.pin === 'pinned' || row.pin === 'willPin' ? t('Unpin', 'Открепить') : t('Pin', 'Закрепить'), 'small pin row-action' + (row.pin === 'pinned' || row.pin === 'willPin' ? ' on' : ''));
+    pin.dataset.action = 'pin-exit';
+    pin.dataset.id = String(row.id);
+    pin.disabled = busy() || !state.exits.editable;
+    actions.appendChild(pin);
     item.appendChild(actions);
 
-    // Drag-and-drop reorder. The ↑ button stays as a keyboard and
-    // accessibility fallback.
-    const draggable = !busy() && state.exits.editable;
-    item.draggable = draggable;
+    // Keep this inside the WebView; composition hosting may not deliver HTML drag events.
+    item.classList.toggle('exit-draggable', !busy() && state.exits.editable);
     item.dataset.exitId = String(row.id);
-    item.dataset.exitIndex = String(index);
-    if (draggable) {
-      item.addEventListener('dragstart', (event) => {
-        draggedExit = row.id;
-        item.classList.add('dragging');
-        if (event.dataTransfer) {
-          event.dataTransfer.effectAllowed = 'move';
-          event.dataTransfer.setData('text/plain', String(row.id));
-        }
-      });
-      item.addEventListener('dragend', () => {
-        draggedExit = null;
-        clearDropMarks();
-        item.classList.remove('dragging');
-      });
-      item.addEventListener('dragover', (event) => {
-        if (draggedExit === null) return;
-        event.preventDefault();
-        if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-        const rect = item.getBoundingClientRect();
-        const after = event.clientY > rect.top + rect.height / 2;
-        clearDropMarks();
-        item.classList.add(after ? 'drop-after' : 'drop-before');
-      });
-      item.addEventListener('dragleave', () => {
-        item.classList.remove('drop-before', 'drop-after');
-      });
-      item.addEventListener('drop', (event) => {
-        event.preventDefault();
-        const rect = item.getBoundingClientRect();
-        const after = event.clientY > rect.top + rect.height / 2;
-        const source = draggedExit;
-        clearDropMarks();
-        draggedExit = null;
-        if (source === null || source === row.id) return;
-        let target = index + (after ? 1 : 0);
-        target = Math.max(0, Math.min(state.exits.rows.length - 1, target));
-        run(() => post('/api/exits/reorder', {id: source, index: target}));
-      });
-    }
     body.appendChild(item);
   });
 }
@@ -2901,10 +3137,6 @@ function renderApps() {
     ? t('Apply updates the list without reconnecting. Child processes of selected apps may connect directly, and open connections may drop.',
         '«Применить» обновит список без переподключения. Дочерние процессы выбранных приложений могут выйти в интернет напрямую, а открытые соединения — оборваться.')
     : t('Changes take effect at the next connection.', 'Изменения вступят в силу при следующем подключении.'));
-  const applyStatus = $('appsApplyStatus');
-  applyStatus.hidden = !state.apps.appliedLive;
-  const applyStatusText = state.apps.appliedLive ? t('Applied without reconnecting', 'Применено без переподключения') : '';
-  if (applyStatus.textContent !== applyStatusText) applyStatus.textContent = applyStatusText;
   paintIcon($('appsGroupAdd'), 'folderPlus', t('Add group…', 'Добавить группу…'));
   $('appsGroupAdd').disabled = busy() || !state.apps.editable;
   paintIcon($('appsAdd'), 'plus', t('Add apps…', 'Добавить приложения…'));
@@ -2927,7 +3159,7 @@ function renderApps() {
 
   const mode = el('div', 'row');
   const modeMain = el('div', 'row-main');
-  modeMain.appendChild(el('div', 'row-name', t('Only selected apps use VPN (experimental)', 'Только выбранные приложения через VPN (эксперимент)')));
+  modeMain.appendChild(el('div', 'row-name', t('Selected apps only', 'Только выбранные приложения')));
   if (!state.apps.vpnOnlyAvailable && !state.apps.vpnOnly) {
     modeMain.appendChild(el('div', 'row-meta', t('The experimental driver is not available.', 'Экспериментальный драйвер недоступен.')));
   }
@@ -2961,10 +3193,7 @@ function renderApps() {
       body.appendChild(wrap);
     }
   }
-  if (loose.length > 0) {
-    if (groups.length > 0) body.appendChild(el('div', 'subhead group-subhead', t('Ungrouped', 'Без группы')));
-    for (const row of loose) appendAppRow(body, row);
-  }
+  for (const row of loose) appendAppRow(body, row);
 }
 
 // renderAppGroup draws the master row of one group: its name, the number of
@@ -3706,8 +3935,7 @@ function renderEditorApps() {
   onlyBox.disabled = !tunnelEditor.vpnOnlyAvailable && !tunnelEditor.vpnOnly;
   onlyBox.onchange = () => { tunnelEditor.vpnOnly = onlyBox.checked; };
   only.appendChild(onlyBox);
-  only.appendChild(document.createTextNode(t('Only selected apps use VPN (experimental)',
-    'Только выбранные приложения через VPN (эксперимент)')));
+  only.appendChild(document.createTextNode(t('Selected apps only', 'Только выбранные приложения')));
   section.appendChild(only);
 
   const list = el('div', 'app-list');
@@ -3910,6 +4138,10 @@ const actions = {
     if (devicesCache) renderDevices(devicesCache);
   },
   'device-export': (node) => deviceCommand('/api/devices/export', {id: Number(node.dataset.id)}),
+  'device-exits': (node) => openDeviceExits(Number(node.dataset.id)),
+  'move-device-exit': (node) => moveDeviceExit(Number(node.dataset.id), Number(node.dataset.delta)),
+  'apply-device-exits': applyDeviceExitOrder,
+  'close-device-exits': closeDeviceExits,
   'delete-device': (node) => deleteDevice(Number(node.dataset.id)),
   'toggle-device': (node) => deviceCommand('/api/devices/toggle', {id: Number(node.dataset.id)}),
   'advanced-tunnels': () => setAdvancedTab('tunnels'),
@@ -4014,6 +4246,10 @@ $('groupName').addEventListener('input', () => {
 });
 $('groupDialog').addEventListener('close', () => { groupEditor = null; });
 $('folderDialog').addEventListener('close', () => { folderScan = null; });
+$('deviceExitsDialog').addEventListener('cancel', (event) => {
+  event.preventDefault();
+  if (!deviceExitEditor?.saving) closeDeviceExits();
+});
 
 function apply(next) {
   // Polls and command responses may arrive out of snapshot order.

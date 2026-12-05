@@ -347,7 +347,7 @@ func tunnelErrorText(err error) string {
 		services.ErrorSplitTunnelConflict.Error(),
 		"Раздельный туннель недоступен: установлен драйвер раздельного туннеля другого VPN-клиента. Удалите его и перезагрузите Windows.",
 		services.ErrorAppVPNDriver.Error(),
-		"Не удалось включить режим «Только выбранные приложения через VPN».",
+		"Не удалось включить режим «Только выбранные приложения».",
 	).Replace(text)
 }
 

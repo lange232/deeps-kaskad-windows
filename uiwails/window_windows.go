@@ -18,7 +18,7 @@ import (
 const (
 	defaultWindowWidth  = 980
 	defaultWindowHeight = 700
-	minWindowWidth      = 560
+	minWindowWidth      = 480
 	minWindowHeight     = 520
 
 	geometrySaveDelay = 750 * time.Millisecond

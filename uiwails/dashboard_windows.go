@@ -90,7 +90,6 @@ type dashboardHost struct {
 	apps             dashboard.AppsDraft
 	appsErr          error
 	appsSaveRevision uint64
-	appsAppliedLive  bool
 
 	// busy names the operation in flight; problems are dashboard-level
 	// failures such as connect or primary selection.
@@ -278,10 +277,6 @@ func (host *dashboardHost) refreshLocal() {
 	}
 	host.tunnels = tunnels
 	host.tunnelStates = states
-	if state != manager.TunnelStarted || profileKey != host.profileID || host.local == nil ||
-		local == nil || !strings.EqualFold(host.local.Name, local.Name) {
-		host.appsAppliedLive = false
-	}
 	host.local, host.localState = local, state
 	host.advancedDetails = details
 	if panel && local != nil && (host.settings.OwnTunnelName != local.Name || profileKey != "" && host.settings.OwnTunnelKey != profileKey) {
@@ -604,7 +599,6 @@ func (host *dashboardHost) snapshot() dashboard.State {
 	state.Apps.RoutingEnabled = host.apps.Loaded() && !host.apps.RoutingDisabled()
 	state.Apps.VPNOnly = host.apps.VPNOnly()
 	state.Apps.CanApplyLive = host.localState == manager.TunnelStarted && host.apps.CanApplyLive()
-	state.Apps.AppliedLive = state.Apps.CanApplyLive && host.appsAppliedLive && !host.apps.Dirty() && host.busy == ""
 	state.Apps.VPNOnlyAvailable = vpnOnlyAvailable()
 	state.Apps.CanAdd = host.profile != nil && host.apps.Loaded() && host.isAdmin && canEdit &&
 		len(host.apps.Paths()) < dashboard.MaxApps
@@ -696,11 +690,11 @@ func localizeProblem(err error) dashboard.Problem {
 		strings.Contains(err.Error(), "VPN-only apps require the signed"):
 		return dashboard.Problem{Kind: dashboard.KindDriverMissing,
 			Message: ktext("VPN-only app routing needs the signed x64 routing driver.",
-				"Для режима «Только выбранные приложения через VPN» нужен подписанный драйвер маршрутизации x64.")}
+				"Для режима «Только выбранные приложения» нужен подписанный драйвер маршрутизации x64.")}
 	case errors.Is(err, wgservices.ErrorAppVPNDriver):
 		return dashboard.Problem{Kind: dashboard.KindTunnel,
 			Message: ktext("Could not activate VPN-only application routing. See the log for details.",
-				"Не удалось включить режим «Только выбранные приложения через VPN». Подробности в журнале.")}
+				"Не удалось включить режим «Только выбранные приложения». Подробности в журнале.")}
 	case errors.Is(err, wgservices.ErrorSplitTunnelConflict):
 		return dashboard.Problem{Kind: dashboard.KindDriverMissing,
 			Message: ktext("Application split tunneling is unavailable: another VPN client's driver is installed.",
