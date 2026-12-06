@@ -198,7 +198,7 @@ func (tray *trayController) apply(name string, tunnelState, globalState manager.
 }
 
 func (tray *trayController) showWindow() {
-	raiseWindow(tray.holder.current())
+	raiseApplicationWindow(tray.app, tray.holder.current())
 }
 
 func (tray *trayController) togglePrimary() {

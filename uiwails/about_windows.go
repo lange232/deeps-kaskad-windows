@@ -47,8 +47,47 @@ func (host *dashboardHost) handleAboutOpen(w http.ResponseWriter, r *http.Reques
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// updateCheckCall is one in-flight GitHub request shared by the startup and
+// manual checks.
+type updateCheckCall struct {
+	done   chan struct{}
+	update version.Update
+	err    error
+}
+
+// checkUpdate sends at most one request at a time. A caller that arrives while
+// a request is in flight waits for that result instead of asking GitHub again.
+func (host *dashboardHost) checkUpdate(ctx context.Context) (version.Update, error) {
+	host.updateCheckMu.Lock()
+	call := host.updateCheck
+	leader := call == nil
+	if leader {
+		call = &updateCheckCall{done: make(chan struct{})}
+		host.updateCheck = call
+	}
+	host.updateCheckMu.Unlock()
+
+	if !leader {
+		select {
+		case <-call.done:
+			return call.update, call.err
+		case <-ctx.Done():
+			return version.Update{}, ctx.Err()
+		}
+	}
+
+	call.update, call.err = version.CheckUpdate(ctx)
+	close(call.done)
+	host.updateCheckMu.Lock()
+	if host.updateCheck == call {
+		host.updateCheck = nil
+	}
+	host.updateCheckMu.Unlock()
+	return call.update, call.err
+}
+
 func (host *dashboardHost) checkStartupUpdate(ctx context.Context) {
-	update, err := version.CheckUpdate(ctx)
+	update, err := host.checkUpdate(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			host.logger.Warn("cannot check for updates at startup", "error", err)
@@ -56,10 +95,21 @@ func (host *dashboardHost) checkStartupUpdate(ctx context.Context) {
 		return
 	}
 	host.mu.Lock()
-	defer host.mu.Unlock()
 	// A completed manual check takes precedence over the startup result.
-	if host.update == nil {
+	stored := host.update == nil
+	if stored {
 		host.update = &update
+	}
+	host.mu.Unlock()
+	if !stored {
+		return
+	}
+	// The About window may have been opened before this check finished, so
+	// tell it to reload the now-cached result.
+	if window, ok := host.app.Window.GetByName("about"); ok {
+		if about, ok := window.(*application.WebviewWindow); ok {
+			about.EmitEvent("kaskad:update-checked")
+		}
 	}
 }
 
@@ -86,7 +136,7 @@ func (host *dashboardHost) handleAboutUpdate(w http.ResponseWriter, r *http.Requ
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	update, err := version.CheckUpdate(r.Context())
+	update, err := host.checkUpdate(r.Context())
 	if err != nil {
 		host.logger.Warn("cannot check for updates", "error", err)
 		http.Error(w, ktext("Could not check for updates on GitHub.", "Не удалось проверить обновления на GitHub."),

@@ -18,8 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"deepskaskad/windows/manager"
 	"deepskaskad/windows/icon"
+	"deepskaskad/windows/manager"
 	"deepskaskad/windows/version"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -92,7 +92,7 @@ func Run(isAdmin bool) error {
 
 	stopRaise := startRaiseServer(func() {
 		if window := holder.waitCurrent(3 * time.Second); window != nil {
-			raiseWindow(window)
+			raiseApplicationWindow(app, window)
 		}
 	}, logger)
 	defer stopRaise()

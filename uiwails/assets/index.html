@@ -257,11 +257,15 @@ if (isTunnelEditorWindow) {
     app-region: drag;
   }
   .window-controls { display: flex; flex: none; }
-  .window-update-slot { flex: 0 0 32px; }
+  .window-update-slot {
+    flex: 0 0 32px;
+    --wails-draggable: drag; app-region: drag;
+  }
   button.window-update {
     display: grid; place-items: center; width: 100%; height: 100%; padding: 0;
     border: 0; border-radius: 0; box-shadow: none; background: transparent;
     color: var(--ui-text-accent);
+    --wails-draggable: no-drag; app-region: no-drag;
   }
   button.window-update:hover { color: var(--ui-text-accent-hover); background: var(--ui-overlay-hover); }
   .window-update svg { width: 18px; height: 18px; fill: none; stroke: currentColor; }
@@ -1006,7 +1010,7 @@ if (isTunnelEditorWindow) {
     <button class="nav-item" data-action="show-advanced" id="navAdvanced">Advanced</button>
   </nav>
   <div class="window-drag" id="windowDrag" aria-hidden="true"></div>
-  <div class="window-update-slot">
+  <div class="window-update-slot" id="windowUpdateSlot">
     <button class="window-update" id="windowUpdate" hidden>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 11V2.5m-4 4 4-4 4 4M3 10v3.5h10V10"/></svg>
     </button>
@@ -1330,6 +1334,16 @@ let folderScan = null; // {folder, apps, selected:Set}
 const expandedGroups = new Set();
 let signInForm = {server: '', email: '', touched: false};
 let signInPending = false;
+let signInAbort = null;
+
+function closeSignIn() {
+  if (signInAbort) {
+    signInAbort.abort();
+    signInAbort = null;
+  }
+  signInPending = false;
+  $('signInDialog').close();
+}
 
 function editingControl() {
   const active = document.activeElement;
@@ -1389,12 +1403,13 @@ function iconButton(name, label, classes) {
 
 function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
 
-async function post(path, body) {
+async function post(path, body, options = {}) {
   uiError = '';
   const response = await fetch(path, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: body ? JSON.stringify(body) : '',
+    signal: options.signal,
   });
   if (response.status === 204) return;
   if (!response.ok) {
@@ -2147,7 +2162,6 @@ function renderAccount() {
     signIn.disabled = signInPending || !server.value.trim() || !email.value.trim() || !password.value;
     local.disabled = signInPending || busy();
     server.disabled = email.disabled = password.disabled = signInPending;
-    $('signInClose').disabled = $('signInCancel').disabled = signInPending;
   };
   wrap.onsubmit = async (event) => {
     event.preventDefault();
@@ -2155,19 +2169,27 @@ function renderAccount() {
     signInForm.server = server.value;
     signInForm.email = email.value;
     signInForm.touched = true;
+    const controller = new AbortController();
+    signInAbort = controller;
     signInPending = true;
     refreshSignIn();
     status.classList.remove('failed');
     status.textContent = t('Signing in…', 'Выполняется вход…');
     try {
-      await post('/api/panel/signin', {server: server.value, email: email.value, password: password.value});
+      await post('/api/panel/signin',
+        {server: server.value, email: email.value, password: password.value},
+        {signal: controller.signal});
       if (!state.signedIn) throw new Error(t('Sign-in was not confirmed.', 'Панель не подтвердила вход.'));
+      signInAbort = null;
       password.value = '';
       dialog.close();
     } catch (err) {
-      status.classList.add('failed');
-      status.textContent = err.message;
+      if (err.name !== 'AbortError') {
+        status.classList.add('failed');
+        status.textContent = err.message;
+      }
     } finally {
+      if (signInAbort === controller) signInAbort = null;
       signInPending = false;
       refreshSignIn();
       if (dialog.open) password.focus({preventScroll: true});
@@ -4294,7 +4316,7 @@ const actions = {
     renderAccount();
     $('signInDialog').showModal();
   },
-  'close-signin': () => $('signInDialog').close(),
+  'close-signin': closeSignIn,
   'panel-signout': () => post('/api/panel/signout'),
   'panel-setup': () => post('/api/panel/setup'),
   'panel-local': () => post('/api/primary', {source: 'local', name: ''}),
@@ -4347,13 +4369,19 @@ $('groupName').addEventListener('input', () => {
 });
 $('groupDialog').addEventListener('close', () => { groupEditor = null; });
 $('folderDialog').addEventListener('close', () => { folderScan = null; });
-$('signInDialog').addEventListener('cancel', (event) => {
-  if (signInPending) event.preventDefault();
+$('signInDialog').addEventListener('cancel', () => {
+  if (signInAbort) signInAbort.abort();
 });
 $('signInDialog').addEventListener('close', () => {
   if ($('signInDialog').open) return;
+  if (signInAbort) {
+    signInAbort.abort();
+    signInAbort = null;
+  }
+  signInPending = false;
   const password = $('accountBody').querySelector('input[type="password"]');
   if (password) password.value = '';
+  if (state) renderAccount();
 });
 $('deviceExitsDialog').addEventListener('cancel', (event) => {
   event.preventDefault();
@@ -4462,6 +4490,9 @@ if (isTunnelEditorWindow) {
     maximize.addEventListener('click', () => run(() => Window.ToggleMaximise()));
     $('windowClose').addEventListener('click', () => run(() => Window.Close()));
     $('windowDrag').addEventListener('dblclick', () => run(() => Window.ToggleMaximise()));
+    $('windowUpdateSlot').addEventListener('dblclick', (event) => {
+      if (event.target === $('windowUpdateSlot')) run(() => Window.ToggleMaximise());
+    });
     Events.On('windows:WindowMaximise', () => setMaximized(true));
     Events.On('windows:WindowRestore', () => setMaximized(false));
     $('windowControls').hidden = false;

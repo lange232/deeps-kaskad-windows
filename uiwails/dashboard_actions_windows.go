@@ -60,16 +60,23 @@ import (
 //	POST /api/advanced/log/save      {} (opens the native save dialog) -> State
 //	POST /api/advanced/driver        {enable:bool}                     -> State
 //	POST /api/advanced/driver/refresh {}                               -> State
+//	POST /api/advanced/edit/open     {name} (opens the editor window)  -> 204
 //	POST /api/advanced/edit/load     {name}                            -> {name, publicKey, config}
 //	POST /api/advanced/edit/save     {name, newName, config, expectedKey, blockUntunneled, blockTouched, apps, vpnOnly, appRoutingDisabled} -> State
 //	POST /api/advanced/apps/pick     {}                                -> {apps}
 //	POST /api/panel/signin           {server, email, password}         -> State
 //	POST /api/panel/signout          {}                                -> State
 //	POST /api/panel/setup            {}                                -> State
+//	GET  /api/about                  -> {details, update?}
+//	POST /api/about/open             {} (opens the About window)      -> 204
+//	GET  /api/about/update           -> version.Update
+//	POST /api/about/release          {tag, installer}                 -> 204 (opens GitHub)
+//	POST /api/about/install          {tag}                            -> 204 (starts Windows Installer)
 //
 // Operations that need the user's consent ask with a native Wails dialog from
-// the handler. Long operations set State.Busy and finish in the background;
-// the frontend polls /api/state.
+// the handler. Panel sign-in and the update download return their result after
+// the blocking work; other long operations set State.Busy and finish in the
+// background, so the frontend polls /api/state.
 func (host *dashboardHost) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/state", host.handleState)

@@ -22,6 +22,19 @@ import (
 
 const tunnelEditorWindowName = "tunnel-editor"
 
+// raiseApplicationWindow brings the window that currently accepts input to the
+// foreground. The main window is disabled while the tunnel editor is open, so
+// the tray and a second launch must raise the editor instead.
+func raiseApplicationWindow(app *application.App, main *application.WebviewWindow) {
+	if app != nil {
+		if existing, ok := app.Window.GetByName(tunnelEditorWindowName); ok {
+			raiseWindow(existing.(*application.WebviewWindow))
+			return
+		}
+	}
+	raiseWindow(main)
+}
+
 func (host *dashboardHost) handleAdvancedEditOpen(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name string `json:"name"`

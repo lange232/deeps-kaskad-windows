@@ -201,6 +201,7 @@ loadAbout();
 <script type="module">
   import { Events } from '/wails/runtime.js';
   Events.On('kaskad:about-shown', loadAbout);
+  Events.On('kaskad:update-checked', loadAbout);
 </script>
 </body>
 </html>

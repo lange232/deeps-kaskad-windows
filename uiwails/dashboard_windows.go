@@ -39,6 +39,9 @@ type dashboardHost struct {
 	window           func() *application.WebviewWindow
 	updateInstalling atomic.Bool
 
+	updateCheckMu sync.Mutex
+	updateCheck   *updateCheckCall
+
 	mu         sync.Mutex
 	revision   uint64
 	index      appIndex

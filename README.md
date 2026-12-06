@@ -47,7 +47,7 @@ window. Install the Evergreen runtime from
 <https://developer.microsoft.com/microsoft-edge/webview2/> and start the client
 again.
 
-**Advanced** expands in the sidebar: the tunnel list and **Log** live under it, while the content area shows only the selected tunnel or the log. The selected tunnel has a details panel and actions; the log is a dark read-only view with copy and save. The manual tunnel editor and file pickers remain native Windows dialogs.
+**Advanced** expands in the sidebar: the tunnel list and **Log** live under it, while the content area shows only the selected tunnel or the log. The selected tunnel has a details panel and actions; the log is a dark read-only view with copy and save. The manual tunnel editor opens in its own window with syntax highlighting; file pickers remain native Windows dialogs.
 
 ## Upgrading from a preview
 
