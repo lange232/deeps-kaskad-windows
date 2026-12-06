@@ -10,11 +10,13 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"deepskaskad/windows/kaskad"
 	"deepskaskad/windows/manager"
 	"deepskaskad/windows/uiwails/dashboard"
+	"deepskaskad/windows/version"
 
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 	wgservices "github.com/amnezia-vpn/amneziawg-windows/v3/services"
@@ -30,16 +32,18 @@ var errAdminRequired = errors.New("administrator access is required")
 // and start operations; every blocking manager or panel call runs on a
 // goroutine so the webview stays responsive while the service works.
 type dashboardHost struct {
-	app     *application.App
-	logger  *slog.Logger
-	isAdmin bool
-	quit    func()
-	window  func() *application.WebviewWindow
+	app              *application.App
+	logger           *slog.Logger
+	isAdmin          bool
+	quit             func()
+	window           func() *application.WebviewWindow
+	updateInstalling atomic.Bool
 
 	mu         sync.Mutex
 	revision   uint64
 	index      appIndex
 	devicesErr error
+	update     *version.Update
 
 	// Persisted session and the latest account snapshot.
 	settings   kaskad.Settings
@@ -129,6 +133,7 @@ func newDashboardHost(app *application.App, logger *slog.Logger, isAdmin bool, q
 
 // start loads the saved session and keeps the snapshot fresh.
 func (host *dashboardHost) start(ctx context.Context) {
+	go host.checkStartupUpdate(ctx)
 	go func() {
 		host.loadSettings()
 		host.refreshLocal()
@@ -528,6 +533,9 @@ func (host *dashboardHost) snapshot() dashboard.State {
 		Problems:      append([]dashboard.Problem(nil), host.problems...),
 		TunnelTraffic: host.tunnelTraffic,
 	}
+	if host.update != nil {
+		state.UpdateTag = host.update.Tag
+	}
 	if host.panelMode() {
 		state.Mode = "panel"
 	} else {
@@ -660,7 +668,9 @@ func (host *dashboardHost) snapshot() dashboard.State {
 	if host.panelErr != nil && state.Exits.Error == nil {
 		state.Exits.Error = problemOrNil(host.panelErr)
 	}
-	state.Primary.ExitSummary = dashboard.ExitLabel(host.exits.Rows)
+	if panelAvailable && host.exitsLoaded {
+		state.Primary.ExitSummary = dashboard.ExitLabel(host.exits.Rows)
+	}
 
 	state.Advanced = dashboard.Advanced{
 		Details: host.advancedDetails,

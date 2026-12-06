@@ -39,6 +39,7 @@ type State struct {
 	ExpiresAt int64  `json:"expiresAt,omitempty"`
 	IsAdmin   bool   `json:"isAdmin"`
 	Busy      string `json:"busy,omitempty"`
+	UpdateTag string `json:"updateTag,omitempty"`
 
 	Primary  Primary   `json:"primary"`
 	Tunnels  []Tunnel  `json:"tunnels"`

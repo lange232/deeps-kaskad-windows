@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DEEPS KASKAD</title>
+<style>
+  :root { color-scheme: dark; font: 14px/1.45 "Segoe UI", sans-serif; }
+  * { box-sizing: border-box; }
+  body {
+    display: grid; grid-template-rows: minmax(0, 1fr) auto;
+    height: 100vh; margin: 0; background: #161616; color: #f0f0f0;
+  }
+  main { display: flex; flex-direction: column; min-height: 0; padding: 18px 20px; overflow: auto; }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: 19px; margin-bottom: 10px; }
+  h2 { font-size: 14px; margin-top: 16px; }
+  #details { white-space: pre-wrap; }
+  .credits { margin-top: 10px; font-size: 12px; color: #aaa; }
+  #status { height: 2.9em; flex: none; overflow: auto; color: #aaa; margin: 4px 0; }
+  #status.failed { color: #ffa3a3; }
+  #notes {
+    flex: 1; min-height: 84px; padding: 10px; overflow: auto;
+    background: #202020; border: 1px solid #353535;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  footer { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 20px; border-top: 1px solid #353535; }
+  button {
+    min-height: 36px; padding: 0 12px; border: 1px solid #414141;
+    background: #272727; color: inherit; font: inherit; cursor: pointer;
+  }
+  button:focus-visible { outline: 2px solid #a2bcff; outline-offset: 2px; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  button:not(:disabled):hover { background: #343434; }
+  #check { background: #3b5cf6; border-color: #3b5cf6; }
+  #check:not(:disabled):hover { background: #4a68f8; }
+  dialog { width: min(440px, calc(100% - 32px)); padding: 18px; border: 1px solid #414141; background: #202020; }
+  dialog::backdrop { background: #0008; }
+  dialog form { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>DEEPS KASKAD</h1>
+  <p id="details"></p>
+  <p class="credits">Copyright © 2015–2022 Jason A. Donenfeld.<br>
+    Copyright © 2024 AmneziaVPN. AmneziaWG is based on WireGuard and modified by AmneziaVPN.<br>
+    DEEPS KASKAD modifications © 2026. All Rights Reserved.</p>
+  <h2 id="updatesTitle">Updates</h2>
+  <p id="status" role="status"></p>
+  <div id="notes" tabindex="0"></div>
+</main>
+<footer>
+  <button id="check">Check for updates</button>
+  <button id="install" disabled>Download and install…</button>
+  <button id="download" disabled>Download MSI</button>
+  <button id="releasePage" disabled>Release on GitHub</button>
+</footer>
+<dialog id="confirmInstall" aria-labelledby="installPrompt">
+  <h1 id="installPrompt"></h1>
+  <p id="installWarning"></p>
+  <form method="dialog">
+    <button id="cancelInstall" value="cancel" autofocus></button>
+    <button id="continueInstall" value="install"></button>
+  </form>
+</dialog>
+<script>
+const $ = id => document.getElementById(id);
+document.documentElement.lang = new URLSearchParams(location.search).get('language') === 'ru' ? 'ru' : 'en';
+const t = (en, ru) => document.documentElement.lang === 'ru' ? ru : en;
+const check = $('check'), download = $('download'), releasePage = $('releasePage');
+const install = $('install'), confirmInstall = $('confirmInstall');
+$('updatesTitle').textContent = t('Updates', 'Обновления');
+check.textContent = t('Check for updates', 'Проверить обновления');
+install.textContent = t('Download and install…', 'Скачать и установить…');
+download.textContent = t('Download MSI', 'Скачать MSI');
+releasePage.textContent = t('Release on GitHub', 'Релиз на GitHub');
+$('cancelInstall').textContent = t('Cancel', 'Отмена');
+$('continueInstall').textContent = t('Continue', 'Продолжить');
+$('installWarning').textContent = t('Installing the update may interrupt active VPN connections. Windows Installer will open after the MSI is downloaded and verified.',
+  'Установка может прервать активные VPN-подключения. После скачивания и проверки MSI откроется установщик Windows.');
+$('notes').setAttribute('aria-label', t('Release notes', 'Список изменений'));
+
+function showStatus(message, failed = false) {
+  const status = $('status');
+  status.classList.toggle('failed', failed);
+  status.textContent = message;
+}
+
+async function request(path, options) {
+  const response = await fetch('/api/about' + path, options);
+  if (!response.ok) throw new Error((await response.text()).trim() || 'HTTP ' + response.status);
+  if (response.status !== 204) return response.json();
+}
+
+let release = null;
+let working = false;
+let checkRevision = 0;
+function setWorking(busy) {
+  working = busy;
+  check.disabled = busy;
+  install.disabled = busy || !release?.canInstall;
+  download.disabled = busy || !release?.hasInstaller;
+  releasePage.disabled = busy || !release?.tag;
+}
+
+function showRelease(update) {
+  release = update;
+  if (release.tag) {
+    const label = t('Available version: ', 'Доступна версия: ') + release.tag.slice(1);
+    if (!release.hasInstaller) {
+      showStatus(label + t(' · MSI is not available yet.', ' · MSI пока недоступен.'));
+    } else if (!release.canInstall) {
+      showStatus(label + t(' · Manual download only: no SHA-256 digest.', ' · Только ручное скачивание: нет контрольной суммы SHA-256.'));
+    } else {
+      showStatus(label);
+    }
+    $('notes').textContent = release.notes || t('No release notes.', 'Списка изменений нет.');
+    $('notes').scrollTop = 0;
+  } else {
+    showStatus(t('You already have the latest version.', 'У вас уже последняя версия.'));
+    $('notes').textContent = '';
+  }
+}
+
+check.onclick = async () => {
+  if (working) return;
+  checkRevision++;
+  setWorking(true);
+  showStatus(t('Checking GitHub…', 'Проверяем GitHub…'));
+  release = null;
+  $('notes').textContent = '';
+  try {
+    showRelease(await request('/update', {cache: 'no-store'}));
+  } catch (error) {
+    showStatus(error.message, true);
+  } finally {
+    setWorking(false);
+  }
+};
+
+async function openRelease(installer) {
+  if (working || !release?.tag || (installer && !release.hasInstaller)) return;
+  setWorking(true);
+  try {
+    await request('/release', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({tag: release.tag, installer}),
+    });
+  } catch (error) {
+    showStatus(error.message, true);
+  } finally {
+    setWorking(false);
+  }
+}
+
+download.onclick = () => openRelease(true);
+releasePage.onclick = () => openRelease(false);
+install.onclick = () => {
+  if (working || !release?.canInstall || confirmInstall.open) return;
+  $('installPrompt').textContent = t('Install version ', 'Установить версию ') + release.tag.slice(1) + '?';
+  confirmInstall.showModal();
+};
+confirmInstall.querySelector('form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  confirmInstall.close();
+  if (event.submitter?.value !== 'install' || working || !release?.canInstall) return;
+  setWorking(true);
+  showStatus(t('Downloading and verifying the MSI…', 'Скачиваем и проверяем MSI…'));
+  try {
+    await request('/install', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({tag: release.tag}),
+    });
+    showStatus(t('Windows Installer is open. Continue in its window.',
+      'Установщик Windows запущен. Продолжите в его окне.'));
+  } catch (error) {
+    showStatus(error.message, true);
+  } finally {
+    setWorking(false);
+  }
+});
+async function loadAbout() {
+  const revision = checkRevision;
+  try {
+    const info = await request('', {cache: 'no-store'});
+    $('details').textContent = info.details;
+    if (revision === checkRevision && !working && !confirmInstall.open && info.update &&
+        (!release || info.update.tag !== release.tag)) {
+      showRelease(info.update);
+      setWorking(false);
+    }
+  } catch {
+    $('details').textContent = t('Version details unavailable.', 'Не удалось прочитать сведения о версии.');
+  }
+}
+loadAbout();
+</script>
+<script type="module">
+  import { Events } from '/wails/runtime.js';
+  Events.On('kaskad:about-shown', loadAbout);
+</script>
+</body>
+</html>

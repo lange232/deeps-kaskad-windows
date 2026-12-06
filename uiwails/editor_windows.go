@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"deepskaskad/windows/confedit"
@@ -15,7 +16,54 @@ import (
 
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 	wgservices "github.com/amnezia-vpn/amneziawg-windows/v3/services"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
+
+const tunnelEditorWindowName = "tunnel-editor"
+
+func (host *dashboardHost) handleAdvancedEditOpen(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name string `json:"name"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if !host.isAdmin {
+		writeProblem(w, errAdminRequired, http.StatusForbidden)
+		return
+	}
+	if body.Name != "" && !conf.TunnelNameIsValid(body.Name) {
+		invalidRequest(w)
+		return
+	}
+
+	title := ktext("Create new tunnel", "Создать новый туннель")
+	if body.Name != "" {
+		title = ktext("Edit tunnel", "Редактирование туннеля") + " — " + body.Name
+	}
+	query := url.Values{"edit": {body.Name}, "language": {host.language()}}
+	application.InvokeSync(func() {
+		if existing, ok := host.app.Window.GetByName(tunnelEditorWindowName); ok {
+			raiseWindow(existing.(*application.WebviewWindow))
+			return
+		}
+		window := host.app.Window.NewWithOptions(application.WebviewWindowOptions{
+			Name: tunnelEditorWindowName, Title: title, URL: "/?" + query.Encode(),
+			Width: 760, Height: 680, MinWidth: 480, MinHeight: 420,
+			BackgroundColour: application.NewRGB(0x16, 0x16, 0x16),
+			InitialPosition:  application.WindowCentered,
+			Windows:          application.WindowsWindow{Theme: application.Dark},
+		})
+		if parent := host.window(); parent != nil {
+			window.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
+				parent.SetEnabled(true)
+			})
+			parent.SetEnabled(false)
+		}
+	})
+	w.WriteHeader(http.StatusNoContent)
+}
 
 type tunnelEditorView struct {
 	Name               string   `json:"name"`
@@ -134,7 +182,9 @@ func (host *dashboardHost) handleAdvancedAppsPick(w http.ResponseWriter, r *http
 			return
 		}
 	}
-	paths, err := host.pickExecutables()
+	window, _ := host.app.Window.GetByName(tunnelEditorWindowName)
+	editor, _ := window.(*application.WebviewWindow)
+	paths, err := host.pickExecutables(editor)
 	if err != nil {
 		writeProblem(w, err, http.StatusBadRequest)
 		return

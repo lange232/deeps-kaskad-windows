@@ -127,12 +127,18 @@ func (host *dashboardHost) handler() http.Handler {
 	mux.HandleFunc("/api/advanced/log/save", host.handleLogSave)
 	mux.HandleFunc("/api/advanced/driver", host.handleDriverSetup)
 	mux.HandleFunc("/api/advanced/driver/refresh", host.handleDriverRefresh)
+	mux.HandleFunc("/api/advanced/edit/open", host.handleAdvancedEditOpen)
 	mux.HandleFunc("/api/advanced/edit/load", host.handleAdvancedEditLoad)
 	mux.HandleFunc("/api/advanced/edit/save", host.handleAdvancedEditSave)
 	mux.HandleFunc("/api/advanced/apps/pick", host.handleAdvancedAppsPick)
 	mux.HandleFunc("/api/panel/signin", host.handlePanelSignIn)
 	mux.HandleFunc("/api/panel/signout", host.handlePanelSignOut)
 	mux.HandleFunc("/api/panel/setup", host.handlePanelSetup)
+	mux.HandleFunc("/api/about", host.handleAbout)
+	mux.HandleFunc("/api/about/open", host.handleAboutOpen)
+	mux.HandleFunc("/api/about/update", host.handleAboutUpdate)
+	mux.HandleFunc("/api/about/release", host.handleAboutRelease)
+	mux.HandleFunc("/api/about/install", host.handleAboutInstall)
 	return mux
 }
 
@@ -1081,7 +1087,7 @@ func (host *dashboardHost) handleAppAdd(w http.ResponseWriter, r *http.Request) 
 	}
 	key := host.primaryKey()
 	host.mu.Unlock()
-	paths, err := host.pickExecutables()
+	paths, err := host.pickExecutables(host.window())
 	host.mu.Lock()
 	if !host.canEditAppsLocked() || !host.identityLocked(nil, 0, key) {
 		host.mu.Unlock()
@@ -1202,7 +1208,7 @@ func (host *dashboardHost) identityLocked(client *kaskad.Client, ownID int, key 
 // pickExecutable asks Windows for one .exe. Wails marshals the dialog to its
 // main thread, so this is safe from an HTTP handler.
 func (host *dashboardHost) pickExecutable() (string, error) {
-	dialog := host.executableDialog()
+	dialog := host.executableDialog(host.window())
 	path, err := dialog.PromptForSingleSelection()
 	if err != nil || path == "" {
 		return "", err
@@ -1215,8 +1221,8 @@ func (host *dashboardHost) pickExecutable() (string, error) {
 
 // pickExecutables allows selecting several applications at once, like the
 // native "Add apps…" flow.
-func (host *dashboardHost) pickExecutables() ([]string, error) {
-	dialog := host.executableDialog()
+func (host *dashboardHost) pickExecutables(window *application.WebviewWindow) ([]string, error) {
+	dialog := host.executableDialog(window)
 	paths, err := dialog.PromptForMultipleSelection()
 	if err != nil {
 		return nil, err
@@ -1237,7 +1243,7 @@ func (host *dashboardHost) handleAppsFiles(w http.ResponseWriter, _ *http.Reques
 		Name string `json:"name"`
 		Path string `json:"path"`
 	}
-	paths, err := host.pickExecutables()
+	paths, err := host.pickExecutables(host.window())
 	apps := make([]entry, 0, len(paths))
 	if err == nil {
 		for _, path := range paths {
@@ -1249,13 +1255,13 @@ func (host *dashboardHost) handleAppsFiles(w http.ResponseWriter, _ *http.Reques
 	}{Apps: apps})
 }
 
-func (host *dashboardHost) executableDialog() *application.OpenFileDialogStruct {
+func (host *dashboardHost) executableDialog(window *application.WebviewWindow) *application.OpenFileDialogStruct {
 	dialog := host.app.Dialog.OpenFile()
 	dialog.SetTitle(ktext("Choose an executable", "Выберите исполняемый файл"))
 	dialog.AddFilter(ktext("Windows applications (*.exe)", "Приложения Windows (*.exe)"), "*.exe")
 	dialog.CanChooseFiles(true)
 	dialog.CanChooseDirectories(false)
-	if window := host.window(); window != nil {
+	if window != nil {
 		dialog.AttachToWindow(window)
 	}
 	return dialog

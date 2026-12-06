@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DEEPS KASKAD</title>
+<script>
+const editorQuery = new URLSearchParams(location.search);
+const isTunnelEditorWindow = editorQuery.has('edit');
+if (isTunnelEditorWindow) {
+  document.documentElement.classList.add('tunnel-editor-page');
+  document.documentElement.lang = editorQuery.get('language') === 'ru' ? 'ru' : 'en';
+}
+</script>
 <style>
   /* Inter and IBM Plex Mono are embedded: the app must not need the network. */
   @font-face {
@@ -249,11 +257,19 @@
     app-region: drag;
   }
   .window-controls { display: flex; flex: none; }
+  .window-update-slot { flex: 0 0 32px; }
+  button.window-update {
+    display: grid; place-items: center; width: 100%; height: 100%; padding: 0;
+    border: 0; border-radius: 0; box-shadow: none; background: transparent;
+    color: var(--ui-text-accent);
+  }
+  button.window-update:hover { color: var(--ui-text-accent-hover); background: var(--ui-overlay-hover); }
+  .window-update svg { width: 18px; height: 18px; fill: none; stroke: currentColor; }
   button.window-control {
     display: grid; place-items: center; width: 46px; height: 100%; padding: 0;
     border: 0; border-radius: 0; box-shadow: none; background: transparent;
   }
-  .window-control:focus-visible, .nav-item:focus-visible { outline-offset: -2px; }
+  .window-control:focus-visible, .window-update:focus-visible, .nav-item:focus-visible { outline-offset: -2px; }
   .window-control svg { width: 12px; height: 12px; fill: none; stroke: currentColor; }
   #windowMinimize { --wails-non-client-region: minimize; }
   #windowMaximize { --wails-non-client-region: maximize; }
@@ -747,7 +763,7 @@
   }
   input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--ui-bg-accent); }
   label.field { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
-  label.field span {
+  label.field > span {
     color: var(--ui-text-base); font-size: var(--ui-fs-sm);
     font-weight: var(--ui-fw-medium); line-height: var(--ui-lh-tight);
   }
@@ -857,6 +873,11 @@
   }
 
   /* ── Config editor ───────────────────────────────────────────────── */
+  .tunnel-editor-page .window-header, .tunnel-editor-page .shell { display: none; }
+  .tunnel-editor-window { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .tunnel-editor-window .dialog-body { flex: 1; min-height: 0; max-height: none; padding-top: 12px; }
+  .tunnel-editor-status { height: 2.8em; margin: 0 0 8px; overflow: auto; overflow-wrap: anywhere; }
+  .tunnel-editor-status.failed { color: var(--ui-state-danger-fg); }
   .editor-wrap {
     position: relative;
     border-radius: var(--ui-radius-md);
@@ -871,7 +892,8 @@
     color: var(--ui-text-base);
   }
   .editor-wrap textarea {
-    position: relative; padding: 8px; min-height: 260px;
+    display: block; position: relative; padding: 8px; min-height: 200px;
+    height: max(240px, calc(100vh - 270px)); white-space: pre; overflow-wrap: normal;
     background: transparent; color: transparent; caret-color: var(--ui-text-base);
     font-family: var(--ui-font-mono); font-size: 12px; line-height: 1.45;
     tab-size: 4; box-shadow: none; border-radius: 0;
@@ -881,7 +903,7 @@
   .hl-comment { color: var(--ui-text-faint); }
   .hl-section { color: var(--ui-text-accent); font-weight: 400; }
   .hl-key { color: var(--ui-blue-300); }
-  .hl-value { color: var(--ui-text-base); }
+  .hl-value { color: var(--ui-state-success-fg); }
 
   /* ── Apps and pickers ────────────────────────────────────────────── */
   .app-icon { flex: none; border-radius: 3px; }
@@ -967,7 +989,8 @@
     .content { --content-pad-top: 16px; padding: var(--content-pad-top) 16px 16px; gap: 16px; }
   }
   @media (max-width: 520px) {
-    button.nav-item { padding-inline: 10px; }
+    button.nav-item { padding-inline: 7px; }
+    .window-drag { min-width: 16px; }
     .advanced-toolbar { flex-direction: column; align-items: stretch; }
     .advanced-toolbar > .subtabs { flex: none; }
     #advancedControls { flex: none; width: min(232px, 100%); max-width: none; }
@@ -983,6 +1006,11 @@
     <button class="nav-item" data-action="show-advanced" id="navAdvanced">Advanced</button>
   </nav>
   <div class="window-drag" id="windowDrag" aria-hidden="true"></div>
+  <div class="window-update-slot">
+    <button class="window-update" id="windowUpdate" hidden>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 11V2.5m-4 4 4-4 4 4M3 10v3.5h10V10"/></svg>
+    </button>
+  </div>
   <div class="window-controls" id="windowControls" hidden>
     <button class="window-control" id="windowMinimize" aria-label="Minimize" title="Minimize">
       <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 6h10"/></svg>
@@ -1253,17 +1281,16 @@
   </div>
 </dialog>
 
-<dialog id="tunnelDialog">
-  <div class="dialog-head">
-    <div class="dialog-title" id="tunnelDialogTitle">—</div>
-    <button class="quiet" data-action="close-tunnel-editor">×</button>
+<section class="tunnel-editor-window" id="tunnelEditorWindow" hidden>
+  <div class="dialog-body">
+    <p class="muted tunnel-editor-status" id="tunnelEditorStatus" role="status"></p>
+    <div id="tunnelEditorFields"></div>
   </div>
-  <div class="dialog-body" id="tunnelDialogBody"></div>
   <div class="dialog-foot">
     <button data-action="close-tunnel-editor" id="tunnelCancel">—</button>
-    <button class="primary" data-action="save-tunnel" id="tunnelSave">—</button>
+    <button class="primary" data-action="save-tunnel" id="tunnelSave" disabled>—</button>
   </div>
-</dialog>
+</section>
 
 <script>
 'use strict';
@@ -1311,7 +1338,7 @@ function editingControl() {
 }
 
 function t(en, ru) {
-  return state && state.language === 'ru' ? ru : en;
+  return (state?.language ?? document.documentElement.lang) === 'ru' ? ru : en;
 }
 
 // The tooltip is drawn with CSS, so screen readers need the text as a label.
@@ -1492,6 +1519,15 @@ function renderWindowControls() {
     button.setAttribute('aria-label', label);
     button.title = label;
   }
+}
+
+function renderUpdateIndicator() {
+  const button = $('windowUpdate');
+  button.hidden = !state.updateTag;
+  if (button.hidden) return;
+  const label = t('Update available: ', 'Доступно обновление: ') + state.updateTag.slice(1);
+  button.setAttribute('aria-label', label);
+  button.title = label;
 }
 
 // applyView makes the frontend-owned view state authoritative on every
@@ -1882,9 +1918,11 @@ function render() {
   dot.className = 'dot';
   if (primary.state === 'connected') dot.classList.add('on');
   if (primary.state === 'connecting' || primary.state === 'disconnecting') dot.classList.add('warn');
-  $('exitSummary').textContent = primary.exitSummary
+  const exitSummary = $('exitSummary');
+  exitSummary.hidden = state.mode !== 'panel' || !state.exits.available;
+  exitSummary.textContent = exitSummary.hidden ? '' : primary.exitSummary
     ? t('Current exit: ', 'Текущий выход: ') + primary.exitSummary
-    : (state.mode === 'panel' ? t('No active exit', 'Нет активного выхода') : '');
+    : t('No active exit', 'Нет активного выхода');
   $('handshake').textContent = primary.available && state.mode === 'panel' ? handshakeText() : '';
   $('primaryNote').textContent = primary.note || '';
 
@@ -3832,8 +3870,21 @@ function saveEditor() {
 
 // ---- Tunnel editor ------------------------------------------------------
 
-async function openTunnelEditor(name) {
-  if (tunnelEditor) return;
+function openTunnelEditor(name) {
+  return post('/api/advanced/edit/open', {name: name || ''});
+}
+
+function showTunnelEditorStatus(message, failed = false) {
+  const status = $('tunnelEditorStatus');
+  status.textContent = message;
+  status.classList.toggle('failed', failed);
+}
+
+async function loadTunnelEditor(name) {
+  $('tunnelEditorWindow').hidden = false;
+  $('tunnelCancel').textContent = t('Cancel', 'Отмена');
+  $('tunnelSave').textContent = t('Save', 'Сохранить');
+  showTunnelEditorStatus(t('Loading tunnel…', 'Загрузка туннеля…'));
   let view;
   try {
     const response = await fetch('/api/advanced/edit/load', {
@@ -3844,8 +3895,7 @@ async function openTunnelEditor(name) {
     if (!response.ok) throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
     view = await response.json();
   } catch (err) {
-    uiError = err.message;
-    renderBanners();
+    showTunnelEditorStatus(err.message, true);
     return;
   }
   tunnelEditor = {
@@ -3860,33 +3910,26 @@ async function openTunnelEditor(name) {
     vpnOnly: !!view.vpnOnly,
     routingEnabled: !view.appRoutingDisabled,
     vpnOnlyAvailable: !!view.vpnOnlyAvailable,
-    error: '',
-    saving: false,
+    busy: false,
   };
-  $('tunnelDialog').showModal();
   renderTunnelEditor();
+  showTunnelEditorStatus('');
+  $('tunnelSave').disabled = false;
 }
 
-function closeTunnelEditor() {
-  tunnelEditor = null;
-  $('tunnelDialog').close();
-  renderPreserving();
+async function closeTunnelEditor() {
+  const {Window} = await import('/wails/runtime.js');
+  await Window.Close();
+}
+
+function setTunnelEditorBusy(busy) {
+  tunnelEditor.busy = busy;
+  $('tunnelEditorFields').inert = busy;
+  $('tunnelCancel').disabled = $('tunnelSave').disabled = busy;
 }
 
 function renderTunnelEditor() {
-  if (!tunnelEditor) return;
-  $('tunnelDialogTitle').textContent = tunnelEditor.name
-    ? t('Edit tunnel', 'Изменить туннель')
-    : t('Create new tunnel', 'Создать новый туннель');
-  $('tunnelCancel').textContent = t('Cancel', 'Отмена');
-  const save = $('tunnelSave');
-  save.textContent = t('Save', 'Сохранить');
-  save.disabled = tunnelEditor.saving;
-
-  const body = $('tunnelDialogBody');
-  clear(body);
-  if (tunnelEditor.error) body.appendChild(el('div', 'error', tunnelEditor.error));
-
+  const body = $('tunnelEditorFields');
   const nameField = el('label', 'field');
   nameField.appendChild(el('span', null, t('Name', 'Название')));
   const name = document.createElement('input');
@@ -3909,25 +3952,29 @@ function renderTunnelEditor() {
   configField.appendChild(el('span', null, t('Configuration', 'Конфигурация')));
   const wrap = el('div', 'editor-wrap');
   const highlight = el('pre', 'highlight');
+  highlight.setAttribute('aria-hidden', 'true');
   const config = document.createElement('textarea');
   config.value = tunnelEditor.config;
   config.spellcheck = false;
-  config.style.minHeight = '200px';
-  const sync = () => {
-    highlight.innerHTML = highlightConf(config.value);
+  config.wrap = 'off';
+  const alignHighlight = () => {
+    highlight.style.width = config.clientWidth + 'px';
+    highlight.style.height = config.clientHeight + 'px';
     highlight.scrollTop = config.scrollTop;
     highlight.scrollLeft = config.scrollLeft;
   };
+  const sync = () => {
+    highlight.innerHTML = highlightConf(config.value);
+    alignHighlight();
+  };
   config.oninput = () => { tunnelEditor.config = config.value; sync(); };
-  config.addEventListener('scroll', () => {
-    highlight.scrollTop = config.scrollTop;
-    highlight.scrollLeft = config.scrollLeft;
-  });
+  config.addEventListener('scroll', alignHighlight);
   wrap.appendChild(highlight);
   wrap.appendChild(config);
-  sync();
   configField.appendChild(wrap);
   body.appendChild(configField);
+  new ResizeObserver(alignHighlight).observe(config);
+  sync();
 
   if (tunnelEditor.blockAvailable) {
     const block = el('label', 'check');
@@ -3944,11 +3991,16 @@ function renderTunnelEditor() {
     body.appendChild(block);
   }
 
-  body.appendChild(renderEditorApps());
+  const apps = el('div');
+  apps.id = 'tunnelEditorApps';
+  body.appendChild(apps);
+  renderEditorApps();
 
   body.appendChild(el('div', 'row-meta', t(
     'Local subnet choices are kept from the existing profile; shared subnets are managed on the Dashboard.',
     'Локальные подсети сохраняются из текущего профиля; общие подсети настраиваются на панели управления.')));
+  const firstField = tunnelEditor.name ? config : name;
+  firstField.focus({preventScroll: true});
 }
 
 function highlightConf(text) {
@@ -3983,7 +4035,7 @@ function renderEditorApps() {
   const routingBox = document.createElement('input');
   routingBox.type = 'checkbox';
   routingBox.checked = tunnelEditor.routingEnabled;
-  routingBox.onchange = () => { tunnelEditor.routingEnabled = routingBox.checked; renderTunnelEditor(); };
+  routingBox.onchange = () => { tunnelEditor.routingEnabled = routingBox.checked; updateSummary(); };
   routing.appendChild(routingBox);
   routing.appendChild(document.createTextNode(t('Enable app routing', 'Маршрутизация приложений')));
   section.appendChild(routing);
@@ -3993,7 +4045,7 @@ function renderEditorApps() {
   onlyBox.type = 'checkbox';
   onlyBox.checked = tunnelEditor.vpnOnly;
   onlyBox.disabled = !tunnelEditor.vpnOnlyAvailable && !tunnelEditor.vpnOnly;
-  onlyBox.onchange = () => { tunnelEditor.vpnOnly = onlyBox.checked; };
+  onlyBox.onchange = () => { tunnelEditor.vpnOnly = onlyBox.checked; updateSummary(); };
   only.appendChild(onlyBox);
   only.appendChild(document.createTextNode(t('Selected apps only', 'Только выбранные приложения')));
   section.appendChild(only);
@@ -4011,7 +4063,7 @@ function renderEditorApps() {
     const remove = iconButton('trash', t('Remove', 'Удалить'), 'small danger');
     remove.onclick = () => {
       tunnelEditor.apps.splice(index, 1);
-      renderTunnelEditor();
+      renderEditorApps();
     };
     row.appendChild(remove);
     list.appendChild(row);
@@ -4022,20 +4074,26 @@ function renderEditorApps() {
   add.onclick = pickEditorApps;
   section.appendChild(add);
 
-  section.appendChild(el('div', 'row-meta', tunnelEditor.routingEnabled
-    ? (tunnelEditor.vpnOnly
-      ? t('Listed apps use the VPN; everything else connects directly. Individual app switches and shared subnets are managed on the Dashboard.',
-        'Приложения из списка идут через VPN, остальные — напрямую. Отдельные переключатели приложений и общие подсети настраиваются на панели управления.')
-      : t('Listed apps connect directly; everything else uses the VPN. Individual app switches and shared subnets are managed on the Dashboard.',
-        'Приложения из списка идут напрямую, остальные — через VPN. Отдельные переключатели приложений и общие подсети настраиваются на панели управления.'))
-    : t('App routing is off. The list is saved with this tunnel.',
-      'Маршрутизация приложений выключена. Список сохраняется вместе с туннелем.')));
-  return section;
+  const summary = el('div', 'row-meta');
+  const updateSummary = () => {
+    summary.textContent = tunnelEditor.routingEnabled
+      ? (tunnelEditor.vpnOnly
+        ? t('Listed apps use the VPN; everything else connects directly. Individual app switches and shared subnets are managed on the Dashboard.',
+          'Приложения из списка идут через VPN, остальные — напрямую. Отдельные переключатели приложений и общие подсети настраиваются на панели управления.')
+        : t('Listed apps connect directly; everything else uses the VPN. Individual app switches and shared subnets are managed on the Dashboard.',
+          'Приложения из списка идут напрямую, остальные — через VPN. Отдельные переключатели приложений и общие подсети настраиваются на панели управления.'))
+      : t('App routing is off. The list is saved with this tunnel.',
+        'Маршрутизация приложений выключена. Список сохраняется вместе с туннелем.');
+  };
+  updateSummary();
+  section.appendChild(summary);
+  $('tunnelEditorApps').replaceChildren(section);
 }
 
 async function pickEditorApps() {
-  if (!tunnelEditor) return;
-  tunnelEditor.error = '';
+  if (!tunnelEditor || tunnelEditor.busy) return;
+  setTunnelEditorBusy(true);
+  showTunnelEditorStatus('');
   try {
     const response = await fetch('/api/advanced/apps/pick', {
       method: 'POST',
@@ -4050,17 +4108,18 @@ async function pickEditorApps() {
     for (const path of data.apps || []) {
       if (!tunnelEditor.apps.includes(path)) tunnelEditor.apps.push(path);
     }
+    renderEditorApps();
   } catch (err) {
-    tunnelEditor.error = err.message;
+    showTunnelEditorStatus(err.message, true);
+  } finally {
+    setTunnelEditorBusy(false);
   }
-  renderTunnelEditor();
 }
 
 async function saveTunnelEditor() {
-  if (!tunnelEditor || tunnelEditor.saving) return;
-  tunnelEditor.error = '';
-  tunnelEditor.saving = true;
-  renderTunnelEditor();
+  if (!tunnelEditor || tunnelEditor.busy) return;
+  setTunnelEditorBusy(true);
+  showTunnelEditorStatus(t('Saving tunnel…', 'Сохранение туннеля…'));
   try {
     const response = await fetch('/api/advanced/edit/save', {
       method: 'POST',
@@ -4078,12 +4137,11 @@ async function saveTunnelEditor() {
       }),
     });
     if (!response.ok) throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
-    apply(await response.json());
-    closeTunnelEditor();
+    await closeTunnelEditor();
   } catch (err) {
-    tunnelEditor.error = err.message;
-    tunnelEditor.saving = false;
-    renderTunnelEditor();
+    showTunnelEditorStatus(err.message, true);
+  } finally {
+    setTunnelEditorBusy(false);
   }
 }
 
@@ -4282,13 +4340,6 @@ $('routeDialog').addEventListener('close', () => {
   }
 });
 
-$('tunnelDialog').addEventListener('close', () => {
-  if (tunnelEditor) {
-    tunnelEditor = null;
-    renderPreserving();
-  }
-});
-
 $('groupName').addEventListener('input', () => {
   if (!groupEditor) return;
   groupEditor.name = $('groupName').value;
@@ -4345,8 +4396,10 @@ function restoreTunnelView(next) {
 function apply(next) {
   // Polls and command responses may arrive out of snapshot order.
   if (state && next.revision <= state.revision) return;
+  const updateChanged = next.updateTag !== state?.updateTag || next.language !== state?.language;
   restoreTunnelView(next);
   state = next;
+  if (updateChanged) renderUpdateIndicator();
   updateTunnelGraphs(next);
   renderHeroTraffic();
   // The graph is updated in place; a sample alone must not repaint the page.
@@ -4355,7 +4408,7 @@ function apply(next) {
   });
   if (signature === stateSignature) return;
   stateSignature = signature;
-  if (editor || tunnelEditor || editingControl()) {
+  if (editor || editingControl()) {
     pendingRender = true;
     return;
   }
@@ -4364,7 +4417,7 @@ function apply(next) {
 }
 
 function renderPending() {
-  if (pendingRender && !editor && !tunnelEditor && !editingControl()) {
+  if (pendingRender && !editor && !editingControl()) {
     pendingRender = false;
     renderPreserving();
   }
@@ -4383,27 +4436,37 @@ async function load() {
   }
 }
 
-load();
-setInterval(load, 1500);
-setInterval(refreshDevices, 5000);
+if (isTunnelEditorWindow) {
+  loadTunnelEditor(editorQuery.get('edit'));
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !tunnelEditor?.busy) run(closeTunnelEditor);
+  });
+} else {
+  $('windowUpdate').addEventListener('click', () => run(() => post('/api/about/open')));
+  load();
+  setInterval(load, 1500);
+  setInterval(refreshDevices, 5000);
+}
 </script>
 <script type="module">
   import { Events, Window } from '/wails/runtime.js';
 
-  const maximize = $('windowMaximize');
-  function setMaximized(value) {
-    maximize.classList.toggle('maximized', value);
-    renderWindowControls();
-  }
+  if (!isTunnelEditorWindow) {
+    const maximize = $('windowMaximize');
+    function setMaximized(value) {
+      maximize.classList.toggle('maximized', value);
+      renderWindowControls();
+    }
 
-  $('windowMinimize').addEventListener('click', () => run(() => Window.Minimise()));
-  maximize.addEventListener('click', () => run(() => Window.ToggleMaximise()));
-  $('windowClose').addEventListener('click', () => run(() => Window.Close()));
-  $('windowDrag').addEventListener('dblclick', () => run(() => Window.ToggleMaximise()));
-  Events.On('windows:WindowMaximise', () => setMaximized(true));
-  Events.On('windows:WindowRestore', () => setMaximized(false));
-  $('windowControls').hidden = false;
-  run(async () => setMaximized(await Window.IsMaximised()));
+    $('windowMinimize').addEventListener('click', () => run(() => Window.Minimise()));
+    maximize.addEventListener('click', () => run(() => Window.ToggleMaximise()));
+    $('windowClose').addEventListener('click', () => run(() => Window.Close()));
+    $('windowDrag').addEventListener('dblclick', () => run(() => Window.ToggleMaximise()));
+    Events.On('windows:WindowMaximise', () => setMaximized(true));
+    Events.On('windows:WindowRestore', () => setMaximized(false));
+    $('windowControls').hidden = false;
+    run(async () => setMaximized(await Window.IsMaximised()));
+  }
 </script>
 </body>
 </html>

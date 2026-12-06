@@ -53,7 +53,12 @@ again.
 
 Disconnect the VPN and exit the old client from the system tray. Install the new MSI, then open **DEEPS KASKAD** from Start. If `%ProgramFiles%\DEEPS KASKAD\Data` does not exist, the client copies legacy profiles and app routing rules into it. If that directory already exists, no profiles are imported, even if it is empty. The account session and language preference are copied to `HKCU\Software\DEEPS KASKAD` only if their new registry values are missing. The original profiles and settings remain in place. Administrator policies are configured separately under `HKLM\Software\DEEPS KASKAD`.
 
-The client does not check for or install updates automatically. New installers are available on [GitHub Releases](https://github.com/lange232/deeps-kaskad-windows/releases).
+The client checks [GitHub Releases](https://github.com/lange232/deeps-kaskad-windows/releases)
+once at startup. When a newer stable release is available, the title-bar icon
+opens **About DEEPS KASKAD** with the release notes and Windows x64 MSI options.
+You can also open **About DEEPS KASKAD** from the tray and check again manually.
+**Download and install** verifies the MSI against GitHub's SHA-256 digest
+before opening Windows Installer. Downloads and installations require user action.
 
 ## Upstream and licenses
 
