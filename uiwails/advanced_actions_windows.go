@@ -505,7 +505,11 @@ func (host *dashboardHost) pickConfigFiles() ([]string, error) {
 	if window := host.window(); window != nil {
 		dialog.AttachToWindow(window)
 	}
-	return dialog.PromptForMultipleSelection()
+	paths, err := dialog.PromptForMultipleSelection()
+	if dialogCancelled(err) {
+		return nil, nil
+	}
+	return paths, err
 }
 
 func (host *dashboardHost) pickZipTarget() (string, error) {
@@ -522,6 +526,9 @@ func (host *dashboardHost) pickZipTarget() (string, error) {
 	}
 	dialog := host.app.Dialog.SaveFileWithOptions(options)
 	path, err := dialog.PromptForSingleSelection()
+	if dialogCancelled(err) {
+		return "", nil
+	}
 	if err != nil || path == "" {
 		return "", err
 	}
@@ -545,6 +552,9 @@ func (host *dashboardHost) pickLogTarget() (string, error) {
 	}
 	dialog := host.app.Dialog.SaveFileWithOptions(options)
 	path, err := dialog.PromptForSingleSelection()
+	if dialogCancelled(err) {
+		return "", nil
+	}
 	if err != nil || path == "" {
 		return "", err
 	}

@@ -73,7 +73,11 @@ profile. The tunnel requires one peer, one IPv4 address, and `0.0.0.0/0` in
 - Shared subnets are IPv4 only. Before connecting in VPN-only mode the client
   refreshes the subnet list from the panel and saves only that list, without
   touching AllowedIPs or restarting a running tunnel. If the panel is
-  unreachable, the previously saved list is used.
+  unreachable, the previously saved list is used. When the panel reports its
+  SOCKS5 proxy as switched on for this configuration, the proxy's host address
+  (the panel gateway, `10.80.0.1` by default) is added to that list, so every
+  application can reach the proxy, not only the selected ones. The proxy port
+  is not part of the API and is not needed for routing.
 - The address request has the existing 48-byte layout followed, when shared
   subnets are present, by an extended IPv4 subnet table. The updated driver
   accepts the old 48-byte request too. The client sends the extended request

@@ -184,6 +184,10 @@ func (tray *trayController) apply(name string, tunnelState, globalState manager.
 	case tunnelState == manager.TunnelStopped:
 		label = fmt.Sprintf(ktext(`Connect "%s"`, "Подключить «%s»"), name)
 		enabled = true
+	case tunnelState == manager.TunnelStarting:
+		label = fmt.Sprintf(ktext(`Connecting "%s"…`, "Подключение «%s»…"), name)
+	case tunnelState == manager.TunnelStopping:
+		label = fmt.Sprintf(ktext(`Disconnecting "%s"…`, "Отключение «%s»…"), name)
 	default:
 		label = fmt.Sprintf(ktext(`Connect "%s"`, "Подключить «%s»"), name)
 	}

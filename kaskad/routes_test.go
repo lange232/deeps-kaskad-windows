@@ -275,3 +275,25 @@ func TestRouteSelectionErrors(t *testing.T) {
 		t.Fatal("expected the default route rejection")
 	}
 }
+
+func TestProxyPrefix(t *testing.T) {
+	tests := []struct {
+		name      string
+		config    Config
+		addresses []string
+		want      string
+	}{
+		{"disabled", Config{Gateway: "10.80.0.1"}, []string{"10.80.0.7"}, ""},
+		{"gateway", Config{Socks: true, Gateway: "10.80.0.1"}, nil, "10.80.0.1/32"},
+		{"derived from the tunnel address", Config{Socks: true}, []string{"10.90.5.7"}, "10.90.5.1/32"},
+		{"no address", Config{Socks: true}, nil, ""},
+		{"ipv6 gateway", Config{Socks: true, Gateway: "fd00::1"}, []string{"10.80.0.7"}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.config.ProxyPrefix(tt.addresses); got != tt.want {
+				t.Fatalf("ProxyPrefix = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
@@ -348,7 +349,7 @@ func (host *dashboardHost) handleTunnel(w http.ResponseWriter, r *http.Request) 
 	go func() {
 		var err error
 		if syncSubnets {
-			err = syncAppVPNSubnets(context.Background(), client, own.ID, tunnel, key)
+			err = syncAppVPNSubnets(context.Background(), client, own, tunnel, key)
 		}
 		if err == nil {
 			err = tunnel.SetRunningForKey(key, start)
@@ -369,7 +370,9 @@ func (host *dashboardHost) handleTunnel(w http.ResponseWriter, r *http.Request) 
 
 // syncAppVPNSubnets refreshes the VPN-only subnet policy before connecting. It
 // saves only the subnet list, never AllowedIPs, and never restarts a tunnel.
-func syncAppVPNSubnets(ctx context.Context, client *kaskad.Client, configID int, tunnel *manager.Tunnel, key string) error {
+// The panel's SOCKS5 proxy address is included so selected applications and
+// everything else on this PC can reach it through the tunnel.
+func syncAppVPNSubnets(ctx context.Context, client *kaskad.Client, own kaskad.Config, tunnel *manager.Tunnel, key string) error {
 	current, err := tunnel.StoredConfig()
 	if err != nil {
 		return err
@@ -377,20 +380,31 @@ func syncAppVPNSubnets(ctx context.Context, client *kaskad.Client, configID int,
 	if !current.VPNOnlyRouting() {
 		return nil
 	}
+	var addresses []string
+	for _, address := range current.Interface.Addresses {
+		addresses = append(addresses, address.IP.String())
+	}
+	proxy := own.ProxyPrefix(addresses)
 	existing, err := conf.NormalizeSharedSubnets(current.SharedSubnets)
 	if err != nil {
 		return err
 	}
 	desired := existing
 	requestCtx, cancel := context.WithTimeout(ctx, 7*time.Second)
-	rows, panelErr := client.Subnets(requestCtx, configID)
+	rows, panelErr := client.Subnets(requestCtx, own.ID)
 	cancel()
 	if panelErr == nil {
 		prefixes, err := kaskad.SubnetPrefixes(rows)
 		if err != nil {
 			return err
 		}
-		desired, err = conf.NormalizeSharedSubnets(prefixes)
+		desired, err = sharedSubnetsWithProxy(prefixes, proxy)
+		if err != nil {
+			return err
+		}
+	} else if proxy != "" {
+		// Keep the saved list and still add the proxy while the panel is down.
+		desired, err = sharedSubnetsWithProxy(existing, proxy)
 		if err != nil {
 			return err
 		}
@@ -399,6 +413,22 @@ func syncAppVPNSubnets(ctx context.Context, client *kaskad.Client, configID int,
 		return nil
 	}
 	return tunnel.SetSharedSubnets(key, desired)
+}
+
+// sharedSubnetsWithProxy adds the panel proxy prefix to a shared subnet list.
+// The driver limit counts panel and local subnets together; when the list is
+// full the proxy is left out instead of failing the connection.
+func sharedSubnetsWithProxy(prefixes []string, proxy string) ([]string, error) {
+	values := slices.Clone(prefixes)
+	if proxy != "" {
+		values = append(values, proxy)
+	}
+	result, err := conf.NormalizeSharedSubnets(values)
+	if err != nil || proxy == "" || len(result) <= conf.MaxAppVPNSharedSubnets {
+		return result, err
+	}
+	log.Printf("Skipping the panel proxy route: more than %d shared subnets", conf.MaxAppVPNSharedSubnets)
+	return conf.NormalizeSharedSubnets(prefixes)
 }
 
 func (host *dashboardHost) handleExitPin(w http.ResponseWriter, r *http.Request) {
@@ -562,7 +592,8 @@ func (host *dashboardHost) handleSubnetApply(w http.ResponseWriter, r *http.Requ
 	desired, err := kaskad.SubnetPrefixes(host.subnets.SelectedRows())
 	var desiredNormalized []string
 	if err == nil {
-		desiredNormalized, err = conf.NormalizeSharedSubnets(desired)
+		// Keep the panel proxy reachable when the subnet selection changes.
+		desiredNormalized, err = sharedSubnetsWithProxy(desired, own.ProxyPrefix(profile.Addresses))
 	}
 	currentNormalized, sharedErr := conf.NormalizeSharedSubnets(profile.SharedSubnets)
 	if err == nil && sharedErr != nil {
@@ -1217,6 +1248,9 @@ func (host *dashboardHost) identityLocked(client *kaskad.Client, ownID int, key 
 func (host *dashboardHost) pickExecutable() (string, error) {
 	dialog := host.executableDialog(host.window())
 	path, err := dialog.PromptForSingleSelection()
+	if dialogCancelled(err) {
+		return "", nil
+	}
 	if err != nil || path == "" {
 		return "", err
 	}
@@ -1231,6 +1265,9 @@ func (host *dashboardHost) pickExecutable() (string, error) {
 func (host *dashboardHost) pickExecutables(window *application.WebviewWindow) ([]string, error) {
 	dialog := host.executableDialog(window)
 	paths, err := dialog.PromptForMultipleSelection()
+	if dialogCancelled(err) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}

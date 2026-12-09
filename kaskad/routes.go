@@ -14,6 +14,30 @@ import (
 // the tunnel service responsive.
 const MaxRoutePrefixes = 4096
 
+// ProxyPrefix returns the /32 host prefix of the panel's SOCKS5 proxy when the
+// configuration has it enabled, or "". The proxy port is not part of the API
+// and routing does not need it. Gateway is the panel address inside the client
+// network; when the panel does not send it, the tunnel address identifies the
+// same /24.
+func (c Config) ProxyPrefix(tunnelAddresses []string) string {
+	if !c.Socks {
+		return ""
+	}
+	host := strings.TrimSpace(c.Gateway)
+	if host == "" {
+		for _, address := range tunnelAddresses {
+			if host = TunnelGateway(address); host != "" {
+				break
+			}
+		}
+	}
+	address, err := netip.ParseAddr(host)
+	if err != nil || !address.Is4() {
+		return ""
+	}
+	return address.String() + "/32"
+}
+
 // TunnelGateway returns the first host of the /24 that contains the client's
 // tunnel address. The panel serves clients from a /24 (10.80.0.0/24 by
 // default) with the server at the first host, and the generated profile only
