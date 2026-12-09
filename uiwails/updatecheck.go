@@ -22,9 +22,12 @@ type updateCheckCall struct {
 // request is still alive retries once as the leader: a closed About window
 // must not hide the startup result.
 type updateCheckGroup struct {
-	mu      sync.Mutex
-	call    *updateCheckCall
-	waiting int // callers currently waiting for the shared result
+	mu   sync.Mutex
+	call *updateCheckCall
+	// waiting counts callers blocked on the shared result. Production code
+	// never reads it; only updatecheck_test.go does, to wait for a waiter
+	// instead of sleeping.
+	waiting int
 }
 
 func (group *updateCheckGroup) do(ctx context.Context, check func(context.Context) (version.Update, error)) (version.Update, error) {

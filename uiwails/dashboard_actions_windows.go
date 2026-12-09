@@ -385,6 +385,9 @@ func syncAppVPNSubnets(ctx context.Context, client *kaskad.Client, own kaskad.Co
 		addresses = append(addresses, address.IP.String())
 	}
 	proxy := own.ProxyPrefix(addresses)
+	if own.Socks && proxy == "" {
+		log.Printf("panel proxy is enabled but has no usable address (gateway %q)", own.Gateway)
+	}
 	existing, err := conf.NormalizeSharedSubnets(current.SharedSubnets)
 	if err != nil {
 		return err
@@ -398,13 +401,13 @@ func syncAppVPNSubnets(ctx context.Context, client *kaskad.Client, own kaskad.Co
 		if err != nil {
 			return err
 		}
-		desired, err = sharedSubnetsWithProxy(prefixes, proxy)
+		desired, err = sharedSubnetsWithProxy(prefixes, proxy, log.Printf)
 		if err != nil {
 			return err
 		}
 	} else if proxy != "" {
 		// Keep the saved list and still add the proxy while the panel is down.
-		desired, err = sharedSubnetsWithProxy(existing, proxy)
+		desired, err = sharedSubnetsWithProxy(existing, proxy, log.Printf)
 		if err != nil {
 			return err
 		}
@@ -417,8 +420,10 @@ func syncAppVPNSubnets(ctx context.Context, client *kaskad.Client, own kaskad.Co
 
 // sharedSubnetsWithProxy adds the panel proxy prefix to a shared subnet list.
 // The driver limit counts panel and local subnets together; when the list is
-// full the proxy is left out instead of failing the connection.
-func sharedSubnetsWithProxy(prefixes []string, proxy string) ([]string, error) {
+// full the proxy is left out instead of failing the connection. warnf reports
+// the skip the same way the caller logs: log.Printf from background sync,
+// host.logger.Warn from request handlers.
+func sharedSubnetsWithProxy(prefixes []string, proxy string, warnf func(string, ...any)) ([]string, error) {
 	values := slices.Clone(prefixes)
 	if proxy != "" {
 		values = append(values, proxy)
@@ -427,7 +432,7 @@ func sharedSubnetsWithProxy(prefixes []string, proxy string) ([]string, error) {
 	if err != nil || proxy == "" || len(result) <= conf.MaxAppVPNSharedSubnets {
 		return result, err
 	}
-	log.Printf("Skipping the panel proxy route: more than %d shared subnets", conf.MaxAppVPNSharedSubnets)
+	warnf("skipping the panel proxy route: more than %d shared subnets", conf.MaxAppVPNSharedSubnets)
 	return conf.NormalizeSharedSubnets(prefixes)
 }
 
@@ -593,7 +598,11 @@ func (host *dashboardHost) handleSubnetApply(w http.ResponseWriter, r *http.Requ
 	var desiredNormalized []string
 	if err == nil {
 		// Keep the panel proxy reachable when the subnet selection changes.
-		desiredNormalized, err = sharedSubnetsWithProxy(desired, own.ProxyPrefix(profile.Addresses))
+		proxy := own.ProxyPrefix(profile.Addresses)
+		if own.Socks && proxy == "" {
+			host.logger.Warn("panel proxy is enabled but has no usable address", "gateway", own.Gateway)
+		}
+		desiredNormalized, err = sharedSubnetsWithProxy(desired, proxy, host.logger.Warn)
 	}
 	currentNormalized, sharedErr := conf.NormalizeSharedSubnets(profile.SharedSubnets)
 	if err == nil && sharedErr != nil {
