@@ -371,6 +371,9 @@ func (host *dashboardHost) pickConfTarget(name string) (string, error) {
 	}
 	dialog := host.app.Dialog.SaveFileWithOptions(options)
 	path, err := dialog.PromptForSingleSelection()
+	if dialogCancelled(err) {
+		return "", nil
+	}
 	if err != nil || path == "" {
 		return "", err
 	}

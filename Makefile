@@ -8,4 +8,4 @@ msi:
 
 test:
 	GOWORK=off GOCACHE="$(CURDIR)/.deps/gocache" GOPATH="$(CURDIR)/.deps/gopath" "$(GO)" test -mod=readonly \
-		./kaskad ./tunnelfiles ./provision ./confedit ./appscan ./version ./uiwails/dashboard ./uiwails/windowstate
+		./kaskad ./tunnelfiles ./provision ./confedit ./appscan ./version ./uiwails ./uiwails/dashboard ./uiwails/windowstate

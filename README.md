@@ -11,10 +11,10 @@ make test
 make msi
 ```
 
-`make test` runs the panel API client tests and the portable UI packages
-(`tunnelfiles`, `provision`, `confedit`, `uiwails/dashboard`,
-`uiwails/windowstate`) on Linux. The Wails host itself is Windows-only and is
-covered by the Windows build.
+`make test` runs the panel API client tests, the update check coordination and
+the portable UI packages (`tunnelfiles`, `provision`, `confedit`,
+`uiwails/dashboard`, `uiwails/windowstate`) on Linux. The Wails host itself is
+Windows-only and is covered by the Windows build.
 
 On Debian/Ubuntu the packaged binutils need the host preprocessor and
 MinGW headers for the resource compiler:
@@ -25,7 +25,7 @@ WINDRES_CPP=cpp WINDRES_INCLUDE=/usr/share/mingw-w64/include make msi
 
 The build downloads checksum-verified Wintun and split-tunnel driver assets into `.distfiles/`. The signed IVPN driver and its corresponding source archive are in `installer/app-route-driver/`; `make msi` verifies and packages both. See [Selected apps through VPN](docs/app-vpn-driver.md). The MSI is written to `dist/deeps-kaskad-<version>-x64.msi`. No adjacent source checkouts, VM access, signing keys or panel credentials are required. Tool locations can be supplied through `GO`, `WINDRES`, `WIXL` and `RSVG_CONVERT`; `WINDRES_CPP` and `WINDRES_INCLUDE` are available for separately installed MinGW binutils and headers.
 
-See [Kaskad on Windows](docs/kaskad.md) and [Windows app exclusions](docs/app-split-tunnel.md) for details.
+See [Kaskad on Windows](docs/kaskad.md), [Windows app exclusions](docs/app-split-tunnel.md) and the [panel HTTP API](https://github.com/lange232/deeps-kaskad/blob/main/docs/API.md) for details.
 
 ## Interface
 

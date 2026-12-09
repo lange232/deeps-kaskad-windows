@@ -37,6 +37,7 @@ func (service *managerService) Execute(args []string, r <-chan svc.ChangeRequest
 	serviceError := services.ErrorSuccess
 
 	defer func() {
+		closeServiceManager()
 		svcSpecificEC, exitCode = services.DetermineErrorCode(err, serviceError)
 		logErr := services.CombineErrors(err, serviceError)
 		if logErr != nil {

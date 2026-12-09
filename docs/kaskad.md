@@ -46,6 +46,13 @@ the tunnel. On a subnet-only profile, enabling a subnet on the server does
 not create a missing client route or update local DNS. Traffic for a newly
 enabled subnet must already be covered by the local profile to use it.
 
+With **Selected apps only**, the panel's SOCKS5 proxy stays reachable without
+a manual route: when `/api/me` reports `socks` for this PC's configuration, the
+client adds the proxy's host address to the shared subnets before connecting.
+The proxy listens on the panel gateway (`10.80.0.1` by default); the port is
+not part of the API and is not needed for routing. As with panel subnets, that
+address is then open to every application, not only the selected ones.
+
 ## Routes through VPN
 
 **Routes through VPN** on the local configuration page chooses what the local profile sends through

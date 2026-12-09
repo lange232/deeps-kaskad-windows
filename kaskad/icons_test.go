@@ -56,10 +56,18 @@ func TestResolveIconURL(t *testing.T) {
 
 func TestPresetIconPath(t *testing.T) {
 	var hits atomic.Int32
+	var removed atomic.Bool
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
 		switch r.URL.Path {
 		case "/static/icon.png":
+			w.Header().Set("Content-Type", "image/png")
+			_ = png.Encode(w, image.NewRGBA(image.Rect(0, 0, 12, 12)))
+		case "/static/removed.png":
+			if removed.Load() {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
 			w.Header().Set("Content-Type", "image/png")
 			_ = png.Encode(w, image.NewRGBA(image.Rect(0, 0, 12, 12)))
 		case "/static/large.png":
@@ -96,6 +104,37 @@ func TestPresetIconPath(t *testing.T) {
 	if repaired, err := client.presetIconPath(ctx, RoutePreset{IconPNG: "/static/icon.png"}, dir); err != nil || repaired != path || hits.Load() != 2 {
 		t.Fatalf("invalid cached icon was not repaired: %q, %v, %d requests", repaired, err, hits.Load())
 	}
+	expired := time.Now().Add(-presetIconCacheAge - time.Hour)
+	if err := os.Chtimes(path, expired, expired); err != nil {
+		t.Fatal(err)
+	}
+	if refreshed, err := client.presetIconPath(ctx, RoutePreset{IconPNG: "/static/icon.png"}, dir); err != nil || refreshed != path || hits.Load() != 3 {
+		t.Fatalf("expired cached icon was not refreshed: %q, %v, %d requests", refreshed, err, hits.Load())
+	}
+	if err := os.Chtimes(path, expired, expired); err != nil {
+		t.Fatal(err)
+	}
+	offline, cancel := context.WithCancel(context.Background())
+	cancel()
+	if cached, err := client.presetIconPath(offline, RoutePreset{IconPNG: "/static/icon.png"}, dir); err != nil || cached != path || hits.Load() != 3 {
+		t.Fatalf("expired icon was not available offline: %q, %v, %d requests", cached, err, hits.Load())
+	}
+
+	removedPath, err := client.presetIconPath(ctx, RoutePreset{IconPNG: "/static/removed.png"}, dir)
+	if err != nil || removedPath == "" {
+		t.Fatalf("removed icon download: %q, %v", removedPath, err)
+	}
+	if err := os.Chtimes(removedPath, expired, expired); err != nil {
+		t.Fatal(err)
+	}
+	removed.Store(true)
+	if gone, err := client.presetIconPath(ctx, RoutePreset{IconPNG: "/static/removed.png"}, dir); err != nil || gone != "" {
+		t.Fatalf("removed icon was served from the cache: %q, %v", gone, err)
+	}
+	if _, err := os.Stat(removedPath); !os.IsNotExist(err) {
+		t.Fatalf("removed icon left a stale cache file: %v", err)
+	}
+
 	for _, icon := range []string{"/static/missing.png", "/static/page.html", ""} {
 		if path, err := client.presetIconPath(ctx, RoutePreset{IconPNG: icon}, dir); err != nil || path != "" {
 			t.Errorf("%q: %q, %v", icon, path, err)

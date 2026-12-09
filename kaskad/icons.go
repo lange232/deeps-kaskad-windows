@@ -31,7 +31,12 @@ const (
 	maxPresetIconSize       = 256 << 10
 	maxPresetIconDimension  = 1024
 	presetIconRenderTimeout = 2 * time.Second
+	// The cache is keyed by the icon address, so artwork replaced at the same
+	// address would otherwise stay stale forever.
+	presetIconCacheAge = 7 * 24 * time.Hour
 )
+
+var errPresetIconGone = errors.New("the panel no longer serves this preset icon")
 
 // PresetIconRendererArg is the private command used by the icon worker.
 const PresetIconRendererArg = "/renderpreseticon"
@@ -50,6 +55,7 @@ func (c *Client) presetIconPath(ctx context.Context, preset RoutePreset, dir str
 	type source struct{ address, path string }
 	var sources []source
 	var iconErr error
+	stale := "" // the last valid artwork, kept when the panel cannot be reached
 	for _, ref := range []string{strings.TrimSpace(preset.IconPNG), strings.TrimSpace(preset.Icon)} {
 		if ref == "" {
 			continue
@@ -66,20 +72,40 @@ func (c *Client) presetIconPath(ctx context.Context, preset RoutePreset, dir str
 		path := filepath.Join(dir, hex.EncodeToString(sum[:8])+".png")
 		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Size() <= maxPresetIconSize {
 			if data, err := os.ReadFile(path); err == nil && validatePresetPNG(data) == nil {
-				return path, nil
+				if time.Since(info.ModTime()) < presetIconCacheAge {
+					return path, nil
+				}
+				if stale == "" {
+					stale = path
+				}
 			}
 		}
 		sources = append(sources, source{address, path})
 	}
 	for _, src := range sources {
 		if err := ctx.Err(); err != nil {
-			return "", err
+			iconErr = errors.Join(iconErr, err)
+			break
 		}
 		path, err := c.downloadPresetIcon(ctx, src.address, src.path)
 		if path != "" {
 			return path, nil
 		}
+		if errors.Is(err, errPresetIconGone) {
+			// The panel removed the artwork; do not resurrect the old copy.
+			if stale == src.path {
+				stale = ""
+			}
+			_ = os.Remove(src.path)
+		}
 		iconErr = errors.Join(iconErr, err)
+	}
+	if stale != "" {
+		// An expired icon is better than none while the panel is unavailable.
+		return stale, nil
+	}
+	if errors.Is(iconErr, errPresetIconGone) {
+		return "", nil
 	}
 	return "", iconErr
 }
@@ -95,7 +121,11 @@ func (c *Client) downloadPresetIcon(ctx context.Context, address, path string) (
 		return "", fmt.Errorf("cannot reach the Kaskad panel: %w", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound, http.StatusGone:
+		return "", errPresetIconGone
+	default:
 		return "", nil
 	}
 	kind, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))

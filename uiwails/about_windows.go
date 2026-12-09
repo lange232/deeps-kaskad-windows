@@ -47,43 +47,8 @@ func (host *dashboardHost) handleAboutOpen(w http.ResponseWriter, r *http.Reques
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// updateCheckCall is one in-flight GitHub request shared by the startup and
-// manual checks.
-type updateCheckCall struct {
-	done   chan struct{}
-	update version.Update
-	err    error
-}
-
-// checkUpdate sends at most one request at a time. A caller that arrives while
-// a request is in flight waits for that result instead of asking GitHub again.
 func (host *dashboardHost) checkUpdate(ctx context.Context) (version.Update, error) {
-	host.updateCheckMu.Lock()
-	call := host.updateCheck
-	leader := call == nil
-	if leader {
-		call = &updateCheckCall{done: make(chan struct{})}
-		host.updateCheck = call
-	}
-	host.updateCheckMu.Unlock()
-
-	if !leader {
-		select {
-		case <-call.done:
-			return call.update, call.err
-		case <-ctx.Done():
-			return version.Update{}, ctx.Err()
-		}
-	}
-
-	call.update, call.err = version.CheckUpdate(ctx)
-	close(call.done)
-	host.updateCheckMu.Lock()
-	if host.updateCheck == call {
-		host.updateCheck = nil
-	}
-	host.updateCheckMu.Unlock()
-	return call.update, call.err
+	return host.updateChecks.do(ctx, version.CheckUpdate)
 }
 
 func (host *dashboardHost) checkStartupUpdate(ctx context.Context) {

@@ -41,6 +41,12 @@ The UI is a process running for each user who is in the Administrators group (pe
   - It uses `AdjustTokenPrivileges` to remove all privileges.
   - It renders highlighted config files to a msftedit.dll control, which typically is capable of all sorts of OLE and RTF nastiness that we make some attempt to avoid.
 
+### Elevation helper
+
+At first launch the UI calls `elevate.ShellExecute` to start `/installmanagerservice` elevated. The fast path avoids a UAC prompt on managed machines that already permit it: the process must be EV-signed, its token must be elevatable, `ConsentPromptBehaviorAdmin` must be `5` ("prompt for consent for non-Windows binaries"), and the elevation CLSID `{3E5FC7F9-9A51-4367-9063-A120244FBEC7}` must be listed under `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\UAC\COMAutoApprovalList`. Only then does it temporarily replace `FullDllName` in its own `LDR_DATA_TABLE_ENTRY` with the path to `explorer.exe` and request the standard COM elevation moniker; the original value is restored immediately afterwards. This only helps a user who is already an administrator — it does not elevate a standard user.
+
+The technique relies on undocumented process internals and registry state, so a Windows update can turn it into a plain fallback. Any failed check or failed COM call falls back to `ShellExecuteW` with `runas`, which shows the normal UAC prompt; the user declining it is treated as an ordinary cancellation. The elevated helper installs the manager service, which runs as Local System, and the requesting process exits. The manager then starts the UI with the elevated user token as described above.
+
 ### Updates
 
 The client has no automatic update mechanism. Installers are built and published by GitHub Actions.

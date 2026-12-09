@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -24,9 +25,17 @@ import (
 	"github.com/amnezia-vpn/amneziawg-windows/v3/services"
 )
 
-var cachedServiceManager *mgr.Mgr
+var (
+	serviceManagerMu     sync.Mutex
+	cachedServiceManager *mgr.Mgr
+)
 
+// serviceManager shares one SCM connection between install, service tracking
+// and IPC goroutines. Connect happens under the lock so a burst of callers
+// cannot open and leak several connections.
 func serviceManager() (*mgr.Mgr, error) {
+	serviceManagerMu.Lock()
+	defer serviceManagerMu.Unlock()
 	if cachedServiceManager != nil {
 		return cachedServiceManager, nil
 	}
@@ -35,7 +44,20 @@ func serviceManager() (*mgr.Mgr, error) {
 		return nil, err
 	}
 	cachedServiceManager = m
-	return cachedServiceManager, nil
+	return m, nil
+}
+
+// closeServiceManager releases the cached SCM connection when the manager
+// service stops. A caller arriving afterwards reconnects instead of using a
+// closed handle.
+func closeServiceManager() {
+	serviceManagerMu.Lock()
+	defer serviceManagerMu.Unlock()
+	if cachedServiceManager == nil {
+		return
+	}
+	cachedServiceManager.Disconnect()
+	cachedServiceManager = nil
 }
 
 var (

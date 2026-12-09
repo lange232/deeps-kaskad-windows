@@ -17,12 +17,15 @@ import (
 )
 
 type Config struct {
-	ID        int      `json:"id"`
-	Name      string   `json:"name"`
-	DeviceID  string   `json:"device_id"`
-	IP        string   `json:"ip"`
-	Enabled   bool     `json:"enabled"`
-	Internet  bool     `json:"internet"`
+	ID       int    `json:"id"`
+	Name     string `json:"name"`
+	DeviceID string `json:"device_id"`
+	IP       string `json:"ip"`
+	Enabled  bool   `json:"enabled"`
+	Internet bool   `json:"internet"`
+	// Socks reports that the panel's SOCKS5 proxy is switched on for this
+	// configuration. The API does not expose the proxy address or port.
+	Socks     bool     `json:"socks"`
 	Handshake int64    `json:"handshake"`
 	RX        uint64   `json:"rx"`
 	TX        uint64   `json:"tx"`
