@@ -146,6 +146,8 @@ func WaitForWindowThenQuit() {
 }
 
 func raiseExistingInstance(timeout time.Duration) bool {
+	// Waits briefly for the other process to finish creating its raise
+	// window (it may still be starting) and then posts the raise message.
 	hwnd, ok := waitForRaiseWindow(time.Now().Add(timeout))
 	if !ok {
 		return false

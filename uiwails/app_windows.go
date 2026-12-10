@@ -101,11 +101,24 @@ func Run(isAdmin bool) error {
 				logger.Warn("activation received but the main window is gone; recreating")
 				buildMainWindow(app, holder, logger, &quitting)
 			}
-			if window := holder.waitCurrent(10 * time.Second); window != nil {
-				raiseApplicationWindow(app, window)
-			} else {
+			if window := holder.waitCurrent(10 * time.Second); window == nil {
 				logger.Error("activation received but the main window did not appear")
+				return
 			}
+			// Re-fetch by name: the holder pointer may have gone stale
+			// while waiting, and raising a destroyed window is a silent
+			// no-op.
+			fresh, ok := app.Window.GetByName("main")
+			if !ok {
+				logger.Error("activation received but the main window is gone")
+				return
+			}
+			window, ok := fresh.(*application.WebviewWindow)
+			if !ok {
+				logger.Error("activation received but the main window has an unexpected type")
+				return
+			}
+			raiseApplicationWindow(app, window)
 		}()
 	}, logger)
 	defer stopRaise()
