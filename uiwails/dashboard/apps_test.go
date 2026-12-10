@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"deepskaskad/windows/kaskad"
@@ -147,6 +148,48 @@ func TestAppsDraftMaxApps(t *testing.T) {
 	}
 	if err := draft.Add(`C:\Apps\overflow.exe`); !errors.Is(err, ErrTooManyApps) {
 		t.Fatalf("error = %v, want ErrTooManyApps", err)
+	}
+}
+
+func TestAppsDraftMove(t *testing.T) {
+	newDraft := func() *AppsDraft {
+		draft := NewAppsDraft(Profile{SinglePeer: true})
+		for _, name := range []string{`C:\a.exe`, `C:\b.exe`, `C:\c.exe`, `C:\d.exe`} {
+			if err := draft.Add(name); err != nil {
+				t.Fatal(err)
+			}
+		}
+		draft.MarkSaved()
+		return &draft
+	}
+	for _, tt := range []struct {
+		name      string
+		from      int
+		gap       int
+		want      []string
+		wantTo    int
+		wantDirty bool
+	}{
+		{"forward", 0, 3, []string{`C:\b.exe`, `C:\c.exe`, `C:\a.exe`, `C:\d.exe`}, 2, true},
+		{"backward", 3, 1, []string{`C:\a.exe`, `C:\d.exe`, `C:\b.exe`, `C:\c.exe`}, 1, true},
+		{"to start", 2, 0, []string{`C:\c.exe`, `C:\a.exe`, `C:\b.exe`, `C:\d.exe`}, 0, true},
+		{"to end", 1, 4, []string{`C:\a.exe`, `C:\c.exe`, `C:\d.exe`, `C:\b.exe`}, 3, true},
+		{"no-op", 1, 2, []string{`C:\a.exe`, `C:\b.exe`, `C:\c.exe`, `C:\d.exe`}, 1, false},
+		{"from out of range", -1, 2, nil, -1, false},
+		{"gap out of range", 0, 5, nil, -1, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			draft := newDraft()
+			if got := draft.Move(tt.from, tt.gap); got != tt.wantTo {
+				t.Fatalf("Move = %d, want %d", got, tt.wantTo)
+			}
+			if tt.want != nil && !slices.Equal(draft.Paths(), tt.want) {
+				t.Fatalf("paths = %v, want %v", draft.Paths(), tt.want)
+			}
+			if draft.Dirty() != tt.wantDirty {
+				t.Fatalf("dirty = %v, want %v", draft.Dirty(), tt.wantDirty)
+			}
+		})
 	}
 }
 

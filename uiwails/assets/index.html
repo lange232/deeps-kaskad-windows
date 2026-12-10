@@ -608,6 +608,8 @@ if (isTunnelEditorWindow) {
   .row.drop-after { box-shadow: inset 0 -2px 0 var(--ui-border-focus); }
   .exit-draggable { cursor: grab; user-select: none; }
   .exit-draggable.dragging { cursor: grabbing; }
+  .app-draggable { cursor: grab; user-select: none; }
+  .app-draggable.dragging { cursor: grabbing; }
   /* Application groups: a header row and indented members. */
   .group-row { background: var(--ui-bg-layer-2); }
   .group-row .row-name { display: flex; align-items: center; gap: 8px; }
@@ -3119,6 +3121,107 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
+const appsBody = $('appsBody');
+let appDrag = null;
+
+function updateAppDropMark(drag) {
+  const row = document.elementFromPoint(drag.x, drag.y)?.closest('[data-app-path]');
+  const sameGroup = row && row !== drag.source && appsBody.contains(row) &&
+    row.dataset.appGroup === drag.source.dataset.appGroup;
+  const target = sameGroup ? row : null;
+  const bounds = target?.getBoundingClientRect();
+  const after = bounds ? drag.y > bounds.top + bounds.height / 2 : false;
+  if (drag.target === target && drag.after === after) return;
+  drag.target?.classList.remove('drop-before', 'drop-after');
+  target?.classList.add(after ? 'drop-after' : 'drop-before');
+  drag.target = target;
+  drag.after = after;
+}
+
+function scrollAppDrag(drag) {
+  const bounds = contentScroller.getBoundingClientRect();
+  const headerBottom = $('dashboardTabs').parentElement.getBoundingClientRect().bottom;
+  const top = Math.max(bounds.top, headerBottom);
+  if (drag.x >= bounds.left && drag.x < bounds.right && drag.y >= top && drag.y < bounds.bottom) {
+    const scroll = contentScroller.scrollTop;
+    if (drag.y < top + 24) contentScroller.scrollTop -= 8;
+    else if (drag.y > bounds.bottom - 24) contentScroller.scrollTop += 8;
+    if (contentScroller.scrollTop !== scroll) updateAppDropMark(drag);
+  }
+  drag.frame = requestAnimationFrame(() => scrollAppDrag(drag));
+}
+
+function clearAppDrag() {
+  if (!appDrag) return;
+  const drag = appDrag;
+  appDrag = null;
+  cancelAnimationFrame(drag.frame);
+  drag.target?.classList.remove('drop-before', 'drop-after');
+  drag.source.classList.remove('dragging');
+  if (appsBody.hasPointerCapture(drag.pointerId)) appsBody.releasePointerCapture(drag.pointerId);
+}
+
+appsBody.addEventListener('pointerdown', (event) => {
+  const source = event.target.closest('.app-draggable');
+  if (!source || appDrag || !event.isPrimary || event.button !== 0 ||
+      event.pointerType === 'touch' || event.target.closest('button')) return;
+  appDrag = {
+    source, pointerId: event.pointerId, startY: event.clientY,
+    x: event.clientX, y: event.clientY, frame: 0, target: null, after: false,
+  };
+  appsBody.setPointerCapture(event.pointerId);
+});
+
+appsBody.addEventListener('pointermove', (event) => {
+  const drag = appDrag;
+  if (!drag || drag.pointerId !== event.pointerId) return;
+  drag.x = event.clientX;
+  drag.y = event.clientY;
+  if (!drag.frame) {
+    if (Math.abs(drag.y - drag.startY) < 4) return;
+    drag.source.classList.add('dragging');
+    drag.frame = requestAnimationFrame(() => scrollAppDrag(drag));
+  }
+  updateAppDropMark(drag);
+});
+
+function finishAppDrag(event) {
+  const drag = appDrag;
+  if (!drag || (event && 'pointerId' in event && drag.pointerId !== event.pointerId)) return;
+  let move;
+  if (event?.type === 'pointerup' && drag.frame && state.apps.editable && !busy()) {
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    updateAppDropMark(drag);
+    if (drag.target) {
+      const path = drag.source.dataset.appPath;
+      const targetPath = drag.target.dataset.appPath;
+      const from = state.apps.rows.findIndex(row => row.path === path);
+      const to = state.apps.rows.findIndex(row => row.path === targetPath);
+      if (from >= 0 && to >= 0) {
+        // The API expects the final index after the source row is removed.
+        const gap = to + (drag.after ? 1 : 0);
+        const index = gap > from ? gap - 1 : gap;
+        if (index !== from) move = {path, index};
+      }
+    }
+  }
+  clearAppDrag();
+  renderPending();
+  if (move) run(() => post('/api/apps/move', move));
+}
+
+appsBody.addEventListener('pointerup', finishAppDrag);
+appsBody.addEventListener('pointercancel', finishAppDrag);
+appsBody.addEventListener('lostpointercapture', finishAppDrag);
+window.addEventListener('blur', finishAppDrag);
+document.addEventListener('keydown', (event) => {
+  if (appDrag && event.key === 'Escape') {
+    event.preventDefault();
+    finishAppDrag();
+  }
+});
+
 function renderExits() {
   clearExitDrag();
   $('exitsTitle').textContent = t('INTERNET EXITS', 'ИНТЕРНЕТ-ВЫХОДЫ');
@@ -3252,11 +3355,12 @@ function appIcon(path, size) {
 
 function renderApps() {
   closeAppRowMenu();
+  clearAppDrag();
   $('appsTitle').textContent = t('APPLICATIONS', 'ПРИЛОЖЕНИЯ');
   setHint('appsHint', state.apps.canApplyLive
-    ? t('Apply updates the list without reconnecting. Child processes of selected apps may connect directly, and open connections may drop.',
-        '«Применить» обновит список без переподключения. Дочерние процессы выбранных приложений могут выйти в интернет напрямую, а открытые соединения — оборваться.')
-    : t('Changes take effect at the next connection.', 'Изменения вступят в силу при следующем подключении.'));
+    ? t('Apply updates the list without reconnecting. Child processes of selected apps may connect directly, and open connections may drop. Drag rows to reorder.',
+        '«Применить» обновит список без переподключения. Дочерние процессы выбранных приложений могут выйти в интернет напрямую, а открытые соединения — оборваться. Строки можно перетаскивать для смены порядка.')
+    : t('Changes take effect at the next connection. Drag rows to reorder.', 'Изменения вступят в силу при следующем подключении. Строки можно перетаскивать для смены порядка.'));
   paintIcon($('appsGroupAdd'), 'folderPlus', t('Add group…', 'Добавить группу…'));
   $('appsGroupAdd').disabled = busy() || !state.apps.editable;
   paintIcon($('appsAdd'), 'plus', t('Add apps…', 'Добавить приложения…'));
@@ -3358,9 +3462,12 @@ function renderAppGroup(group, members, expanded) {
 }
 
 // appendAppRow draws one selected application inside a group or the list of
-// ungrouped applications.
+// ungrouped applications. Rows are draggable within their own container:
+// the loose list or one expanded group.
 function appendAppRow(container, row) {
   const item = el('div', 'row');
+  item.dataset.appPath = row.path;
+  item.dataset.appGroup = row.group || '';
   item.appendChild(appIcon(row.path, 24));
   const main = el('div', 'row-main');
   main.appendChild(el('div', 'row-name', row.name));
@@ -3375,6 +3482,8 @@ function appendAppRow(container, row) {
   toggle.disabled = busy() || !state.apps.editable;
   actions.append(appRowMenuButton(row.name, {path: row.path}), toggle);
   item.appendChild(actions);
+  // Keep this inside the WebView; composition hosting may not deliver HTML drag events.
+  item.classList.toggle('app-draggable', !busy() && state.apps.editable);
   container.appendChild(item);
 }
 

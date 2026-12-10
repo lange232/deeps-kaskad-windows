@@ -46,6 +46,7 @@ import (
 //	POST /api/apps/edit              {index} (opens the native picker) -> State
 //	POST /api/apps/remove            {path}                            -> State
 //	POST /api/apps/toggle            {path, enabled}                   -> State
+//	POST /api/apps/move              {path, index}                     -> State
 //	POST /api/apps/routing           {enabled}                         -> State
 //	POST /api/apps/mode              {vpnOnly}                         -> State
 //	POST /api/apps/apply             {}                                -> State
@@ -122,6 +123,7 @@ func (host *dashboardHost) handler() http.Handler {
 	mux.HandleFunc("/api/apps/edit", host.handleAppEdit)
 	mux.HandleFunc("/api/apps/remove", host.handleAppRemove)
 	mux.HandleFunc("/api/apps/toggle", host.handleAppToggle)
+	mux.HandleFunc("/api/apps/move", host.handleAppMove)
 	mux.HandleFunc("/api/apps/routing", host.handleAppRouting)
 	mux.HandleFunc("/api/apps/mode", host.handleAppMode)
 	mux.HandleFunc("/api/apps/apply", host.handleAppApply)
@@ -1064,6 +1066,35 @@ func (host *dashboardHost) handleAppRemove(w http.ResponseWriter, r *http.Reques
 	if host.canEditAppsLocked() {
 		if index := slices.IndexFunc(host.apps.Paths(), func(path string) bool { return path == body.Path }); index >= 0 {
 			host.apps.Remove(index)
+			host.appsErr = nil
+		}
+	}
+	host.mu.Unlock()
+	writeState(w, host)
+}
+
+// handleAppMove reorders one application in the draft. Index is the final
+// position after the source row is removed, like /api/exits/reorder: it is
+// converted back to a gap before calling Move.
+func (host *dashboardHost) handleAppMove(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Path  string `json:"path"`
+		Index int    `json:"index"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	host.mu.Lock()
+	paths := host.apps.Paths()
+	if host.canEditAppsLocked() && len(paths) > 0 &&
+		body.Index >= 0 && body.Index < len(paths) {
+		from := slices.IndexFunc(paths, func(path string) bool { return dashboard.AppKey(path) == dashboard.AppKey(body.Path) })
+		if from >= 0 {
+			gap := body.Index
+			if gap > from {
+				gap++
+			}
+			host.apps.Move(from, gap)
 			host.appsErr = nil
 		}
 	}
