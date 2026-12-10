@@ -232,6 +232,13 @@ if (isTunnelEditorWindow) {
       background-color: var(--ui-border-strong);
     }
   }
+  /* Reserve the scrollbar gutter so appearing scrollbars never shift content. */
+  .sidebar, .side-tunnels, .dialog-body, .device-exits-list,
+  .app-list, .log {
+    scrollbar-gutter: stable;
+  }
+  /* The content column is centered, so keep the gutter on both sides. */
+  .content { scrollbar-gutter: stable both-edges; }
 
   /* ── Window header, shell and sidebar ─────────────────────────────── */
   .window-header {
