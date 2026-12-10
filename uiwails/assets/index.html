@@ -608,8 +608,20 @@ if (isTunnelEditorWindow) {
   .row.drop-after { box-shadow: inset 0 -2px 0 var(--ui-border-focus); }
   .exit-draggable { cursor: grab; user-select: none; }
   .exit-draggable.dragging { cursor: grabbing; }
+  .exit-drag-source { display: none; }
+  .exit-drag-ghost {
+    position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none;
+    opacity: .93; box-shadow: 0 10px 28px rgba(0,0,0,.55); border-radius: var(--ui-radius-lg);
+  }
+  .exit-drop-gap { border: 1.5px dashed var(--ui-border-focus); border-radius: var(--ui-radius-lg); }
   .app-draggable { cursor: grab; user-select: none; }
   .app-draggable.dragging { cursor: grabbing; }
+  .app-drag-source { display: none; }
+  .app-drag-ghost {
+    position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none;
+    opacity: .93; box-shadow: 0 10px 28px rgba(0,0,0,.55); border-radius: var(--ui-radius-lg);
+  }
+  .app-drop-gap { border: 1.5px dashed var(--ui-border-focus); border-radius: var(--ui-radius-lg); }
   /* Application groups: a header row and indented members. */
   .group-row { background: var(--ui-bg-layer-2); }
   .group-row .row-name { display: flex; align-items: center; gap: 8px; }
@@ -1349,7 +1361,7 @@ function closeSignIn() {
 
 function editingControl() {
   const active = document.activeElement;
-  return !!appMenuTrigger || !!exitDrag ||
+  return !!appMenuTrigger || !!exitDrag || !!appDrag ||
     (!!active && ['SELECT', 'INPUT', 'TEXTAREA'].includes(active.tagName));
 }
 
@@ -3025,16 +3037,42 @@ function refreshDevices() {
 const exitsBody = $('exitsBody');
 let exitDrag = null;
 
-function updateExitDropMark(drag) {
+function moveExitGhost(drag) {
+  drag.ghost.style.transform = `translate(${drag.x - drag.grabDX}px, ${drag.y - drag.grabDY}px)`;
+}
+
+// placeExitGap moves the gap to the cursor: before or after the row under
+// it, at the end when the cursor is below the last row, or at the start when
+// it is above the first one.
+function placeExitGap(drag) {
+  const source = drag.source;
+  const gap = drag.gap;
   const row = document.elementFromPoint(drag.x, drag.y)?.closest('[data-exit-id]');
-  const target = row !== drag.source && exitsBody.contains(row) ? row : null;
-  const bounds = target?.getBoundingClientRect();
-  const after = bounds ? drag.y > bounds.top + bounds.height / 2 : false;
-  if (drag.target === target && drag.after === after) return;
-  drag.target?.classList.remove('drop-before', 'drop-after');
-  target?.classList.add(after ? 'drop-after' : 'drop-before');
-  drag.target = target;
-  drag.after = after;
+  if (row && row !== source && exitsBody.contains(row)) {
+    const bounds = row.getBoundingClientRect();
+    const after = drag.y > bounds.top + bounds.height / 2;
+    if (after) row.after(gap);
+    else row.before(gap);
+    drag.target = row;
+    drag.after = after;
+    return;
+  }
+  const bounds = exitsBody.getBoundingClientRect();
+  if (drag.x < bounds.left || drag.x >= bounds.right) return;
+  const rows = [...exitsBody.children].filter(child => child !== source && child.hasAttribute('data-exit-id'));
+  const last = rows[rows.length - 1];
+  if (last && drag.y > last.getBoundingClientRect().bottom) {
+    last.after(gap);
+    drag.target = last;
+    drag.after = true;
+    return;
+  }
+  const first = rows[0];
+  if (first && drag.y < first.getBoundingClientRect().top) {
+    first.before(gap);
+    drag.target = first;
+    drag.after = false;
+  }
 }
 
 function scrollExitDrag(drag) {
@@ -3045,7 +3083,7 @@ function scrollExitDrag(drag) {
     const scroll = contentScroller.scrollTop;
     if (drag.y < top + 24) contentScroller.scrollTop -= 8;
     else if (drag.y > bounds.bottom - 24) contentScroller.scrollTop += 8;
-    if (contentScroller.scrollTop !== scroll) updateExitDropMark(drag);
+    if (contentScroller.scrollTop !== scroll) placeExitGap(drag);
   }
   drag.frame = requestAnimationFrame(() => scrollExitDrag(drag));
 }
@@ -3055,9 +3093,33 @@ function clearExitDrag() {
   const drag = exitDrag;
   exitDrag = null;
   cancelAnimationFrame(drag.frame);
-  drag.target?.classList.remove('drop-before', 'drop-after');
-  drag.source.classList.remove('dragging');
+  drag.ghost?.remove();
+  drag.gap?.remove();
+  // The source row was hidden for the live preview; show it again. A
+  // re-render right after this rebuilds the list anyway.
+  drag.source.classList.remove('exit-drag-source');
   if (exitsBody.hasPointerCapture(drag.pointerId)) exitsBody.releasePointerCapture(drag.pointerId);
+}
+
+// The ghost and the gap appear only after the pointer moves past the
+// threshold, so an ordinary click never hides its row.
+function materializeExitDrag(drag) {
+  const source = drag.source;
+  const rect = source.getBoundingClientRect();
+  const ghost = source.cloneNode(true);
+  ghost.classList.add('exit-drag-ghost');
+  ghost.style.width = rect.width + 'px';
+  document.body.appendChild(ghost);
+  const gap = el('div', 'exit-drop-gap');
+  gap.style.height = rect.height + 'px';
+  source.before(gap);
+  source.classList.add('exit-drag-source');
+  drag.ghost = ghost;
+  drag.gap = gap;
+  drag.grabDX = drag.startX - rect.left;
+  drag.grabDY = drag.startY - rect.top;
+  moveExitGhost(drag);
+  placeExitGap(drag);
 }
 
 exitsBody.addEventListener('pointerdown', (event) => {
@@ -3065,7 +3127,9 @@ exitsBody.addEventListener('pointerdown', (event) => {
   if (!source || exitDrag || !event.isPrimary || event.button !== 0 ||
       event.pointerType === 'touch' || event.target.closest('button')) return;
   exitDrag = {
-    source, pointerId: event.pointerId, startY: event.clientY,
+    source, ghost: null, gap: null,
+    pointerId: event.pointerId, startX: event.clientX, startY: event.clientY,
+    grabDX: 0, grabDY: 0,
     x: event.clientX, y: event.clientY, frame: 0, target: null, after: false,
   };
   exitsBody.setPointerCapture(event.pointerId);
@@ -3077,11 +3141,13 @@ exitsBody.addEventListener('pointermove', (event) => {
   drag.x = event.clientX;
   drag.y = event.clientY;
   if (!drag.frame) {
-    if (Math.abs(drag.y - drag.startY) < 4) return;
-    drag.source.classList.add('dragging');
+    if (Math.abs(drag.y - drag.startY) < 4 && Math.abs(drag.x - drag.startX) < 4) return;
+    materializeExitDrag(drag);
     drag.frame = requestAnimationFrame(() => scrollExitDrag(drag));
+  } else {
+    moveExitGhost(drag);
+    placeExitGap(drag);
   }
-  updateExitDropMark(drag);
 });
 
 function finishExitDrag(event) {
@@ -3091,7 +3157,8 @@ function finishExitDrag(event) {
   if (event?.type === 'pointerup' && drag.frame && state.exits.editable && !busy()) {
     drag.x = event.clientX;
     drag.y = event.clientY;
-    updateExitDropMark(drag);
+    moveExitGhost(drag);
+    placeExitGap(drag);
     if (drag.target) {
       const id = Number(drag.source.dataset.exitId);
       const targetId = Number(drag.target.dataset.exitId);
@@ -3124,18 +3191,54 @@ document.addEventListener('keydown', (event) => {
 const appsBody = $('appsBody');
 let appDrag = null;
 
-function updateAppDropMark(drag) {
+// Rows of one container in display order, without the dragged row.
+function appContainerRows(container, source) {
+  const rows = [];
+  for (const child of container.children) {
+    if (child !== source && child.hasAttribute('data-app-path')) rows.push(child);
+  }
+  return rows;
+}
+
+function moveAppGhost(drag) {
+  drag.ghost.style.transform = `translate(${drag.x - drag.grabDX}px, ${drag.y - drag.grabDY}px)`;
+}
+
+// placeAppGap moves the gap to the cursor: before or after the row under it,
+// at the end when the cursor is below the last row of the container, or at
+// the start when it is above the first one. Only rows of the dragged row's
+// own container count: the loose list or one expanded group.
+function placeAppGap(drag) {
+  const source = drag.source;
+  const container = drag.container;
+  const gap = drag.gap;
   const row = document.elementFromPoint(drag.x, drag.y)?.closest('[data-app-path]');
-  const sameGroup = row && row !== drag.source && appsBody.contains(row) &&
-    row.dataset.appGroup === drag.source.dataset.appGroup;
-  const target = sameGroup ? row : null;
-  const bounds = target?.getBoundingClientRect();
-  const after = bounds ? drag.y > bounds.top + bounds.height / 2 : false;
-  if (drag.target === target && drag.after === after) return;
-  drag.target?.classList.remove('drop-before', 'drop-after');
-  target?.classList.add(after ? 'drop-after' : 'drop-before');
-  drag.target = target;
-  drag.after = after;
+  if (row && row !== source && appsBody.contains(row) &&
+      row.dataset.appGroup === source.dataset.appGroup) {
+    const bounds = row.getBoundingClientRect();
+    const after = drag.y > bounds.top + bounds.height / 2;
+    if (after) row.after(gap);
+    else row.before(gap);
+    drag.target = row;
+    drag.after = after;
+    return;
+  }
+  const bounds = container.getBoundingClientRect();
+  if (drag.x < bounds.left || drag.x >= bounds.right) return;
+  const rows = appContainerRows(container, source);
+  const last = rows[rows.length - 1];
+  if (last && drag.y > last.getBoundingClientRect().bottom) {
+    last.after(gap);
+    drag.target = last;
+    drag.after = true;
+    return;
+  }
+  const first = rows[0];
+  if (first && drag.y < first.getBoundingClientRect().top) {
+    first.before(gap);
+    drag.target = first;
+    drag.after = false;
+  }
 }
 
 function scrollAppDrag(drag) {
@@ -3146,7 +3249,7 @@ function scrollAppDrag(drag) {
     const scroll = contentScroller.scrollTop;
     if (drag.y < top + 24) contentScroller.scrollTop -= 8;
     else if (drag.y > bounds.bottom - 24) contentScroller.scrollTop += 8;
-    if (contentScroller.scrollTop !== scroll) updateAppDropMark(drag);
+    if (contentScroller.scrollTop !== scroll) placeAppGap(drag);
   }
   drag.frame = requestAnimationFrame(() => scrollAppDrag(drag));
 }
@@ -3156,9 +3259,34 @@ function clearAppDrag() {
   const drag = appDrag;
   appDrag = null;
   cancelAnimationFrame(drag.frame);
-  drag.target?.classList.remove('drop-before', 'drop-after');
-  drag.source.classList.remove('dragging');
+  drag.ghost?.remove();
+  drag.gap?.remove();
+  // The source row was hidden for the live preview; show it again. A
+  // re-render right after this rebuilds the list anyway.
+  drag.source.classList.remove('app-drag-source');
   if (appsBody.hasPointerCapture(drag.pointerId)) appsBody.releasePointerCapture(drag.pointerId);
+}
+
+// The ghost and the gap appear only after the pointer moves past the
+// threshold, so an ordinary click never hides its row.
+function materializeAppDrag(drag) {
+  const source = drag.source;
+  const rect = source.getBoundingClientRect();
+  const ghost = source.cloneNode(true);
+  ghost.classList.add('app-drag-ghost');
+  ghost.style.width = rect.width + 'px';
+  document.body.appendChild(ghost);
+  const gap = el('div', 'app-drop-gap');
+  gap.style.height = rect.height + 'px';
+  source.before(gap);
+  source.classList.add('app-drag-source');
+  drag.ghost = ghost;
+  drag.gap = gap;
+  drag.container = source.parentElement;
+  drag.grabDX = drag.startX - rect.left;
+  drag.grabDY = drag.startY - rect.top;
+  moveAppGhost(drag);
+  placeAppGap(drag);
 }
 
 appsBody.addEventListener('pointerdown', (event) => {
@@ -3166,7 +3294,9 @@ appsBody.addEventListener('pointerdown', (event) => {
   if (!source || appDrag || !event.isPrimary || event.button !== 0 ||
       event.pointerType === 'touch' || event.target.closest('button')) return;
   appDrag = {
-    source, pointerId: event.pointerId, startY: event.clientY,
+    source, ghost: null, gap: null, container: null,
+    pointerId: event.pointerId, startX: event.clientX, startY: event.clientY,
+    grabDX: 0, grabDY: 0,
     x: event.clientX, y: event.clientY, frame: 0, target: null, after: false,
   };
   appsBody.setPointerCapture(event.pointerId);
@@ -3178,11 +3308,13 @@ appsBody.addEventListener('pointermove', (event) => {
   drag.x = event.clientX;
   drag.y = event.clientY;
   if (!drag.frame) {
-    if (Math.abs(drag.y - drag.startY) < 4) return;
-    drag.source.classList.add('dragging');
+    if (Math.abs(drag.y - drag.startY) < 4 && Math.abs(drag.x - drag.startX) < 4) return;
+    materializeAppDrag(drag);
     drag.frame = requestAnimationFrame(() => scrollAppDrag(drag));
+  } else {
+    moveAppGhost(drag);
+    placeAppGap(drag);
   }
-  updateAppDropMark(drag);
 });
 
 function finishAppDrag(event) {
@@ -3192,7 +3324,8 @@ function finishAppDrag(event) {
   if (event?.type === 'pointerup' && drag.frame && state.apps.editable && !busy()) {
     drag.x = event.clientX;
     drag.y = event.clientY;
-    updateAppDropMark(drag);
+    moveAppGhost(drag);
+    placeAppGap(drag);
     if (drag.target) {
       const path = drag.source.dataset.appPath;
       const targetPath = drag.target.dataset.appPath;
