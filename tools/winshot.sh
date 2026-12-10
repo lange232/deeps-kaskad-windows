@@ -58,7 +58,7 @@ fi
 
 cat > "$work/register.ps1" <<EOF
 \$ErrorActionPreference = 'Stop'
-\$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File $dir/winshot.ps1 -ProcessName $process -Out $win -Log $log$launchArg"
+\$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command \`"&\`'$dir/winshot.ps1\`' -ProcessName $process -Out \`'$win\`' -Log \`'$log\`'$launchArg\`""
 \$principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Highest
 Register-ScheduledTask -TaskName '$task' -Action \$action -Principal \$principal -Force | Out-Null
 Start-ScheduledTask -TaskName '$task'
