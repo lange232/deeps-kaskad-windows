@@ -173,7 +173,7 @@ func main() {
 			if uiwails.WaitForMainWindow(5 * time.Second) {
 				return
 			}
-			fatalf("Could not show the %s window. The running interface may be stuck; its log is in %%LOCALAPPDATA%%.", version.ProductName)
+			fatalf("Could not show the %s window. The running interface may be stuck; its log is in %%LOCALAPPDATA%%\\DEEPS KASKAD\\Logs.", version.ProductName)
 		}
 		if !uiwails.WebView2Available() {
 			uiwails.NotifyWebView2Required()

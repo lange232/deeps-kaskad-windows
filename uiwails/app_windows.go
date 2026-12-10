@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -278,20 +279,88 @@ func newLogger() (*slog.Logger, *atomic.Bool, func()) {
 }
 
 func openLogFile() (string, *os.File) {
-	directory := os.Getenv("LOCALAPPDATA")
-	if directory == "" {
-		directory = os.TempDir()
-	}
+	directory := logDirectory()
 	name := fmt.Sprintf("deeps-kaskad-wails-%s-%d.log", time.Now().Format("20060102-150405"), os.Getpid())
 	path := filepath.Join(directory, name)
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	if err == nil {
-		return path, file
-	}
-	path = filepath.Join(os.TempDir(), name)
-	file, err = os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return path, nil
 	}
+	pruneLogFiles(directory)
 	return path, file
+}
+
+// logDirectory keeps interface logs out of the %LOCALAPPDATA% root. Legacy
+// per-run logs were written directly into %LOCALAPPDATA%; they are removed
+// once so only the Logs subdirectory accumulates files.
+func logDirectory() string {
+	base := os.Getenv("LOCALAPPDATA")
+	if base == "" {
+		return os.TempDir()
+	}
+	cleanupLegacyRootLogs(base)
+	directory := filepath.Join(base, "DEEPS KASKAD", "Logs")
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return os.TempDir()
+	}
+	return directory
+}
+
+func cleanupLegacyRootLogs(base string) {
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !isRunLogFile(entry.Name()) {
+			continue
+		}
+		_ = os.Remove(filepath.Join(base, entry.Name()))
+	}
+}
+
+// isRunLogFile reports whether name is a per-run interface log created by
+// openLogFile.
+func isRunLogFile(name string) bool {
+	if !strings.HasPrefix(name, "deeps-kaskad-wails-") || !strings.HasSuffix(name, ".log") {
+		return false
+	}
+	return true
+}
+
+// pruneLogFiles keeps the newest keepRunLogs run logs, including the current
+// one, and removes older ones.
+func pruneLogFiles(directory string) {
+	const keepRunLogs = 10
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return
+	}
+	type runLog struct {
+		name    string
+		modTime time.Time
+	}
+	var logs []runLog
+	for _, entry := range entries {
+		if entry.IsDir() || !isRunLogFile(entry.Name()) {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		logs = append(logs, runLog{name: entry.Name(), modTime: info.ModTime()})
+	}
+	sort.Slice(logs, func(i, j int) bool {
+		if logs[i].modTime.Equal(logs[j].modTime) {
+			return logs[i].name > logs[j].name
+		}
+		return logs[i].modTime.After(logs[j].modTime)
+	})
+	for i, log := range logs {
+		if i < keepRunLogs {
+			continue
+		}
+		_ = os.Remove(filepath.Join(directory, log.name))
+	}
 }
