@@ -10,6 +10,10 @@ param(
 # MainWindowHandle is unreliable for hosts such as WebView2, so the window is
 # found by enumerating top-level windows and matching the process id.
 
+# powershell -File passes trailing arguments through verbatim, so a quoted
+# path from the caller keeps its quotes. Strip them before starting.
+if ($Launch) { $Launch = $Launch.Trim().Trim("'").Trim('"') }
+
 $ErrorActionPreference = 'Stop'
 function Note([string]$message) {
     if ($Log) { Add-Content -LiteralPath $Log -Value ((Get-Date).ToString('HH:mm:ss') + ' ' + $message) }
