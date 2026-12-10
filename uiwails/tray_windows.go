@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"deepskaskad/windows/icon"
@@ -18,7 +19,14 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-const trayRefreshInterval = 5 * time.Second
+// trayRecheckInterval is the slow poll while the icon is missing. A missing
+// icon is normally reported by the creation warning below, so this is only a
+// backstop, not a hot loop.
+const (
+	trayRefreshInterval = 5 * time.Second
+	trayRetryInterval   = 5 * time.Second
+	trayWatchInterval   = 30 * time.Second
+)
 
 // ktext returns the string for the interface language. The language lookup hits
 // the registry and the system API, so the answer is cached for the process.
@@ -66,22 +74,40 @@ type trayController struct {
 	tunnelsChanged *manager.TunnelsChangeCallback
 
 	// Cached labels avoid rebuilding the native menu on every refresh. They
-	// are only read and written on the Wails main thread.
+	// are only read and written on the Wails main thread, except during a
+	// tray recreation, which serialises through mu.
+	mu          sync.Mutex
 	lastStatus  string
 	lastToggle  string
 	lastTip     string
 	lastEnabled bool
+
+	quitting *atomic.Bool
+	// failed is set by the log watcher when Wails reports that the icon
+	// could not be registered with the shell.
+	failed *atomic.Bool
 }
 
-func newTrayController(app *application.App, holder *windowHolder, logger *slog.Logger, quit func()) *trayController {
+func newTrayController(app *application.App, holder *windowHolder, logger *slog.Logger, quit func(), quitting *atomic.Bool, failed *atomic.Bool) *trayController {
 	tray := &trayController{
-		app:     app,
-		holder:  holder,
-		logger:  logger,
-		request: quit,
-		signal:  make(chan struct{}, 1),
-		done:    make(chan struct{}),
+		app:      app,
+		holder:   holder,
+		logger:   logger,
+		request:  quit,
+		quitting: quitting,
+		failed:   failed,
+		signal:   make(chan struct{}, 1),
+		done:     make(chan struct{}),
 	}
+	tray.build()
+	return tray
+}
+
+// build creates the notification icon with its menu and handlers. It is used
+// at startup and again whenever a failed registration has to be retried.
+func (tray *trayController) build() {
+	tray.mu.Lock()
+	defer tray.mu.Unlock()
 
 	menu := application.NewMenu()
 	tray.status = menu.Add(ktext("Status: Unknown", "Статус: Неизвестно"))
@@ -98,13 +124,12 @@ func newTrayController(app *application.App, holder *windowHolder, logger *slog.
 	quitItem := menu.Add(ktext("Quit", "Выход"))
 	quitItem.OnClick(func(*application.Context) { tray.request() })
 
-	tray.tray = app.SystemTray.New()
+	tray.tray = tray.app.SystemTray.New()
 	tray.tray.SetIcon(icon.Product())
 	tray.tray.SetTooltip(version.ProductName)
 	tray.tray.SetMenu(menu)
 	tray.tray.OnClick(tray.showWindow)
 	tray.tray.OnDoubleClick(tray.showWindow)
-	return tray
 }
 
 // start registers for tunnel changes and begins the periodic refresh. The
@@ -115,6 +140,90 @@ func (tray *trayController) start() {
 	})
 	tray.tunnelsChanged = manager.IPCClientRegisterTunnelsChange(tray.refresh)
 	go tray.loop()
+	go tray.watch()
+	tray.refresh()
+}
+
+// watch recreates the notification icon when the shell refused it. The
+// initial add races the shell at logon; Wails only re-adds icons that were
+// registered before, so a failed first add needs an explicit retry here.
+func (tray *trayController) watch() {
+	// The first icon is created asynchronously during application startup.
+	if !tray.waitSettled(10 * time.Second) {
+		return
+	}
+	backoff := trayRetryInterval
+	for {
+		if tray.failed.CompareAndSwap(true, false) {
+			tray.holder.trayReady.Store(false)
+			tray.logger.Warn("tray icon was rejected by the shell; recreating")
+			tray.recreate()
+			if !tray.waitSettled(3 * time.Second) {
+				return
+			}
+			if tray.failed.CompareAndSwap(true, false) {
+				tray.logger.Warn("tray icon still rejected; retrying", "backoff", backoff)
+				if !tray.sleepOrDone(backoff) {
+					return
+				}
+				backoff *= 2
+				if backoff > time.Minute {
+					backoff = time.Minute
+				}
+				continue
+			}
+			backoff = trayRetryInterval
+		}
+		if tray.holder.trayReady.CompareAndSwap(false, true) {
+			tray.logger.Info("tray icon registered")
+		}
+		if !tray.sleepOrDone(trayWatchInterval) {
+			return
+		}
+	}
+}
+
+// waitSettled waits for a creation round to report its result. The Wails add
+// is synchronous, so any failure is already logged when New returns; the
+// grace only covers the asynchronous startup path.
+func (tray *trayController) waitSettled(grace time.Duration) bool {
+	deadline := time.Now().Add(grace)
+	for time.Now().Before(deadline) {
+		select {
+		case <-tray.done:
+			return false
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	return true
+}
+
+func (tray *trayController) sleepOrDone(d time.Duration) bool {
+	select {
+	case <-tray.done:
+		return false
+	case <-time.After(d):
+		return true
+	}
+}
+
+// recreate drops the unregistered icon and builds a fresh one with the same
+// menu and handlers. Labels are reapplied by the next refresh.
+func (tray *trayController) recreate() {
+	destroy := func() {
+		tray.mu.Lock()
+		defer tray.mu.Unlock()
+		if tray.tray != nil {
+			tray.tray.Destroy()
+			tray.tray = nil
+		}
+	}
+	application.InvokeSync(destroy)
+	tray.build()
+	tray.mu.Lock()
+	tray.lastStatus, tray.lastToggle, tray.lastTip = "", "", ""
+	tray.lastEnabled = false
+	tray.mu.Unlock()
 	tray.refresh()
 }
 
@@ -162,6 +271,8 @@ func (tray *trayController) update() {
 }
 
 func (tray *trayController) apply(name string, tunnelState, globalState manager.TunnelState) {
+	tray.mu.Lock()
+	defer tray.mu.Unlock()
 	status := fmt.Sprintf(ktext("Status: %s", "Статус: %s"), stateText(globalState))
 	if status != tray.lastStatus {
 		tray.status.SetLabel(status)
@@ -202,7 +313,23 @@ func (tray *trayController) apply(name string, tunnelState, globalState manager.
 }
 
 func (tray *trayController) showWindow() {
+	if _, ok := tray.app.Window.GetByName("main"); !ok {
+		if tray.quitting.Load() {
+			return
+		}
+		tray.logger.Warn("main window is gone; recreating from the tray")
+		go tray.recreateWindow()
+		return
+	}
 	raiseApplicationWindow(tray.app, tray.holder.current())
+}
+
+// recreateWindow rebuilds a lost main window and brings it forward. It runs
+// off the main thread because the first creation may wait for the screen
+// list.
+func (tray *trayController) recreateWindow() {
+	window := buildMainWindow(tray.app, tray.holder, tray.logger, tray.quitting)
+	raiseApplicationWindow(tray.app, window)
 }
 
 func (tray *trayController) togglePrimary() {

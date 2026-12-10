@@ -18,6 +18,11 @@ import (
 // UIMissingWebView2ExitCode requests a slower retry while WebView2 is missing.
 const UIMissingWebView2ExitCode = 20
 
+// UINoWindowExitCode reports that the UI process lost its main window and
+// gave up waiting for it. The service restarts it after a delay, like the
+// missing WebView2 case, instead of hot-looping a windowless process.
+const UINoWindowExitCode = 21
+
 type uiProcess struct {
 	handle uintptr
 }

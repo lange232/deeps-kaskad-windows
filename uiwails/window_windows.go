@@ -37,6 +37,16 @@ type windowHolder struct {
 	mu       sync.Mutex
 	window   *application.WebviewWindow
 	geometry *geometryStore
+	// rebuildMu serialises on-demand window recreations, so two simultaneous
+	// activations cannot build two main windows.
+	rebuildMu sync.Mutex
+	// trayReady is set by the tray controller once the notification icon is
+	// registered with the shell. Closing the window hides it to the tray, so
+	// hiding is only allowed while the icon exists.
+	trayReady atomic.Bool
+	// created turns true once the first main window exists. The watchdog
+	// uses it to tell startup (no window yet) from a lost window.
+	created atomic.Bool
 }
 
 func (holder *windowHolder) current() *application.WebviewWindow {
@@ -64,6 +74,9 @@ func (holder *windowHolder) set(window *application.WebviewWindow, geometry *geo
 	holder.mu.Lock()
 	defer holder.mu.Unlock()
 	holder.window, holder.geometry = window, geometry
+	if window != nil {
+		holder.created.Store(true)
+	}
 }
 
 // saveGeometry stores the last normal size and position. It is called from the
@@ -92,54 +105,77 @@ func raiseWindow(window *application.WebviewWindow) {
 	window.Focus()
 }
 
+// buildMainWindow creates the main window once the platform screen list is
+// available, so the remembered geometry can be clamped to the real work
+// areas. It is used at startup and to recreate a lost window on demand.
+func buildMainWindow(app *application.App, holder *windowHolder, logger *slog.Logger, quitting *atomic.Bool) *application.WebviewWindow {
+	holder.rebuildMu.Lock()
+	defer holder.rebuildMu.Unlock()
+	if existing, ok := app.Window.GetByName("main"); ok {
+		if window, ok := existing.(*application.WebviewWindow); ok {
+			return window
+		}
+	}
+	areas := waitForWorkAreas(app, 10*time.Second)
+	saved := windowstate.Load()
+	placement := windowstate.Fit(saved, areas, windowLimits)
+	logger.Info("window geometry",
+		"x", placement.X, "y", placement.Y,
+		"width", placement.Width, "height", placement.Height,
+		"centered", placement.Centered, "restored", saved != nil)
+
+	options := application.WebviewWindowOptions{
+		Name:             "main",
+		Title:            version.ProductName,
+		Width:            placement.Width,
+		Height:           placement.Height,
+		MinWidth:         windowLimits.MinWidth,
+		MinHeight:        windowLimits.MinHeight,
+		BackgroundColour: application.NewRGB(0x16, 0x16, 0x16),
+		InitialPosition:  application.WindowCentered,
+		Frameless:        true,
+		Windows: application.WindowsWindow{
+			Theme:                      application.Dark,
+			NonClientRegionSupport:     true,
+			WebView2CompositionHosting: true,
+		},
+	}
+	if !placement.Centered {
+		options.InitialPosition = application.WindowXY
+		options.X, options.Y = placement.X, placement.Y
+	}
+
+	window := app.Window.NewWithOptions(options)
+	geometry := &geometryStore{window: window, logger: logger}
+	holder.set(window, geometry)
+	geometry.track()
+
+	// Closing the window only hides it; the application exits from the
+	// tray menu or the explicit quit API. Hiding needs a tray icon to
+	// return to, so without one the window is minimised instead: it stays
+	// in the taskbar and never becomes unreachable.
+	window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		if quitting.Load() {
+			return
+		}
+		event.Cancel()
+		if !holder.trayReady.Load() {
+			window.Minimise()
+			logger.Warn("tray icon is missing; minimised instead of hiding")
+			return
+		}
+		window.Hide()
+		logger.Info("window hidden to the system tray")
+	})
+	logger.Info("window created")
+	return window
+}
+
 // createWindow creates the main window once the platform screen list is
 // available, so the remembered geometry can be clamped to the real work areas.
 func createWindow(app *application.App, holder *windowHolder, logger *slog.Logger, quitting *atomic.Bool) {
 	go func() {
-		areas := waitForWorkAreas(app, 10*time.Second)
-		saved := windowstate.Load()
-		placement := windowstate.Fit(saved, areas, windowLimits)
-		logger.Info("window geometry",
-			"x", placement.X, "y", placement.Y,
-			"width", placement.Width, "height", placement.Height,
-			"centered", placement.Centered, "restored", saved != nil)
-
-		options := application.WebviewWindowOptions{
-			Title:            version.ProductName,
-			Width:            placement.Width,
-			Height:           placement.Height,
-			MinWidth:         windowLimits.MinWidth,
-			MinHeight:        windowLimits.MinHeight,
-			BackgroundColour: application.NewRGB(0x16, 0x16, 0x16),
-			InitialPosition:  application.WindowCentered,
-			Frameless:        true,
-			Windows: application.WindowsWindow{
-				Theme:                      application.Dark,
-				NonClientRegionSupport:     true,
-				WebView2CompositionHosting: true,
-			},
-		}
-		if !placement.Centered {
-			options.InitialPosition = application.WindowXY
-			options.X, options.Y = placement.X, placement.Y
-		}
-
-		window := app.Window.NewWithOptions(options)
-		geometry := &geometryStore{window: window, logger: logger}
-		holder.set(window, geometry)
-		geometry.track()
-
-		// Closing the window only hides it; the application exits from the
-		// tray menu or the explicit quit API.
-		window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
-			if quitting.Load() {
-				return
-			}
-			event.Cancel()
-			window.Hide()
-			logger.Info("window hidden to the system tray")
-		})
-		logger.Info("window created")
+		buildMainWindow(app, holder, logger, quitting)
 	}()
 }
 

@@ -216,6 +216,31 @@ func (draft *AppsDraft) Remove(index int) {
 	draft.paths = append(draft.paths[:index], draft.paths[index+1:]...)
 }
 
+// Move removes the source and inserts it at a gap in the original list.
+// Gap zero is before the first row; gap len(paths) is after the last. It
+// returns the final index, or -1 for an invalid move. Like the exit draft,
+// only the display order changes; the switches stay with their paths.
+func (draft *AppsDraft) Move(from, gap int) int {
+	n := len(draft.paths)
+	if from < 0 || from >= n || gap < 0 || gap > n {
+		return -1
+	}
+	to := gap
+	if to > from {
+		to--
+	}
+	if to != from {
+		path := draft.paths[from]
+		if to < from {
+			copy(draft.paths[to+1:from+1], draft.paths[to:from])
+		} else {
+			copy(draft.paths[from:to], draft.paths[from+1:to+1])
+		}
+		draft.paths[to] = path
+	}
+	return to
+}
+
 // RemovePath deletes one executable by path. Deleting a group removes its
 // members from the draft as well, so they do not fall back into "Ungrouped".
 func (draft *AppsDraft) RemovePath(path string) {

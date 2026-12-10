@@ -167,7 +167,13 @@ func main() {
 
 	if len(os.Args) <= 1 {
 		if uiwails.Raise() {
-			return
+			// The running instance was asked to show its window. A
+			// windowless zombie answers the activation message with
+			// nothing, so verify instead of exiting silently.
+			if uiwails.WaitForMainWindow(5 * time.Second) {
+				return
+			}
+			fatalf("Could not show the %s window. The running interface may be stuck; its log is in %%LOCALAPPDATA%%.", version.ProductName)
 		}
 		if !uiwails.WebView2Available() {
 			uiwails.NotifyWebView2Required()

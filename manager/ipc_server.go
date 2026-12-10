@@ -43,9 +43,12 @@ var (
 )
 
 type ManagerService struct {
-	events        *os.File
-	eventLock     sync.Mutex
-	elevatedToken windows.Token
+	events    *os.File
+	eventLock sync.Mutex
+	// adminUI reports that the connected UI runs in an administrator
+	// session. The UI process itself runs with a filtered user token; this
+	// flag, decided by the service at launch, is the only privilege signal.
+	adminUI bool
 }
 
 var (
@@ -61,7 +64,7 @@ func (s *ManagerService) StoredConfig(tunnelName string) (*conf.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.elevatedToken == 0 {
+	if !s.adminUI {
 		conf.Redact()
 	}
 	return conf, nil
@@ -252,7 +255,7 @@ func (s *ManagerService) WaitForStop(tunnelName string) error {
 }
 
 func (s *ManagerService) Delete(tunnelName string) error {
-	if s.elevatedToken == 0 {
+	if !s.adminUI {
 		return windows.ERROR_ACCESS_DENIED
 	}
 	tunnelOperations.Lock()
@@ -307,7 +310,7 @@ func (s *ManagerService) GlobalState() TunnelState {
 }
 
 func (s *ManagerService) Create(tunnelConfig *conf.Config, overwrite bool) (*Tunnel, error) {
-	if s.elevatedToken == 0 {
+	if !s.adminUI {
 		return nil, windows.ERROR_ACCESS_DENIED
 	}
 	tunnelOperations.Lock()
@@ -322,7 +325,7 @@ func (s *ManagerService) Create(tunnelConfig *conf.Config, overwrite bool) (*Tun
 }
 
 func (s *ManagerService) setAppSelection(name, expectedKey string, apps, offApps []string, vpnOnly, disabled bool) (appliedLive bool, err error) {
-	if s.elevatedToken == 0 {
+	if !s.adminUI {
 		return false, windows.ERROR_ACCESS_DENIED
 	}
 	tunnelOperations.Lock()
@@ -433,7 +436,7 @@ func (s *ManagerService) changeConfig(name, updatedName string, allowRestart boo
 }
 
 func (s *ManagerService) replaceConfig(name, expectedKey string, updated *conf.Config) (saved, restarted bool, err error) {
-	if s.elevatedToken == 0 {
+	if !s.adminUI {
 		return false, false, windows.ERROR_ACCESS_DENIED
 	}
 	if !conf.TunnelNameIsValid(name) || !conf.TunnelNameIsValid(updated.Name) {
@@ -493,7 +496,7 @@ func (s *ManagerService) replaceConfig(name, expectedKey string, updated *conf.C
 }
 
 func (s *ManagerService) setSharedSubnets(name, expectedKey string, subnets []string) error {
-	if s.elevatedToken == 0 {
+	if !s.adminUI {
 		return windows.ERROR_ACCESS_DENIED
 	}
 	if !conf.TunnelNameIsValid(name) {
@@ -516,7 +519,7 @@ func (s *ManagerService) setSharedSubnets(name, expectedKey string, subnets []st
 }
 
 func (s *ManagerService) setAllowedIPs(name, expectedKey string, prefixes, subnets []string, method MethodType, allowRestart bool) (saved, restarted bool, err error) {
-	if s.elevatedToken == 0 {
+	if !s.adminUI {
 		return false, false, windows.ERROR_ACCESS_DENIED
 	}
 	if len(prefixes) == 0 {
@@ -585,7 +588,7 @@ func (s *ManagerService) Tunnels() ([]Tunnel, error) {
 }
 
 func (s *ManagerService) Quit(stopTunnelsOnQuit bool) (alreadyQuit bool, err error) {
-	if s.elevatedToken == 0 {
+	if !s.adminUI {
 		return false, windows.ERROR_ACCESS_DENIED
 	}
 	if !atomic.CompareAndSwapUint32(&haveQuit, 0, 1) {
@@ -615,7 +618,7 @@ func (s *ManagerService) Quit(stopTunnelsOnQuit bool) (alreadyQuit bool, err err
 }
 
 func (s *ManagerService) TestDriverSetup(enable bool) (restart bool, err error) {
-	if s.elevatedToken == 0 {
+	if !s.adminUI {
 		return false, windows.ERROR_ACCESS_DENIED
 	}
 	if enable {
@@ -847,10 +850,10 @@ func (s *ManagerService) ServeConn(reader io.Reader, writer io.Writer) {
 	}
 }
 
-func IPCServerListen(reader, writer, events *os.File, elevatedToken windows.Token) {
+func IPCServerListen(reader, writer, events *os.File, adminUI bool) {
 	service := &ManagerService{
-		events:        events,
-		elevatedToken: elevatedToken,
+		events:  events,
+		adminUI: adminUI,
 	}
 
 	go func() {
@@ -887,7 +890,7 @@ func notifyAll(notificationType NotificationType, adminOnly bool, ifaces ...any)
 
 	managerServicesLock.RLock()
 	for m := range managerServices {
-		if m.elevatedToken == 0 && adminOnly {
+		if !m.adminUI && adminOnly {
 			continue
 		}
 		go func(m *ManagerService) {
