@@ -143,24 +143,20 @@ func (service *managerService) Execute(args []string, r <-chan svc.ChangeRequest
 			return
 		}
 		userProfileDirectory, _ := userToken.GetUserProfileDirectory()
-		var elevatedToken, runToken windows.Token
-		if isAdmin {
-			if userToken.IsElevated() {
-				elevatedToken = userToken
+		// The UI runs with the user's own token, never elevated: a High
+		// integrity interface cannot be killed from Task Manager and talks
+		// to the shell through UIPI. Privilege stays in this service; the
+		// adminUI flag below is the only privilege signal on the UI side.
+		var runToken windows.Token
+		if isAdmin && userToken.IsElevated() {
+			filtered, err := userToken.GetLinkedToken()
+			if err != nil {
+				log.Printf("Unable to get the filtered user token, running the UI elevated: %v", err)
+				runToken = userToken
 			} else {
-				elevatedToken, err = userToken.GetLinkedToken()
+				runToken = filtered
 				userToken.Close()
-				if err != nil {
-					log.Printf("Unable to elevate token: %v", err)
-					return
-				}
-				if !elevatedToken.IsElevated() {
-					elevatedToken.Close()
-					log.Println("Linked token is not elevated")
-					return
-				}
 			}
-			runToken = elevatedToken
 		} else {
 			runToken = userToken
 		}
@@ -193,7 +189,7 @@ func (service *managerService) Execute(args []string, r <-chan svc.ChangeRequest
 				log.Printf("Unable to create pipe: %v", err)
 				return
 			}
-			IPCServerListen(ourReader, ourWriter, ourEvents, elevatedToken)
+			IPCServerListen(ourReader, ourWriter, ourEvents, isAdmin)
 			theirLogMapping, err := ringlogger.Global.ExportInheritableMappingHandle()
 			if err != nil {
 				log.Printf("Unable to export inheritable mapping handle for logging: %v", err)
@@ -242,7 +238,7 @@ func (service *managerService) Execute(args []string, r <-chan svc.ChangeRequest
 				log.Printf("Exited UI process for user '%s@%s' for session %d with status %x", username, domain, session, exitCode)
 				const STATUS_DLL_INIT_FAILED_LOGOFF = 0xC000026B
 				sessionIsDead = exitCode == STATUS_DLL_INIT_FAILED_LOGOFF
-				if exitCode == UIMissingWebView2ExitCode {
+				if exitCode == UIMissingWebView2ExitCode || exitCode == UINoWindowExitCode {
 					retryDelay = 30 * time.Second
 				}
 			} else {

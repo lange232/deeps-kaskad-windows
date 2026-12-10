@@ -35,9 +35,9 @@ The manager service is a userspace service running as Local System, responsible 
 
 ### UI
 
-The UI is a process running for each user who is in the Administrators group (per the above), running with the elevated high integrity linked token. It exposes:
+The UI is a process running for each user who is in the Administrators group (per the above), running with the user's own filtered (Medium integrity) token. The manager service decides administrator access at launch and passes it as an explicit flag over the inherited IPC channel; the old elevated linked token is no longer inherited. Dropping High integrity means the interface can be killed from Task Manager like any user program and talks to the shell without UIPI friction, at the cost of losing the elevation barrier against same-user process injection: a malicious process of the same user can now drive the UI and through it ask the manager for privileged tunnel operations.
 
-  - Since the UI process is executed with an elevated token, it runs at high integrity and should be immune to various shatter attacks, modulo the great variety of clever bypasses in the latest Windows release.
+The UI hides to the notification icon instead of exiting; the icon is the only way back to the window. Because the first icon registration can lose a race with the shell at logon, the UI retries the registration until the shell accepts it, and refuses to hide the window while no icon exists (it minimises to the taskbar instead). A watchdog exits the process when the main window is gone for too long; the service restarts a fresh UI after such an exit.
   - It uses `AdjustTokenPrivileges` to remove all privileges.
   - It renders highlighted config files to a msftedit.dll control, which typically is capable of all sorts of OLE and RTF nastiness that we make some attempt to avoid.
 

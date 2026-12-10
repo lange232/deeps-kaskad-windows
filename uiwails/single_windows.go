@@ -13,6 +13,7 @@ import (
 	"time"
 	"unsafe"
 
+	"deepskaskad/windows/version"
 	"golang.org/x/sys/windows"
 )
 
@@ -46,6 +47,7 @@ var (
 	procPostQuitMessage       = user32.NewProc("PostQuitMessage")
 	procRegisterWindowMessage = user32.NewProc("RegisterWindowMessageW")
 	procTranslateMessage      = user32.NewProc("TranslateMessage")
+	procIsWindowVisible       = user32.NewProc("IsWindowVisible")
 )
 
 type wndClassEx struct {
@@ -143,8 +145,6 @@ func WaitForWindowThenQuit() {
 	os.Exit(0)
 }
 
-// raiseExistingInstance waits briefly for the other process to finish creating
-// its raise window (it may still be starting) and then posts the raise message.
 func raiseExistingInstance(timeout time.Duration) bool {
 	hwnd, ok := waitForRaiseWindow(time.Now().Add(timeout))
 	if !ok {
@@ -171,6 +171,27 @@ func waitForRaiseWindow(deadline time.Time) (windows.Handle, bool) {
 
 func postMessage(hwnd windows.Handle, msg uint32, wParam, lParam uintptr) {
 	procPostMessage.Call(uintptr(hwnd), uintptr(msg), wParam, lParam)
+}
+
+// WaitForMainWindow reports whether the running UI process shows its main
+// window. A second launch posts an activation message and exits; when the
+// first process is a windowless zombie the message changes nothing, so the
+// launcher waits and tells the user instead of exiting silently.
+func WaitForMainWindow(timeout time.Duration) bool {
+	title := utf16Ptr(version.ProductName)
+	defer runtime.KeepAlive(title)
+	deadline := time.Now().Add(timeout)
+	for {
+		if hwnd, _, _ := procFindWindow.Call(0, uintptr(unsafe.Pointer(title))); hwnd != 0 {
+			if visible, _, _ := procIsWindowVisible.Call(hwnd); visible != 0 {
+				return true
+			}
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 // raiseMessage returns a message id that is identical in every process of the

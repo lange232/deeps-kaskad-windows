@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"deepskaskad/windows/version"
 
@@ -52,7 +53,21 @@ func (host *dashboardHost) checkUpdate(ctx context.Context) (version.Update, err
 }
 
 func (host *dashboardHost) checkStartupUpdate(ctx context.Context) {
-	update, err := host.checkUpdate(ctx)
+	var update version.Update
+	var err error
+	// The network may not be ready right after logon (no DNS yet); retry a
+	// couple of times before giving up for this session.
+	for attempt := 0; ; attempt++ {
+		update, err = host.checkUpdate(ctx)
+		if err == nil || ctx.Err() != nil || attempt >= 2 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(45 * time.Second):
+		}
+	}
 	if err != nil {
 		if ctx.Err() == nil {
 			host.logger.Warn("cannot check for updates at startup", "error", err)
