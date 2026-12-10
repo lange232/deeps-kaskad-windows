@@ -32,12 +32,17 @@ var errAdminRequired = errors.New("administrator access is required")
 // and start operations; every blocking manager or panel call runs on a
 // goroutine so the webview stays responsive while the service works.
 type dashboardHost struct {
-	app              *application.App
-	logger           *slog.Logger
-	isAdmin          bool
-	quit             func()
-	window           func() *application.WebviewWindow
-	updateInstalling atomic.Bool
+	app           *application.App
+	logger        *slog.Logger
+	isAdmin       bool
+	quit          func()
+	window        func() *application.WebviewWindow
+	installerBusy atomic.Bool
+
+	// installJob is the background MSI download, if any. It is guarded by
+	// installMu; the installer running state lives in installerBusy.
+	installMu  sync.Mutex
+	installJob *installJob
 
 	updateChecks updateCheckGroup
 

@@ -17,7 +17,10 @@ var (
 )
 
 var installerClient = &http.Client{
-	Timeout: 2 * time.Minute,
+	// Long enough for slow links: the UI shows progress and the download
+	// can be cancelled, so hanging until the user gives up is worse than
+	// waiting.
+	Timeout: 10 * time.Minute,
 	CheckRedirect: func(request *http.Request, via []*http.Request) error {
 		if len(via) >= 5 || request.URL.Scheme != "https" || request.URL.User != nil {
 			return http.ErrUseLastResponse
@@ -31,10 +34,11 @@ var installerClient = &http.Client{
 	},
 }
 
-// DownloadInstaller downloads the official MSI only if the confirmed version
-// is still the latest stable update and GitHub provides its SHA-256 digest.
-// The caller owns the returned temporary file.
-func DownloadInstaller(ctx context.Context, tag string) (string, error) {
+// DownloadInstallerProgress downloads the official MSI only if the confirmed
+// version is still the latest stable update and GitHub provides its SHA-256
+// digest. It reports downloaded and expected bytes through report, which may
+// be nil. The caller owns the returned temporary file.
+func DownloadInstallerProgress(ctx context.Context, tag string, report func(downloaded, total int64)) (string, error) {
 	update, err := CheckUpdate(ctx)
 	if err != nil {
 		return "", err
@@ -45,10 +49,30 @@ func DownloadInstaller(ctx context.Context, tag string) (string, error) {
 	if !update.CanInstall {
 		return "", ErrNoVerifiedMSI
 	}
-	return downloadInstaller(ctx, installerClient, UpdateURL(tag, true), "", update)
+	return downloadInstallerProgress(ctx, installerClient, UpdateURL(tag, true), "", update, report)
+}
+
+// progressCounter counts downloaded bytes. It never fails a write so the
+// surrounding MultiWriter keeps working.
+type progressCounter struct {
+	done   int64
+	total  int64
+	report func(downloaded, total int64)
+}
+
+func (c *progressCounter) Write(p []byte) (int, error) {
+	c.done += int64(len(p))
+	if c.report != nil {
+		c.report(c.done, c.total)
+	}
+	return len(p), nil
 }
 
 func downloadInstaller(ctx context.Context, client *http.Client, source, directory string, update Update) (string, error) {
+	return downloadInstallerProgress(ctx, client, source, directory, update, nil)
+}
+
+func downloadInstallerProgress(ctx context.Context, client *http.Client, source, directory string, update Update, report func(downloaded, total int64)) (string, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
 	if err != nil {
 		return "", err
@@ -78,7 +102,8 @@ func downloadInstaller(ctx context.Context, client *http.Client, source, directo
 		}
 	}()
 	digest := sha256.New()
-	n, copyErr := io.Copy(io.MultiWriter(file, digest), io.LimitReader(response.Body, update.installerSize+1))
+	counter := &progressCounter{total: update.installerSize, report: report}
+	n, copyErr := io.Copy(io.MultiWriter(file, digest, counter), io.LimitReader(response.Body, update.installerSize+1))
 	closeErr := file.Close()
 	if err := errors.Join(copyErr, closeErr); err != nil {
 		return "", err

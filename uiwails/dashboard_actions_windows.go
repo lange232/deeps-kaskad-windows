@@ -73,7 +73,10 @@ import (
 //	POST /api/about/open             {} (opens the About window)      -> 204
 //	GET  /api/about/update           -> version.Update
 //	POST /api/about/release          {tag, installer}                 -> 204 (opens GitHub)
-//	POST /api/about/install          {tag}                            -> 204 (starts Windows Installer)
+//	POST /api/about/install          {tag}                            -> 204 (starts a background MSI download)
+//	GET  /api/about/install/state    -> {phase, tag?, downloaded?, total?, error?}
+//	POST /api/about/install/cancel   {}                               -> 204 (cancels the download)
+//	POST /api/about/install/run      {tag}                            -> 204 (starts Windows Installer)
 //
 // Operations that need the user's consent ask with a native Wails dialog from
 // the handler. Panel sign-in and the update download return their result after
@@ -149,6 +152,9 @@ func (host *dashboardHost) handler() http.Handler {
 	mux.HandleFunc("/api/about/update", host.handleAboutUpdate)
 	mux.HandleFunc("/api/about/release", host.handleAboutRelease)
 	mux.HandleFunc("/api/about/install", host.handleAboutInstall)
+	mux.HandleFunc("/api/about/install/state", host.handleAboutInstallState)
+	mux.HandleFunc("/api/about/install/cancel", host.handleAboutInstallCancel)
+	mux.HandleFunc("/api/about/install/run", host.handleAboutInstallRun)
 	return mux
 }
 

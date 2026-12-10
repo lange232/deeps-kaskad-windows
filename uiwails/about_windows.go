@@ -152,6 +152,53 @@ func (host *dashboardHost) handleAboutRelease(w http.ResponseWriter, r *http.Req
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// installPhase describes a background MSI download for the About window.
+const (
+	installIdle        = "idle"
+	installDownloading = "downloading"
+	installReady       = "ready"
+	installFailed      = "failed"
+)
+
+// installJob tracks one background MSI download. The host owns the job;
+// temp files of failed or replaced downloads are removed by the download
+// itself, files of replaced successful downloads by the replacing call.
+type installJob struct {
+	tag    string
+	path   string
+	done   int64
+	total  int64
+	phase  string
+	errKey string // release-changed, no-digest or download; localized on read
+	cancel context.CancelFunc
+}
+
+// installErrKey maps a download failure to a message identifier.
+func installErrKey(err error) string {
+	switch {
+	case errors.Is(err, version.ErrReleaseChanged):
+		return "release-changed"
+	case errors.Is(err, version.ErrNoVerifiedMSI):
+		return "no-digest"
+	default:
+		return "download"
+	}
+}
+
+func installErrText(key string) string {
+	switch key {
+	case "release-changed":
+		return ktext("The latest release has changed. Check for updates again.",
+			"Последний релиз изменился. Проверьте обновления заново.")
+	case "no-digest":
+		return ktext("GitHub does not provide a SHA-256 digest for this installer.",
+			"GitHub не предоставил контрольную сумму SHA-256 для этого установщика.")
+	default:
+		return ktext("Could not download or verify the MSI from GitHub.",
+			"Не удалось скачать или проверить MSI с GitHub.")
+	}
+}
+
 func (host *dashboardHost) handleAboutInstall(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Tag string `json:"tag"`
@@ -163,60 +210,167 @@ func (host *dashboardHost) handleAboutInstall(w http.ResponseWriter, r *http.Req
 		invalidRequest(w)
 		return
 	}
-	if !host.updateInstalling.CompareAndSwap(false, true) {
+	host.installMu.Lock()
+	defer host.installMu.Unlock()
+	if host.installerBusy.Load() {
 		http.Error(w, ktext("An update is already in progress.", "Обновление уже выполняется."), http.StatusConflict)
 		return
 	}
-	started := false
-	path := ""
-	defer func() {
-		if !started {
-			if path != "" {
-				os.Remove(path)
-			}
-			host.updateInstalling.Store(false)
+	if job := host.installJob; job != nil {
+		switch {
+		case job.phase == installDownloading:
+			http.Error(w, ktext("An update is already in progress.", "Обновление уже выполняется."), http.StatusConflict)
+			return
+		case job.phase == installReady && job.tag == body.Tag:
+			w.WriteHeader(http.StatusNoContent)
+			return
+		default:
+			host.stopInstallLocked()
 		}
-	}()
+	}
+	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
+	job := &installJob{tag: body.Tag, phase: installDownloading, cancel: cancel}
+	host.installJob = job
+	go host.downloadInstall(job, ctx)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// downloadInstall fetches and verifies the MSI in the background so the
+// About window stays responsive and shows progress. Closing the window does
+// not cancel it; DELETE /api/about/install/cancel does.
+func (host *dashboardHost) downloadInstall(job *installJob, ctx context.Context) {
+	path, err := version.DownloadInstallerProgress(ctx, job.tag, func(done, total int64) {
+		host.installMu.Lock()
+		if host.installJob == job {
+			job.done, job.total = done, total
+		}
+		host.installMu.Unlock()
+	})
+	host.installMu.Lock()
+	defer host.installMu.Unlock()
+	if host.installJob != job {
+		// Cancelled and replaced while finishing: drop an accidentally
+		// completed file so it does not linger in the temp directory.
+		if err == nil {
+			os.Remove(path)
+		}
+		return
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			host.installJob = nil
+			return
+		}
+		host.logger.Warn("cannot download or verify update", "error", err)
+		job.phase, job.errKey = installFailed, installErrKey(err)
+		return
+	}
+	job.phase, job.path = installReady, path
+}
+
+// stopInstallLocked aborts the background download, if any, and drops its
+// state. The caller must hold installMu.
+func (host *dashboardHost) stopInstallLocked() {
+	if host.installJob == nil {
+		return
+	}
+	host.installJob.cancel()
+	// The failing download removes its own temporary file; a ready one is
+	// removed here because nothing else owns it anymore.
+	if host.installJob.phase == installReady {
+		os.Remove(host.installJob.path)
+	}
+	host.installJob = nil
+}
+
+// stopInstall aborts the background download, if any.
+func (host *dashboardHost) stopInstall() {
+	host.installMu.Lock()
+	defer host.installMu.Unlock()
+	host.stopInstallLocked()
+}
+
+func (host *dashboardHost) handleAboutInstallState(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	host.installMu.Lock()
+	defer host.installMu.Unlock()
+	state := struct {
+		Phase      string `json:"phase"`
+		Tag        string `json:"tag,omitempty"`
+		Downloaded int64  `json:"downloaded,omitempty"`
+		Total      int64  `json:"total,omitempty"`
+		Error      string `json:"error,omitempty"`
+	}{Phase: installIdle}
+	if job := host.installJob; job != nil {
+		state.Phase, state.Tag = job.phase, job.tag
+		state.Downloaded, state.Total = job.done, job.total
+		if job.phase == installFailed {
+			state.Error = installErrText(job.errKey)
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, state)
+}
+
+func (host *dashboardHost) handleAboutInstallCancel(w http.ResponseWriter, r *http.Request) {
+	var body struct{}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	host.stopInstall()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (host *dashboardHost) handleAboutInstallRun(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Tag string `json:"tag"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	host.installMu.Lock()
+	if host.installerBusy.Load() {
+		host.installMu.Unlock()
+		http.Error(w, ktext("An update is already in progress.", "Обновление уже выполняется."), http.StatusConflict)
+		return
+	}
+	job := host.installJob
+	if job == nil || job.phase != installReady || job.tag != body.Tag {
+		host.installMu.Unlock()
+		invalidRequest(w)
+		return
+	}
+	path := job.path
+	host.installJob = nil
+	host.installerBusy.Store(true)
+	host.installMu.Unlock()
 
 	systemDirectory, err := windows.GetSystemDirectory()
 	if err != nil {
+		host.installerBusy.Store(false)
+		os.Remove(path)
 		http.Error(w, ktext("Windows Installer is unavailable.", "Установщик Windows недоступен."), http.StatusInternalServerError)
-		return
-	}
-	path, err = version.DownloadInstaller(r.Context(), body.Tag)
-	switch {
-	case errors.Is(err, version.ErrReleaseChanged):
-		http.Error(w, ktext("The latest release has changed. Check for updates again.",
-			"Последний релиз изменился. Проверьте обновления заново."), http.StatusConflict)
-		return
-	case errors.Is(err, version.ErrNoVerifiedMSI):
-		http.Error(w, ktext("GitHub does not provide a SHA-256 digest for this installer.",
-			"GitHub не предоставил контрольную сумму SHA-256 для этого установщика."), http.StatusConflict)
-		return
-	case err != nil:
-		host.logger.Warn("cannot download or verify update", "error", err)
-		http.Error(w, ktext("Could not download or verify the MSI from GitHub.",
-			"Не удалось скачать или проверить MSI с GitHub."), http.StatusBadGateway)
-		return
-	}
-	if r.Context().Err() != nil {
 		return
 	}
 	command := exec.Command(filepath.Join(systemDirectory, "msiexec.exe"), "/i", path, "/norestart")
 	command.Dir = systemDirectory
 	if err := command.Start(); err != nil {
+		host.installerBusy.Store(false)
+		os.Remove(path)
 		host.logger.Warn("cannot start Windows Installer", "error", err)
 		http.Error(w, ktext("Could not start Windows Installer.", "Не удалось запустить установщик Windows."),
 			http.StatusInternalServerError)
 		return
 	}
-	started = true
 	go func() {
 		if err := command.Wait(); err != nil {
 			host.logger.Info("Windows Installer exited", "error", err)
 		}
 		os.Remove(path)
-		host.updateInstalling.Store(false)
+		host.installerBusy.Store(false)
 	}()
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -73,6 +73,7 @@ func Run(isAdmin bool) error {
 	var (
 		app      *application.App
 		quitting atomic.Bool
+		host     *dashboardHost
 	)
 	requestQuit := func() {
 		if !quitting.CompareAndSwap(false, true) {
@@ -136,13 +137,16 @@ func Run(isAdmin bool) error {
 		},
 		OnShutdown: func() {
 			holder.saveGeometry()
+			if host != nil {
+				host.stopInstall()
+			}
 		},
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	host := newDashboardHost(app, logger, isAdmin, requestQuit, holder.current)
+	host = newDashboardHost(app, logger, isAdmin, requestQuit, holder.current)
 	api.Store(host.handler())
 	host.start(ctx)
 

@@ -53,6 +53,7 @@
 <footer>
   <button id="check">Check for updates</button>
   <button id="install" disabled>Download and install…</button>
+  <button id="cancelDownload" hidden>Cancel download</button>
   <button id="download" disabled>Download MSI</button>
   <button id="releasePage" disabled>Release on GitHub</button>
 </footer>
@@ -69,10 +70,11 @@ const $ = id => document.getElementById(id);
 document.documentElement.lang = new URLSearchParams(location.search).get('language') === 'ru' ? 'ru' : 'en';
 const t = (en, ru) => document.documentElement.lang === 'ru' ? ru : en;
 const check = $('check'), download = $('download'), releasePage = $('releasePage');
-const install = $('install'), confirmInstall = $('confirmInstall');
+const install = $('install'), cancelDownload = $('cancelDownload'), confirmInstall = $('confirmInstall');
 $('updatesTitle').textContent = t('Updates', 'Обновления');
 check.textContent = t('Check for updates', 'Проверить обновления');
 install.textContent = t('Download and install…', 'Скачать и установить…');
+cancelDownload.textContent = t('Cancel download', 'Отменить скачивание');
 download.textContent = t('Download MSI', 'Скачать MSI');
 releasePage.textContent = t('Release on GitHub', 'Релиз на GitHub');
 $('cancelInstall').textContent = t('Cancel', 'Отмена');
@@ -96,31 +98,133 @@ async function request(path, options) {
 let release = null;
 let working = false;
 let checkRevision = 0;
+let installJob = null; // {phase, tag, downloaded, total, error} from /install/state
+let installTimer = 0;
+
+function installBusy() {
+  return working || installJob?.phase === 'downloading';
+}
+
 function setWorking(busy) {
   working = busy;
-  check.disabled = busy;
-  install.disabled = busy || !release?.canInstall;
-  download.disabled = busy || !release?.hasInstaller;
-  releasePage.disabled = busy || !release?.tag;
+  check.disabled = installBusy();
+  download.disabled = working || !release?.hasInstaller;
+  releasePage.disabled = working || !release?.tag;
+  renderInstallButton();
+}
+
+function installReady() {
+  return installJob?.phase === 'ready' && release?.tag && installJob.tag === release.tag;
+}
+
+function renderInstallButton() {
+  install.disabled = installBusy() || !release?.canInstall;
+  install.textContent = installReady()
+    ? t('Install now', 'Установить сейчас')
+    : t('Download and install…', 'Скачать и установить…');
+  cancelDownload.hidden = installJob?.phase !== 'downloading';
+}
+
+function installLabel(update) {
+  const label = t('Available version: ', 'Доступна версия: ') + update.tag.slice(1);
+  if (!update.hasInstaller) {
+    return label + t(' · MSI is not available yet.', ' · MSI пока недоступен.');
+  }
+  if (!update.canInstall) {
+    return label + t(' · Manual download only: no SHA-256 digest.', ' · Только ручное скачивание: нет контрольной суммы SHA-256.');
+  }
+  return label;
 }
 
 function showRelease(update) {
+  // A re-check for the same tag must not drop an active download from
+  // the UI; the server job keeps running either way.
+  const resume = installJob?.phase === 'downloading' && update.tag && installJob.tag === update.tag;
   release = update;
+  if (!resume) {
+    stopInstallPoll();
+    installJob = null;
+  }
   if (release.tag) {
-    const label = t('Available version: ', 'Доступна версия: ') + release.tag.slice(1);
-    if (!release.hasInstaller) {
-      showStatus(label + t(' · MSI is not available yet.', ' · MSI пока недоступен.'));
-    } else if (!release.canInstall) {
-      showStatus(label + t(' · Manual download only: no SHA-256 digest.', ' · Только ручное скачивание: нет контрольной суммы SHA-256.'));
-    } else {
-      showStatus(label);
-    }
+    showStatus(installLabel(release));
     $('notes').textContent = release.notes || t('No release notes.', 'Списка изменений нет.');
     $('notes').scrollTop = 0;
   } else {
     showStatus(t('You already have the latest version.', 'У вас уже последняя версия.'));
     $('notes').textContent = '';
   }
+  renderInstallButton();
+  if (resume) renderInstallProgress();
+}
+
+function formatMB(bytes) {
+  return (bytes / 1048576).toFixed(1);
+}
+
+function renderInstallProgress() {
+  const job = installJob;
+  if (!job || job.phase !== 'downloading' || !release || job.tag !== release.tag) return;
+  let text;
+  if (job.total > 0) {
+    const pct = Math.floor(job.downloaded / job.total * 100);
+    text = t(`Downloaded ${formatMB(job.downloaded)} of ${formatMB(job.total)} MB (${pct}%)…`,
+      `Скачано ${formatMB(job.downloaded)} из ${formatMB(job.total)} МБ (${pct}%)…`);
+  } else {
+    text = t(`Downloaded ${formatMB(job.downloaded)} MB…`, `Скачано ${formatMB(job.downloaded)} МБ…`);
+  }
+  showStatus(text);
+}
+
+function stopInstallPoll() {
+  if (installTimer) {
+    clearInterval(installTimer);
+    installTimer = 0;
+  }
+}
+
+async function installState() {
+  try {
+    return await request('/install/state', {cache: 'no-store'});
+  } catch {
+    return null;
+  }
+}
+
+function startInstallPoll() {
+  stopInstallPoll();
+  installTimer = setInterval(refreshInstallState, 1000);
+}
+
+async function refreshInstallState() {
+  const state = await installState();
+  if (!state) return;
+  if (state.phase !== 'idle' && release?.tag && state.tag && state.tag !== release.tag) {
+    // The release changed while a download for the old tag was running.
+    // The server job keeps its file until replaced; the UI just stops
+    // following it. The next install starts over for the new tag.
+    stopInstallPoll();
+    installJob = null;
+    renderInstallButton();
+    check.disabled = working;
+    return;
+  }
+  installJob = state.phase === 'idle' ? null : state;
+  if (state.phase === 'downloading') {
+    renderInstallButton();
+    renderInstallProgress();
+    check.disabled = true;
+    return;
+  }
+  stopInstallPoll();
+  if (state.phase === 'ready' && release?.tag === state.tag) {
+    showStatus(t('The installer is downloaded and verified.', 'Установщик скачан и проверен.'));
+  } else if (state.phase === 'failed' && (!release || release.tag === state.tag)) {
+    showStatus(state.error, true);
+  } else if (release) {
+    showStatus(installLabel(release));
+  }
+  renderInstallButton();
+  check.disabled = working;
 }
 
 check.onclick = async () => {
@@ -159,28 +263,83 @@ download.onclick = () => openRelease(true);
 releasePage.onclick = () => openRelease(false);
 install.onclick = () => {
   if (working || !release?.canInstall || confirmInstall.open) return;
+  if (installReady()) {
+    runInstall();
+    return;
+  }
+  if (installJob?.phase === 'downloading' && installJob.tag === release.tag) {
+    startInstallPoll();
+    renderInstallProgress();
+    return;
+  }
   $('installPrompt').textContent = t('Install version ', 'Установить версию ') + release.tag.slice(1) + '?';
   confirmInstall.showModal();
 };
-confirmInstall.querySelector('form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  confirmInstall.close();
-  if (event.submitter?.value !== 'install' || working || !release?.canInstall) return;
+
+async function startInstall() {
+  if (working || !release?.canInstall) return;
   setWorking(true);
-  showStatus(t('Downloading and verifying the MSI…', 'Скачиваем и проверяем MSI…'));
   try {
     await request('/install', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({tag: release.tag}),
     });
+    startInstallPoll();
+    await refreshInstallState();
+  } catch (error) {
+    showStatus(error.message, true);
+  } finally {
+    setWorking(false);
+    renderInstallButton();
+  }
+}
+
+async function runInstall() {
+  if (working || !release?.tag) return;
+  setWorking(true);
+  try {
+    await request('/install/run', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({tag: release.tag}),
+    });
+    installJob = null;
     showStatus(t('Windows Installer is open. Continue in its window.',
       'Установщик Windows запущен. Продолжите в его окне.'));
   } catch (error) {
     showStatus(error.message, true);
   } finally {
     setWorking(false);
+    renderInstallButton();
   }
+}
+
+cancelDownload.onclick = async () => {
+  if (working || installJob?.phase !== 'downloading') return;
+  setWorking(true);
+  try {
+    await request('/install/cancel', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: '{}',
+    });
+  } catch (error) {
+    showStatus(error.message, true);
+  } finally {
+    stopInstallPoll();
+    installJob = null;
+    setWorking(false);
+    renderInstallButton();
+    if (release) showStatus(installLabel(release));
+  }
+};
+
+confirmInstall.querySelector('form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  confirmInstall.close();
+  if (event.submitter?.value !== 'install' || working || !release?.canInstall) return;
+  startInstall();
 });
 async function loadAbout() {
   const revision = checkRevision;
@@ -191,6 +350,23 @@ async function loadAbout() {
         (!release || info.update.tag !== release.tag)) {
       showRelease(info.update);
       setWorking(false);
+    }
+    // Resume the install UI when the window was closed mid-download: the
+    // download itself keeps running on the host.
+    if (revision === checkRevision && !working) {
+      const state = await installState();
+      if (state && state.phase !== 'idle' && release?.tag === state.tag) {
+        installJob = state;
+        if (state.phase === 'downloading') {
+          startInstallPoll();
+          renderInstallProgress();
+        } else if (state.phase === 'ready') {
+          showStatus(t('The installer is downloaded and verified.', 'Установщик скачан и проверен.'));
+        } else if (state.error) {
+          showStatus(state.error, true);
+        }
+        renderInstallButton();
+      }
     }
   } catch {
     $('details').textContent = t('Version details unavailable.', 'Не удалось прочитать сведения о версии.');

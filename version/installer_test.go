@@ -48,3 +48,42 @@ func TestDownloadInstallerVerifiesFile(t *testing.T) {
 		})
 	}
 }
+
+func TestDownloadInstallerReportsProgress(t *testing.T) {
+	const installer = "test MSI"
+	update := Update{
+		Tag:           "v0.6.4",
+		installerSize: int64(len(installer)),
+		digest:        sha256.Sum256([]byte(installer)),
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.(http.Flusher).Flush()
+		fmt.Fprint(w, installer)
+	}))
+	defer server.Close()
+	var reports [][2]int64
+	path, err := downloadInstallerProgress(t.Context(), server.Client(), server.URL, t.TempDir(), update,
+		func(downloaded, total int64) {
+			reports = append(reports, [2]int64{downloaded, total})
+		})
+	if err != nil {
+		t.Fatalf("download: %v", err)
+	}
+	defer os.Remove(path)
+	if len(reports) == 0 {
+		t.Fatal("no progress reported")
+	}
+	previous := int64(-1)
+	for _, report := range reports {
+		if report[0] <= previous {
+			t.Fatalf("progress went backwards: %v", reports)
+		}
+		previous = report[0]
+		if report[1] != int64(len(installer)) {
+			t.Fatalf("total = %d, want %d", report[1], len(installer))
+		}
+	}
+	if previous != int64(len(installer)) {
+		t.Fatalf("final downloaded = %d, want %d", previous, len(installer))
+	}
+}
