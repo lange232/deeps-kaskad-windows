@@ -20,7 +20,6 @@ import (
 	"github.com/amnezia-vpn/amneziawg-go/v3/ipc"
 	"github.com/amnezia-vpn/amneziawg-go/v3/ipc/namedpipe"
 	"github.com/amnezia-vpn/amneziawg-go/v3/tun"
-	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 
@@ -209,17 +208,7 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 	}
 
 	log.Println("Creating Wintun interface")
-	var wintun tun.Device
-	for i := 0; i < 5; i++ {
-		if i > 0 {
-			time.Sleep(time.Second)
-			log.Printf("Retrying Wintun creation after failure because system just booted (T+%v): %v", windows.DurationSinceBoot(), err)
-		}
-		wintun, err = tun.CreateTUNWithRequestedGUID(config.Name, deterministicGUID(config), 0)
-		if err == nil || windows.DurationSinceBoot() > time.Minute*4 {
-			break
-		}
-	}
+	wintun, err := createWintunInterface(config)
 	if err != nil {
 		serviceError = services.ErrorCreateWintun
 		return
