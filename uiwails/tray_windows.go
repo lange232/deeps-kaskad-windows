@@ -80,7 +80,12 @@ type trayController struct {
 	lastStatus  string
 	lastToggle  string
 	lastTip     string
+	lastIcon    string
 	lastEnabled bool
+	// lastErrName and lastErr remember the most recent tunnel failure so the
+	// tray can show the error icon while the failed tunnel stays selected.
+	lastErrName string
+	lastErr     error
 
 	quitting *atomic.Bool
 	// failed is set by the log watcher when Wails reports that the icon
@@ -135,7 +140,13 @@ func (tray *trayController) build() {
 // start registers for tunnel changes and begins the periodic refresh. The
 // periodic pass keeps the tooltip correct even when an event is missed.
 func (tray *trayController) start() {
-	tray.tunnelChanged = manager.IPCClientRegisterTunnelChange(func(*manager.Tunnel, manager.TunnelState, manager.TunnelState, error) {
+	tray.tunnelChanged = manager.IPCClientRegisterTunnelChange(func(tunnel *manager.Tunnel, _, _ manager.TunnelState, err error) {
+		tray.mu.Lock()
+		if tunnel != nil {
+			tray.lastErrName = tunnel.Name
+			tray.lastErr = err
+		}
+		tray.mu.Unlock()
 		tray.refresh()
 	})
 	tray.tunnelsChanged = manager.IPCClientRegisterTunnelsChange(tray.refresh)
@@ -221,7 +232,7 @@ func (tray *trayController) recreate() {
 	application.InvokeSync(destroy)
 	tray.build()
 	tray.mu.Lock()
-	tray.lastStatus, tray.lastToggle, tray.lastTip = "", "", ""
+	tray.lastStatus, tray.lastToggle, tray.lastTip, tray.lastIcon = "", "", "", ""
 	tray.lastEnabled = false
 	tray.mu.Unlock()
 	tray.refresh()
@@ -285,6 +296,11 @@ func (tray *trayController) apply(name string, tunnelState, globalState manager.
 		tray.lastTip = tip
 	}
 
+	if key, image := trayIcon(name, tunnelState, globalState, tray.lastErrName, tray.lastErr); key != tray.lastIcon {
+		tray.tray.SetIcon(image)
+		tray.lastIcon = key
+	}
+
 	label := ktext("No primary tunnel", "Основной туннель не выбран")
 	enabled := false
 	switch {
@@ -309,6 +325,23 @@ func (tray *trayController) apply(name string, tunnelState, globalState manager.
 	if enabled != tray.lastEnabled {
 		tray.toggle.SetEnabled(enabled)
 		tray.lastEnabled = enabled
+	}
+}
+
+// trayIcon picks the notification-area icon for the primary tunnel. The error
+// icon wins over the state icon while the failed tunnel stays selected; the
+// tooltip always names the state in words.
+func trayIcon(name string, tunnelState, globalState manager.TunnelState, errName string, err error) (string, []byte) {
+	if name != "" && err != nil && strings.EqualFold(name, errName) && tunnelState != manager.TunnelStarted {
+		return "error", icon.TrayError()
+	}
+	switch globalState {
+	case manager.TunnelStarted:
+		return "connected", icon.TrayConnected()
+	case manager.TunnelStarting, manager.TunnelStopping:
+		return "connecting", icon.TrayConnecting()
+	default:
+		return "offline", icon.TrayOffline()
 	}
 }
 
