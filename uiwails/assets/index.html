@@ -347,11 +347,19 @@ if (isTunnelEditorWindow) {
   #advancedView { flex: 1 1 auto; min-height: 0; }
   #advancedNotice:empty { display: none; }
   #banners:empty { display: none; }
-  #dashboardView { gap: 16px; }
+  #dashboardView { flex-shrink: 0; gap: 16px; }
+  /* Keep a little scroll range if shrinking the card makes a short tab fit. */
+  #dashboardView:has(.hero.compact) { min-height: calc(100% + 24px); }
+  #dashboardView:has(#appsHeader:not([hidden])) { row-gap: 0; }
   .dashboard-header {
     position: sticky; top: 0; z-index: 5;
     display: grid; gap: 8px; min-width: 0;
     background: var(--ui-bg-base);
+  }
+  /* Scrolled rows can reach the inset above the sticky header. */
+  .dashboard-header::before {
+    content: ""; position: absolute; bottom: 100%; inset-inline: 0;
+    height: var(--content-pad-top); background: inherit; pointer-events: none;
   }
   /* Devices is a single table-like panel: header, rows and a note inside it. */
   #devicesView {
@@ -375,6 +383,9 @@ if (isTunnelEditorWindow) {
   .hero.compact {
     align-items: center; gap: 12px; padding: 8px 14px;
     box-shadow: 0 6px 16px 0 var(--ui-a-dark-30);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .hero { transition: box-shadow 120ms ease-out; }
   }
   .hero.compact .hero-summary {
     display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0;
@@ -580,6 +591,14 @@ if (isTunnelEditorWindow) {
     display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
     min-height: 44px; padding: 10px 12px;
     border-bottom: 1px solid var(--ui-border-muted);
+  }
+  #appsHeader {
+    margin-top: 8px; border: 1px solid var(--ui-border-muted);
+    border-radius: var(--ui-radius-lg) var(--ui-radius-lg) 0 0;
+    background: var(--ui-bg-layer-1);
+  }
+  #appsSection {
+    border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0;
   }
   .section-title {
     flex: 1 1 auto; min-width: 0;
@@ -1118,6 +1137,13 @@ if (isTunnelEditorWindow) {
       <button class="subtab" id="tabRoutes" role="tab" aria-controls="routesSection">Routes</button>
       <button class="subtab" id="tabApps" role="tab" aria-controls="appsSection">Applications</button>
     </div>
+    <div class="section-head" id="appsHeader" hidden>
+      <div class="section-title" id="appsTitle">APPLICATIONS</div>
+      <span class="hint" id="appsHint" tabindex="0" role="img" aria-label="?">?</span>
+      <button class="icon md" data-action="new-group" id="appsGroupAdd">—</button>
+      <button class="icon md" data-action="add-app" id="appsAdd">—</button>
+      <button class="icon md" data-action="apply-apps" id="appsApply">—</button>
+    </div>
     </div>
 
     <section class="section" id="exitsSection" role="tabpanel" aria-labelledby="tabExits" tabindex="0" hidden>
@@ -1149,13 +1175,6 @@ if (isTunnelEditorWindow) {
     </section>
 
     <section class="section" id="appsSection" role="tabpanel" aria-labelledby="tabApps" tabindex="0" hidden>
-      <div class="section-head">
-        <div class="section-title" id="appsTitle">APPLICATIONS</div>
-        <span class="hint" id="appsHint" tabindex="0" role="img" aria-label="?">?</span>
-        <button class="icon md" data-action="new-group" id="appsGroupAdd">—</button>
-        <button class="icon md" data-action="add-app" id="appsAdd">—</button>
-        <button class="icon md" data-action="apply-apps" id="appsApply">—</button>
-      </div>
       <div class="section-body" id="appsBody"></div>
     </section>
     </div>
@@ -1569,26 +1588,27 @@ function renderUpdateIndicator() {
 // applyView makes the frontend-owned view state authoritative on every
 // render: polling must never move the user back to another tab.
 const contentScroller = document.querySelector('.content');
+const heroMotion = matchMedia('(prefers-reduced-motion: no-preference)');
 let heroCompact = false;
 function syncHeroCompact() {
-  if (!contentScroller) return;
   const y = contentScroller.scrollTop;
-  let next = heroCompact ? y >= 12 : y > 24;
-  const hero = document.querySelector('.hero');
-  if (next && !heroCompact && hero) {
-    // Collapsing removes the card's own height from the scrollable area. With
-    // only a few rows overflowing, that clamps the scroll position to zero,
-    // which expands the card again and makes the page jump between states.
-    const maxScroll = contentScroller.scrollHeight - contentScroller.clientHeight;
-    const saved = Math.max(0, hero.offsetHeight - 64);
-    if (maxScroll < saved + 48) next = false;
-  }
+  const collapseAt = 24;
+  const next = view === 'dashboard' && (heroCompact
+    ? y >= 12
+    : y > 0 && (y >= collapseAt || y + contentScroller.clientHeight >= contentScroller.scrollHeight - 1));
   if (next === heroCompact) return;
+  const hero = document.querySelector('.hero');
   heroCompact = next;
-  if (hero) hero.classList.toggle('compact', heroCompact);
+  hero.classList.toggle('compact', next);
+  if (next && y < collapseAt) contentScroller.scrollTop = collapseAt;
+  if (!next && view === 'dashboard' && heroMotion.matches) {
+    for (const detail of hero.querySelectorAll('.status .dot, .status-main, .meta, .note, .hero-traffic:not([hidden])')) {
+      detail.animate([{opacity: 0}, {opacity: 1}], {duration: 120, easing: 'ease-out'});
+    }
+  }
   syncHeroTrafficMotion();
 }
-if (contentScroller) contentScroller.addEventListener('scroll', syncHeroCompact, {passive: true});
+contentScroller.addEventListener('scroll', syncHeroCompact, {passive: true});
 
 const dashboardTabs = [
   {key: 'exits', button: $('tabExits'), en: 'Internet exits', ru: 'Интернет-выходы'},
@@ -1602,6 +1622,7 @@ function renderDashboardTabs() {
   const active = available.find(({key}) => key === dashboardTab) || available[0];
   const tablist = $('dashboardTabs');
   tablist.hidden = !active;
+  $('appsHeader').hidden = active?.key !== 'apps';
   tablist.setAttribute('aria-label', t('Dashboard sections', 'Разделы панели'));
   for (const tab of dashboardTabs) {
     const {button, en, ru} = tab;
