@@ -77,18 +77,17 @@ type trayController struct {
 	tunnelChanged  *manager.TunnelChangeCallback
 	tunnelsChanged *manager.TunnelsChangeCallback
 
-	// Cached labels avoid rebuilding the native menu on every refresh. They
-	// are only read and written on the Wails main thread, except during a
-	// tray recreation, which serialises through mu.
-	mu          sync.Mutex
+	// The tray and its cached labels belong to the Wails main thread once
+	// the event loop starts.
 	lastStatus  string
 	lastToggle  string
 	lastTip     string
 	lastIcon    string
 	lastEnabled bool
-	reassert    bool
+
 	// lastErrName and lastErr remember the most recent tunnel failure so the
 	// tray can show the error icon while the failed tunnel stays selected.
+	errMu       sync.Mutex
 	lastErrName string
 	lastErr     error
 
@@ -116,9 +115,6 @@ func newTrayController(app *application.App, holder *windowHolder, logger *slog.
 // build creates the notification icon with its menu and handlers. It is used
 // at startup and again whenever a failed registration has to be retried.
 func (tray *trayController) build() {
-	tray.mu.Lock()
-	defer tray.mu.Unlock()
-
 	menu := application.NewMenu()
 	tray.status = menu.Add(ktext("Status: Unknown", "Статус: Неизвестно"))
 	tray.status.SetEnabled(false)
@@ -140,18 +136,20 @@ func (tray *trayController) build() {
 	tray.tray.SetMenu(menu)
 	tray.tray.OnClick(tray.showWindow)
 	tray.tray.OnDoubleClick(tray.showWindow)
+	tray.lastStatus, tray.lastToggle, tray.lastTip, tray.lastIcon = "", "", "", ""
+	tray.lastEnabled = false
 }
 
 // start registers for tunnel changes and begins the periodic refresh. The
 // periodic pass keeps the tooltip correct even when an event is missed.
 func (tray *trayController) start() {
 	tray.tunnelChanged = manager.IPCClientRegisterTunnelChange(func(tunnel *manager.Tunnel, _, _ manager.TunnelState, err error) {
-		tray.mu.Lock()
 		if tunnel != nil {
+			tray.errMu.Lock()
 			tray.lastErrName = tunnel.Name
 			tray.lastErr = err
+			tray.errMu.Unlock()
 		}
-		tray.mu.Unlock()
 		tray.refresh()
 	})
 	tray.tunnelsChanged = manager.IPCClientRegisterTunnelsChange(tray.refresh)
@@ -226,20 +224,10 @@ func (tray *trayController) sleepOrDone(d time.Duration) bool {
 // recreate drops the unregistered icon and builds a fresh one with the same
 // menu and handlers. Labels are reapplied by the next refresh.
 func (tray *trayController) recreate() {
-	destroy := func() {
-		tray.mu.Lock()
-		defer tray.mu.Unlock()
-		if tray.tray != nil {
-			tray.tray.Destroy()
-			tray.tray = nil
-		}
-	}
-	application.InvokeSync(destroy)
-	tray.build()
-	tray.mu.Lock()
-	tray.lastStatus, tray.lastToggle, tray.lastTip, tray.lastIcon = "", "", "", ""
-	tray.lastEnabled = false
-	tray.mu.Unlock()
+	application.InvokeSync(func() {
+		tray.tray.Destroy()
+		tray.build()
+	})
 	tray.refresh()
 }
 
@@ -260,19 +248,16 @@ func (tray *trayController) loop() {
 	defer ticker.Stop()
 	ticks := 0
 	for {
+		reassert := false
 		select {
 		case <-tray.done:
 			return
 		case <-ticker.C:
 			ticks++
-			if ticks%trayReassertTicks == 0 {
-				tray.mu.Lock()
-				tray.reassert = true
-				tray.mu.Unlock()
-			}
+			reassert = ticks%trayReassertTicks == 0
 		case <-tray.signal:
 		}
-		tray.update()
+		tray.update(reassert)
 	}
 }
 
@@ -284,18 +269,16 @@ func (tray *trayController) refresh() {
 	}
 }
 
-func (tray *trayController) update() {
+func (tray *trayController) update(reassert bool) {
 	name, tunnelState := primaryTunnel()
 	globalState, err := manager.IPCClientGlobalState()
 	if err != nil {
 		globalState = manager.TunnelUnknown
 	}
-	application.InvokeAsync(func() { tray.apply(name, tunnelState, globalState) })
+	application.InvokeAsync(func() { tray.apply(name, tunnelState, globalState, reassert) })
 }
 
-func (tray *trayController) apply(name string, tunnelState, globalState manager.TunnelState) {
-	tray.mu.Lock()
-	defer tray.mu.Unlock()
+func (tray *trayController) apply(name string, tunnelState, globalState manager.TunnelState, reassert bool) {
 	status := fmt.Sprintf(ktext("Status: %s", "Статус: %s"), stateText(globalState))
 	if status != tray.lastStatus {
 		tray.status.SetLabel(status)
@@ -308,14 +291,19 @@ func (tray *trayController) apply(name string, tunnelState, globalState manager.
 		tray.lastTip = tip
 	}
 
-	if key, image := trayIcon(name, tunnelState, globalState, tray.lastErrName, tray.lastErr); key != tray.lastIcon || tray.reassert {
+	tray.errMu.Lock()
+	errName, err := tray.lastErrName, tray.lastErr
+	tray.errMu.Unlock()
+	if key, image := trayIcon(name, tunnelState, globalState, errName, err); key != tray.lastIcon || reassert {
+		// Once Wails has separate handles for each theme, SetIcon only
+		// replaces the light one.
 		tray.tray.SetIcon(image)
+		tray.tray.SetDarkModeIcon(image)
 		if key != tray.lastIcon {
-			tray.logger.Info("tray icon set", "icon", key)
+			tray.logger.Info("tray icon requested", "icon", key)
 		}
 		tray.lastIcon = key
 	}
-	tray.reassert = false
 
 	label := ktext("No primary tunnel", "Основной туннель не выбран")
 	enabled := false
