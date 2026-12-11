@@ -149,11 +149,10 @@ if (isTunnelEditorWindow) {
 
     --ui-text-base: var(--ui-grey-100);
     --ui-text-muted: var(--ui-grey-500);
-    --ui-text-faint: var(--ui-grey-600);
+    --ui-text-faint: #9c9c9c;
     --ui-text-inverse: var(--ui-grey-1100);
     --ui-text-contrast: var(--ui-grey-50);
     --ui-text-accent: var(--ui-blue-400);
-    --ui-text-accent-hover: var(--ui-blue-300);
 
     --ui-icon-base: var(--ui-grey-400);
     --ui-icon-muted: var(--ui-grey-600);
@@ -165,13 +164,13 @@ if (isTunnelEditorWindow) {
 
     --ui-overlay-hover: var(--ui-a-light-6);
     --ui-overlay-pressed: var(--ui-a-light-10);
-    --ui-overlay-contrast-hover: var(--ui-a-dark-24);
-    --ui-overlay-contrast-pressed: var(--ui-a-dark-40);
     --ui-overlay-scrim: var(--ui-a-dark-60);
 
     --ui-state-success-bg: var(--ui-green-1200);
     --ui-state-success-fg: var(--ui-green-500);
     --ui-state-success-border: var(--ui-green-900);
+    --ui-state-offline-fg: #858585;
+    --ui-state-progress-fg: var(--ui-brand-accent);
     --ui-state-warning-bg: var(--ui-yellow-1200);
     --ui-state-warning-fg: var(--ui-yellow-500);
     --ui-state-warning-border: var(--ui-yellow-900);
@@ -182,7 +181,9 @@ if (isTunnelEditorWindow) {
     --ui-state-info-fg: var(--ui-blue-500);
     --ui-state-info-border: var(--ui-blue-900);
 
-    --ui-brand: #fab283;
+    --ui-brand-text: #f1f1f1;
+    --ui-brand-orange: #ff913e;
+    --ui-brand-accent: #f5b58d;
 
     --ui-shadow-elements: 0 0.5px 0.5px 0 var(--ui-a-dark-40);
     --ui-shadow-floating:
@@ -197,9 +198,6 @@ if (isTunnelEditorWindow) {
     --ui-shadow-button-neutral:
       0 1px 2px 0 var(--ui-a-dark-40), 0 0 0 0.5px var(--ui-a-light-20),
       0 -0.5px 0 0 var(--ui-a-light-10);
-    --ui-shadow-button-contrast:
-      0 1px 2px 0 var(--ui-a-dark-40), 0 0 0 0.5px var(--ui-a-light-40),
-      0 -0.5px 0 0 var(--ui-a-light-30);
   }
 
   *, *::before, *::after { box-sizing: border-box; }
@@ -266,11 +264,11 @@ if (isTunnelEditorWindow) {
   }
   .window-brand {
     display: flex; align-items: center; gap: 8px; padding-left: 8px;
-    color: #f1f1f1; font-size: 12px; font-weight: var(--ui-fw-medium);
+    color: var(--ui-brand-text); font-size: 12px; font-weight: var(--ui-fw-medium);
     letter-spacing: 0.04em; white-space: nowrap; pointer-events: none;
   }
   .window-brand img { display: block; width: 20px; height: 20px; }
-  .window-brand-accent { color: #ff913e; }
+  .window-brand-accent { color: var(--ui-brand-orange); }
   .window-controls { display: flex; flex: none; }
   .window-update-slot {
     flex: 0 0 32px;
@@ -279,10 +277,10 @@ if (isTunnelEditorWindow) {
   button.window-update {
     display: grid; place-items: center; width: 100%; height: 100%; padding: 0;
     border: 0; border-radius: 0; box-shadow: none; background: transparent;
-    color: var(--ui-text-accent);
+    color: var(--ui-brand-accent);
     --wails-draggable: no-drag; app-region: no-drag;
   }
-  button.window-update:hover { color: var(--ui-text-accent-hover); background: var(--ui-overlay-hover); }
+  button.window-update:hover { background: var(--ui-overlay-hover); }
   .window-update svg { width: 18px; height: 18px; fill: none; stroke: currentColor; }
   button.window-control {
     display: grid; place-items: center; width: 46px; height: 100%; padding: 0;
@@ -331,7 +329,7 @@ if (isTunnelEditorWindow) {
   .side-tunnel:hover { background: var(--ui-overlay-hover); color: var(--ui-text-base); }
   .side-tunnel.active {
     background: var(--ui-bg-layer-2); color: var(--ui-text-base);
-    box-shadow: inset 2px 0 #f5b58d;
+    box-shadow: inset 2px 0 var(--ui-brand-accent);
   }
   .side-tunnel .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .side-account {
@@ -460,22 +458,15 @@ if (isTunnelEditorWindow) {
   .hero-traffic .rate-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hero-traffic .rate-value { text-align: right; white-space: nowrap; }
   #connectBtn { height: 40px; padding: 0 20px; font-size: var(--ui-fs-md); }
-  button.connected {
-    background: var(--ui-green-900);
-    background-image: none;
-    color: var(--ui-grey-50);
-    box-shadow: 0 1px 2px 0 var(--ui-a-dark-40), inset 0 0 0 0.5px var(--ui-a-light-20);
-  }
-  button.connected:hover:not(:disabled) {
-    background-image: linear-gradient(var(--ui-a-light-8), var(--ui-a-light-8));
-  }
+  #connectBtn:not(.primary) { background-color: var(--ui-bg-contrast); }
 
   .dot {
     display: inline-block; vertical-align: middle; flex: none;
     width: 6px; height: 6px; border-radius: var(--ui-radius-full);
-    background: var(--ui-text-faint);
+    background: var(--ui-state-offline-fg);
   }
   .dot.on { background: var(--ui-state-success-fg); }
+  .dot.progress { background: var(--ui-state-progress-fg); }
   .dot.warn { background: var(--ui-state-warning-fg); }
   .dot.down { background: var(--ui-state-danger-fg); }
 
@@ -497,30 +488,26 @@ if (isTunnelEditorWindow) {
   button:disabled, button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
   button > * { pointer-events: none; }
   button.primary {
-    background-image:
-      linear-gradient(180deg, var(--ui-a-light-20) 0%, var(--ui-a-light-0) 100%),
-      linear-gradient(var(--ui-bg-contrast), var(--ui-bg-contrast));
-    color: var(--ui-text-contrast); font-weight: var(--ui-fw-medium);
-    text-shadow: 0 0.5px 0.5px rgb(0 0 0 / 0.3);
-    box-shadow: var(--ui-shadow-button-contrast);
+    background: var(--ui-state-success-border);
+    color: var(--ui-text-contrast);
+    box-shadow: 0 1px 2px 0 var(--ui-a-dark-40), inset 0 0 0 0.5px var(--ui-a-light-20);
   }
   button.primary:hover:not(:disabled) {
-    background-image:
-      linear-gradient(var(--ui-overlay-contrast-hover), var(--ui-overlay-contrast-hover)),
-      linear-gradient(180deg, var(--ui-a-light-20) 0%, var(--ui-a-light-0) 100%),
-      linear-gradient(var(--ui-bg-contrast), var(--ui-bg-contrast));
+    background-image: linear-gradient(var(--ui-a-light-8), var(--ui-a-light-8));
   }
   button.primary:active:not(:disabled) {
-    background-image:
-      linear-gradient(var(--ui-overlay-contrast-pressed), var(--ui-overlay-contrast-pressed)),
-      linear-gradient(180deg, var(--ui-a-light-20) 0%, var(--ui-a-light-0) 100%),
-      linear-gradient(var(--ui-bg-contrast), var(--ui-bg-contrast));
+    background-image: linear-gradient(var(--ui-a-dark-12), var(--ui-a-dark-12));
   }
   button.quiet {
     background: transparent; box-shadow: none;
     color: var(--ui-text-muted); padding: 0 7px;
   }
   button.quiet:hover:not(:disabled) { background-image: none; background-color: var(--ui-overlay-hover); color: var(--ui-text-base); }
+  button.danger { color: var(--ui-state-danger-fg); }
+  button.danger:hover:not(:disabled) {
+    color: var(--ui-state-danger-fg);
+    background: var(--ui-state-danger-bg);
+  }
   button.small {
     height: var(--ui-control-sm); padding: 0 9px;
     border-radius: var(--ui-radius-sm); font-size: var(--ui-fs-xs);
@@ -565,12 +552,6 @@ if (isTunnelEditorWindow) {
     width: 14px; height: 14px; flex: none;
     fill: none; stroke: currentColor; stroke-width: 1.6;
     stroke-linecap: round; stroke-linejoin: round; pointer-events: none;
-  }
-  button.icon.danger { color: var(--ui-text-muted); }
-  button.icon.danger:hover:not(:disabled) {
-    color: var(--ui-state-danger-fg);
-    background-color: var(--ui-state-danger-bg);
-    background-image: none;
   }
   button.pin.on {
     background: var(--ui-state-info-bg); background-image: none;
@@ -704,7 +685,6 @@ if (isTunnelEditorWindow) {
   .app-row-menu > button {
     display: flex; width: 100%; justify-content: flex-start;
   }
-  .app-row-menu > .danger { color: var(--ui-state-danger-fg); }
   /* Devices: the row selects, the actions row belongs to the selection. */
   .device-row {
     width: 100%; height: auto; justify-content: flex-start; text-align: left;
@@ -1087,7 +1067,7 @@ if (isTunnelEditorWindow) {
   </div>
   <div class="window-update-slot" id="windowUpdateSlot">
     <button class="window-update" id="windowUpdate" hidden>
-      <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M9 3.5v7.75M5.75 8 9 11.25 12.25 8M4.5 14.5h9" fill="none" stroke="#F5B58D" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M9 3.5v7.75M5.75 8 9 11.25 12.25 8M4.5 14.5h9" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
   </div>
   <div class="window-controls" id="windowControls" hidden>
@@ -1140,7 +1120,7 @@ if (isTunnelEditorWindow) {
         </div>
       </div>
       <div class="hero-actions">
-        <button class="primary" id="connectBtn">—</button>
+        <button id="connectBtn">—</button>
         <div class="hero-traffic" id="heroTraffic" hidden>
           <div class="row-meta" id="heroTrafficNotice" hidden></div>
           <div id="heroTrafficPlot" hidden>
@@ -1558,7 +1538,7 @@ function busy() { return !!state.busy; }
 
 function stateDotClass(token) {
   if (token === 'connected') return 'on';
-  if (token === 'connecting' || token === 'disconnecting') return 'warn';
+  if (token === 'connecting' || token === 'disconnecting') return 'progress';
   return '';
 }
 
@@ -1949,7 +1929,8 @@ function renderAdvanced() {
 
     const actions = el('div', 'detail-actions');
     const running = current.state === 'connected' || current.state === 'connecting';
-    const connect = el('button', 'primary small', running ? t('Disconnect', 'Отключить') : t('Connect', 'Подключить'));
+    const connect = el('button', current.state === 'connected' ? 'primary small' : 'small',
+      running ? t('Disconnect', 'Отключить') : t('Connect', 'Подключить'));
     connect.dataset.action = 'advanced-connect';
     connect.dataset.name = current.name;
     connect.dataset.start = running ? '0' : '1';
@@ -2001,9 +1982,7 @@ function render() {
   $('tunnelTitle').textContent = primary.name || primary.selected || t('No tunnel selected', 'Туннель не выбран');
   $('statusText').textContent = primary.loading ? t('Loading tunnel…', 'Загрузка туннеля…') : statusText(primary.state);
   const dot = $('statusDot');
-  dot.className = 'dot';
-  if (primary.state === 'connected') dot.classList.add('on');
-  if (primary.state === 'connecting' || primary.state === 'disconnecting') dot.classList.add('warn');
+  dot.className = 'dot ' + stateDotClass(primary.state);
   const exitSummary = $('exitSummary');
   exitSummary.hidden = state.mode !== 'panel' || !state.exits.available;
   exitSummary.textContent = exitSummary.hidden ? '' : primary.exitSummary
@@ -2015,8 +1994,7 @@ function render() {
   const connect = $('connectBtn');
   const connected = primary.state === 'connected';
   const changing = primary.state === 'connecting' || primary.state === 'disconnecting';
-  connect.classList.toggle('primary', !connected);
-  connect.classList.toggle('connected', connected);
+  connect.classList.toggle('primary', connected);
   connect.disabled = busy() || !primary.available || changing || (state.mode === 'panel' && !state.signedIn) ||
     (state.mode === 'panel' && !primary.enabled && primary.state !== 'connected');
   updateConnectLabel();
