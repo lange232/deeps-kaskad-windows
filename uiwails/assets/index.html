@@ -700,9 +700,44 @@ if (isTunnelEditorWindow) {
 
   /* ── Config editor ───────────────────────────────────────────────── */
   .tunnel-editor-page .window-header, .tunnel-editor-page .shell { display: none; }
-  .tunnel-editor-window { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-  .tunnel-editor-window .dialog-body { flex: 1; min-height: 0; max-height: none; padding-top: 12px; }
-  .tunnel-editor-status { height: 2.8em; margin: 0 0 8px; overflow: auto; overflow-wrap: anywhere; }
+  .tunnel-editor-window {
+    display: grid; grid-template-rows: minmax(0, 1fr) auto; flex: 1; min-height: 0;
+  }
+  .tunnel-editor-fields {
+    display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 10px;
+    min-width: 0; padding: 14px 16px 16px;
+  }
+  .tunnel-editor-identity {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 12px;
+  }
+  .tunnel-editor-identity .field { min-width: 0; gap: 6px; margin: 0; }
+  .tunnel-editor-identity input { min-width: 0; width: 100%; }
+  #tunnelEditorPublicKey { font-family: var(--ui-font-mono); font-size: var(--ui-fs-xs); }
+  @media (max-width: 540px) {
+    .tunnel-editor-identity { grid-template-columns: minmax(0, 96px) minmax(0, 1fr); }
+  }
+  #tunnelEditorTabs .subtab:focus-visible { outline-offset: -2px; }
+  .tunnel-editor-panels { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+  .tunnel-editor-panel { grid-area: 1 / 1; min-width: 0; min-height: 0; }
+  /* Keep the inactive panel laid out so its scroll position survives a tab switch. */
+  .tunnel-editor-panel[inert] { visibility: hidden; }
+  .tunnel-editor-routing { padding: 0 4px 4px 2px; overflow: auto; scrollbar-gutter: stable; }
+  .tunnel-editor-routing .check input { flex: none; }
+  .tunnel-editor-routing .app-list { max-height: none; overflow: visible; }
+  .tunnel-editor-routing .editor-routing-note { margin: 2px 0; white-space: normal; }
+  #tunnelEditorAddApp { margin: 6px 0 4px; }
+  .tunnel-editor-apps-title {
+    margin: 10px 0 2px; font-size: var(--ui-fs-sm); font-weight: var(--ui-fw-medium);
+  }
+  .tunnel-editor-window .dialog-foot {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center; background: var(--ui-bg-layer-1);
+  }
+  .tunnel-editor-status {
+    height: calc(2 * var(--ui-lh-tight)); margin: 0 4px 0 0; overflow: auto;
+    overflow-wrap: anywhere; scrollbar-gutter: stable;
+    font-size: var(--ui-fs-xs); line-height: var(--ui-lh-tight);
+  }
   .tunnel-editor-status.failed { color: var(--ui-state-danger-fg); }
   .editor-wrap {
     position: relative;
@@ -718,8 +753,8 @@ if (isTunnelEditorWindow) {
     color: var(--ui-text-base);
   }
   .editor-wrap textarea {
-    display: block; position: relative; padding: 8px; min-height: 200px;
-    height: max(240px, calc(100vh - 270px)); white-space: pre; overflow-wrap: normal;
+    display: block; position: relative; padding: 8px; min-height: 0;
+    height: 100%; resize: none; white-space: pre; overflow-wrap: normal; scrollbar-gutter: stable;
     background: transparent; color: transparent; caret-color: var(--ui-text-base);
     font-family: var(--ui-font-mono); font-size: 12px; line-height: 1.45;
     tab-size: 4; box-shadow: none; border-radius: 0;
@@ -1116,11 +1151,49 @@ if (isTunnelEditorWindow) {
 </dialog>
 
 <section class="tunnel-editor-window" id="tunnelEditorWindow" hidden>
-  <div class="dialog-body">
-    <p class="muted tunnel-editor-status" id="tunnelEditorStatus" role="status"></p>
-    <div id="tunnelEditorFields"></div>
+  <div class="tunnel-editor-fields" id="tunnelEditorFields" inert>
+    <div class="tunnel-editor-identity">
+      <label class="field">
+        <span id="tunnelEditorNameLabel">Name</span>
+        <input id="tunnelEditorName" type="text">
+      </label>
+      <label class="field">
+        <span id="tunnelEditorPublicKeyLabel">Public key</span>
+        <input id="tunnelEditorPublicKey" type="text" readonly>
+      </label>
+    </div>
+    <div class="subtabs" id="tunnelEditorTabs" role="tablist" aria-label="Tunnel editor">
+      <button class="subtab active" id="tunnelConfigTab" role="tab" aria-selected="true" aria-controls="tunnelConfigPanel">Configuration</button>
+      <button class="subtab" id="tunnelRoutingTab" role="tab" aria-selected="false" aria-controls="tunnelRoutingPanel" tabindex="-1">Routing</button>
+    </div>
+    <div class="tunnel-editor-panels">
+      <div class="editor-wrap tunnel-editor-panel" id="tunnelConfigPanel" role="tabpanel" aria-labelledby="tunnelConfigTab">
+        <pre class="highlight" id="tunnelEditorHighlight" aria-hidden="true"></pre>
+        <textarea id="tunnelEditorConfig" aria-labelledby="tunnelConfigTab" spellcheck="false" wrap="off"></textarea>
+      </div>
+      <div class="tunnel-editor-routing tunnel-editor-panel" id="tunnelRoutingPanel" role="tabpanel" aria-labelledby="tunnelRoutingTab" inert>
+        <label class="check" id="tunnelEditorBlockField" hidden>
+          <input id="tunnelEditorBlock" type="checkbox">
+          <span id="tunnelEditorBlockLabel">Block untunneled traffic (kill-switch)</span>
+        </label>
+        <h2 class="tunnel-editor-apps-title" id="tunnelEditorAppsTitle">Application routing</h2>
+        <label class="check">
+          <input id="tunnelEditorAppRouting" type="checkbox">
+          <span id="tunnelEditorAppRoutingLabel">Enable app routing</span>
+        </label>
+        <label class="check">
+          <input id="tunnelEditorVPNOnly" type="checkbox">
+          <span id="tunnelEditorVPNOnlyLabel">Selected apps only</span>
+        </label>
+        <div class="app-list" id="tunnelEditorApps"></div>
+        <button class="icon small" id="tunnelEditorAddApp"></button>
+        <p class="row-meta editor-routing-note" id="tunnelEditorAppSummary"></p>
+        <p class="row-meta editor-routing-note" id="tunnelEditorRoutingNote"></p>
+      </div>
+    </div>
   </div>
   <div class="dialog-foot">
+    <p class="muted tunnel-editor-status" id="tunnelEditorStatus" role="status"></p>
     <button data-action="close-tunnel-editor" id="tunnelCancel">—</button>
     <button class="primary" data-action="save-tunnel" id="tunnelSave" disabled>—</button>
   </div>
@@ -3990,10 +4063,24 @@ function showTunnelEditorStatus(message, failed = false) {
   const status = $('tunnelEditorStatus');
   status.textContent = message;
   status.classList.toggle('failed', failed);
+  status.scrollTop = 0;
+  status.tabIndex = status.scrollHeight > status.clientHeight ? 0 : -1;
 }
 
 async function loadTunnelEditor(name) {
   $('tunnelEditorWindow').hidden = false;
+  $('tunnelEditorNameLabel').textContent = t('Name', 'Название');
+  $('tunnelEditorPublicKeyLabel').textContent = t('Public key', 'Открытый ключ');
+  $('tunnelEditorTabs').setAttribute('aria-label', t('Tunnel editor', 'Редактор туннеля'));
+  $('tunnelConfigTab').textContent = t('Configuration', 'Конфигурация');
+  $('tunnelRoutingTab').textContent = t('Routing', 'Маршрутизация');
+  $('tunnelEditorBlockLabel').textContent = t('Block untunneled traffic (kill-switch)', 'Блокировать трафик вне туннеля (kill-switch)');
+  $('tunnelEditorAppsTitle').textContent = t('Application routing', 'Маршрутизация приложений');
+  $('tunnelEditorAppRoutingLabel').textContent = t('Enable app routing', 'Включить маршрутизацию приложений');
+  $('tunnelEditorVPNOnlyLabel').textContent = t('Selected apps only', 'Только выбранные приложения');
+  $('tunnelEditorRoutingNote').textContent = t(
+    'Local subnets are kept from this profile. Individual app switches and shared subnets are managed on the Dashboard.',
+    'Локальные подсети сохраняются из текущего профиля. Отдельные переключатели приложений и общие подсети настраиваются на панели управления.');
   $('tunnelCancel').textContent = t('Cancel', 'Отмена');
   $('tunnelSave').textContent = t('Save', 'Сохранить');
   showTunnelEditorStatus(t('Loading tunnel…', 'Загрузка туннеля…'));
@@ -4026,7 +4113,9 @@ async function loadTunnelEditor(name) {
   };
   renderTunnelEditor();
   showTunnelEditorStatus('');
-  $('tunnelSave').disabled = false;
+  setTunnelEditorBusy(false);
+  const firstField = tunnelEditor.name ? $('tunnelEditorConfig') : $('tunnelEditorName');
+  firstField.focus({preventScroll: true});
 }
 
 async function closeTunnelEditor() {
@@ -4041,34 +4130,42 @@ function setTunnelEditorBusy(busy) {
 }
 
 function renderTunnelEditor() {
-  const body = $('tunnelEditorFields');
-  const nameField = el('label', 'field');
-  nameField.appendChild(el('span', null, t('Name', 'Название')));
-  const name = document.createElement('input');
-  name.type = 'text';
+  const tablist = $('tunnelEditorTabs');
+  const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
+  const selectTab = (button) => {
+    for (const tab of tabs) {
+      const selected = tab === button;
+      tab.classList.toggle('active', selected);
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      $(tab.getAttribute('aria-controls')).inert = !selected;
+    }
+    button.focus({preventScroll: true});
+  };
+  for (const tab of tabs) tab.onclick = () => selectTab(tab);
+  tablist.onkeydown = (event) => {
+    const index = tabs.indexOf(event.target);
+    if (index < 0) return;
+    let next;
+    switch (event.key) {
+      case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
+      case 'ArrowRight': next = (index + 1) % tabs.length; break;
+      case 'Home': next = 0; break;
+      case 'End': next = tabs.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    selectTab(tabs[next]);
+  };
+
+  const name = $('tunnelEditorName');
   name.value = tunnelEditor.newName;
   name.oninput = () => { tunnelEditor.newName = name.value; };
-  nameField.appendChild(name);
-  body.appendChild(nameField);
+  $('tunnelEditorPublicKey').value = tunnelEditor.publicKey || '—';
 
-  const keyField = el('label', 'field');
-  keyField.appendChild(el('span', null, t('Public key', 'Открытый ключ')));
-  const key = document.createElement('input');
-  key.type = 'text';
-  key.value = tunnelEditor.publicKey || '—';
-  key.readOnly = true;
-  keyField.appendChild(key);
-  body.appendChild(keyField);
-
-  const configField = el('label', 'field');
-  configField.appendChild(el('span', null, t('Configuration', 'Конфигурация')));
-  const wrap = el('div', 'editor-wrap');
-  const highlight = el('pre', 'highlight');
-  highlight.setAttribute('aria-hidden', 'true');
-  const config = document.createElement('textarea');
+  const highlight = $('tunnelEditorHighlight');
+  const config = $('tunnelEditorConfig');
   config.value = tunnelEditor.config;
-  config.spellcheck = false;
-  config.wrap = 'off';
   const alignHighlight = () => {
     highlight.style.width = config.clientWidth + 'px';
     highlight.style.height = config.clientHeight + 'px';
@@ -4081,38 +4178,32 @@ function renderTunnelEditor() {
   };
   config.oninput = () => { tunnelEditor.config = config.value; sync(); };
   config.addEventListener('scroll', alignHighlight);
-  wrap.appendChild(highlight);
-  wrap.appendChild(config);
-  configField.appendChild(wrap);
-  body.appendChild(configField);
   new ResizeObserver(alignHighlight).observe(config);
   sync();
 
-  if (tunnelEditor.blockAvailable) {
-    const block = el('label', 'check');
-    const blockBox = document.createElement('input');
-    blockBox.type = 'checkbox';
-    blockBox.checked = tunnelEditor.blockChecked;
-    blockBox.onchange = () => {
-      tunnelEditor.blockChecked = blockBox.checked;
-      tunnelEditor.blockTouched = true;
-    };
-    block.appendChild(blockBox);
-    block.appendChild(document.createTextNode(t('Block untunneled traffic (kill-switch)',
-      'Блокировать трафик вне туннеля (kill-switch)')));
-    body.appendChild(block);
-  }
-
-  const apps = el('div');
-  apps.id = 'tunnelEditorApps';
-  body.appendChild(apps);
+  $('tunnelEditorBlockField').hidden = !tunnelEditor.blockAvailable;
+  const blockBox = $('tunnelEditorBlock');
+  blockBox.checked = tunnelEditor.blockChecked;
+  blockBox.onchange = () => {
+    tunnelEditor.blockChecked = blockBox.checked;
+    tunnelEditor.blockTouched = true;
+  };
+  const routingBox = $('tunnelEditorAppRouting');
+  routingBox.checked = tunnelEditor.routingEnabled;
+  routingBox.onchange = () => {
+    tunnelEditor.routingEnabled = routingBox.checked;
+    renderEditorAppSummary();
+  };
+  const onlyBox = $('tunnelEditorVPNOnly');
+  onlyBox.checked = tunnelEditor.vpnOnly;
+  onlyBox.disabled = !tunnelEditor.vpnOnlyAvailable && !tunnelEditor.vpnOnly;
+  onlyBox.onchange = () => {
+    tunnelEditor.vpnOnly = onlyBox.checked;
+    renderEditorAppSummary();
+  };
+  paintIcon($('tunnelEditorAddApp'), 'plus', t('Add apps…', 'Добавить приложения…')).onclick = pickEditorApps;
+  renderEditorAppSummary();
   renderEditorApps();
-
-  body.appendChild(el('div', 'row-meta', t(
-    'Local subnet choices are kept from the existing profile; shared subnets are managed on the Dashboard.',
-    'Локальные подсети сохраняются из текущего профиля; общие подсети настраиваются на панели управления.')));
-  const firstField = tunnelEditor.name ? config : name;
-  firstField.focus({preventScroll: true});
 }
 
 function highlightConf(text) {
@@ -4140,66 +4231,47 @@ function editorAppName(path) {
 }
 
 function renderEditorApps() {
-  const section = el('div', 'field');
-  section.appendChild(el('span', null, t('Application routing', 'Маршрутизация приложений')));
-
-  const routing = el('label', 'check');
-  const routingBox = document.createElement('input');
-  routingBox.type = 'checkbox';
-  routingBox.checked = tunnelEditor.routingEnabled;
-  routingBox.onchange = () => { tunnelEditor.routingEnabled = routingBox.checked; updateSummary(); };
-  routing.appendChild(routingBox);
-  routing.appendChild(document.createTextNode(t('Enable app routing', 'Маршрутизация приложений')));
-  section.appendChild(routing);
-
-  const only = el('label', 'check');
-  const onlyBox = document.createElement('input');
-  onlyBox.type = 'checkbox';
-  onlyBox.checked = tunnelEditor.vpnOnly;
-  onlyBox.disabled = !tunnelEditor.vpnOnlyAvailable && !tunnelEditor.vpnOnly;
-  onlyBox.onchange = () => { tunnelEditor.vpnOnly = onlyBox.checked; updateSummary(); };
-  only.appendChild(onlyBox);
-  only.appendChild(document.createTextNode(t('Selected apps only', 'Только выбранные приложения')));
-  section.appendChild(only);
-
-  const list = el('div', 'app-list');
+  const list = $('tunnelEditorApps');
+  const panel = $('tunnelRoutingPanel');
+  const scroll = panel.scrollTop;
+  list.replaceChildren();
   if (tunnelEditor.apps.length === 0) {
-    list.appendChild(el('div', 'row-meta', t('No applications selected.', 'Приложения не выбраны.')));
+    list.appendChild(el('div', 'app-empty', t('No applications selected.', 'Приложения не выбраны.')));
   }
   tunnelEditor.apps.forEach((path, index) => {
     const row = el('div', 'row');
     const main = el('div', 'row-main');
-    main.appendChild(el('div', 'row-name', editorAppName(path)));
+    const name = editorAppName(path);
+    main.title = path;
+    main.appendChild(el('div', 'row-name', name));
     main.appendChild(el('div', 'row-meta', path));
     row.appendChild(main);
-    const remove = iconButton('trash', t('Remove', 'Удалить'), 'small danger');
+    const remove = iconButton('trash', t(`Remove ${name}`, `Удалить ${name}`), 'small danger');
     remove.onclick = () => {
       tunnelEditor.apps.splice(index, 1);
       renderEditorApps();
+      const next = list.querySelectorAll('button')[index] || $('tunnelEditorAddApp');
+      next.focus();
     };
     row.appendChild(remove);
     list.appendChild(row);
   });
-  section.appendChild(list);
+  panel.scrollTop = scroll;
+}
 
-  const add = iconButton('plus', t('Add apps…', 'Добавить приложения…'), 'small');
-  add.onclick = pickEditorApps;
-  section.appendChild(add);
-
-  const summary = el('div', 'row-meta');
-  const updateSummary = () => {
-    summary.textContent = tunnelEditor.routingEnabled
-      ? (tunnelEditor.vpnOnly
-        ? t('Listed apps use the VPN; everything else connects directly. Individual app switches and shared subnets are managed on the Dashboard.',
-          'Приложения из списка идут через VPN, остальные — напрямую. Отдельные переключатели приложений и общие подсети настраиваются на панели управления.')
-        : t('Listed apps connect directly; everything else uses the VPN. Individual app switches and shared subnets are managed on the Dashboard.',
-          'Приложения из списка идут напрямую, остальные — через VPN. Отдельные переключатели приложений и общие подсети настраиваются на панели управления.'))
-      : t('App routing is off. The list is saved with this tunnel.',
-        'Маршрутизация приложений выключена. Список сохраняется вместе с туннелем.');
-  };
-  updateSummary();
-  section.appendChild(summary);
-  $('tunnelEditorApps').replaceChildren(section);
+function renderEditorAppSummary() {
+  let summary;
+  if (!tunnelEditor.routingEnabled) {
+    summary = t('App routing is off. The list is saved with this tunnel.',
+      'Маршрутизация приложений выключена. Список сохраняется вместе с туннелем.');
+  } else if (tunnelEditor.vpnOnly) {
+    summary = t('Listed apps use the VPN; everything else connects directly.',
+      'Приложения из списка идут через VPN, остальные — напрямую.');
+  } else {
+    summary = t('Listed apps connect directly; everything else uses the VPN.',
+      'Приложения из списка идут напрямую, остальные — через VPN.');
+  }
+  $('tunnelEditorAppSummary').textContent = summary;
 }
 
 async function pickEditorApps() {
@@ -4225,11 +4297,13 @@ async function pickEditorApps() {
     showTunnelEditorStatus(err.message, true);
   } finally {
     setTunnelEditorBusy(false);
+    $('tunnelEditorAddApp').focus();
   }
 }
 
 async function saveTunnelEditor() {
   if (!tunnelEditor || tunnelEditor.busy) return;
+  const focused = document.activeElement;
   setTunnelEditorBusy(true);
   showTunnelEditorStatus(t('Saving tunnel…', 'Сохранение туннеля…'));
   try {
@@ -4254,6 +4328,7 @@ async function saveTunnelEditor() {
     showTunnelEditorStatus(err.message, true);
   } finally {
     setTunnelEditorBusy(false);
+    focused?.focus({preventScroll: true});
   }
 }
 
