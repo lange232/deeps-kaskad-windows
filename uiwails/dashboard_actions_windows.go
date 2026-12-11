@@ -69,13 +69,13 @@ import (
 //	POST /api/panel/signin           {server, email, password}         -> State
 //	POST /api/panel/signout          {}                                -> State
 //	POST /api/panel/setup            {}                                -> State
-//	GET  /api/about                  -> {details, update?}
+//	GET  /api/about                  -> {version, wintun, go, os, arch, update?}
 //	POST /api/about/open             {} (opens the About window)      -> 204
 //	GET  /api/about/update           -> version.Update
 //	POST /api/about/release          {tag, installer}                 -> 204 (opens GitHub)
 //	POST /api/about/install          {tag}                            -> 204 (starts a background MSI download)
 //	GET  /api/about/install/state    -> {phase, tag?, downloaded?, total?, error?}
-//	POST /api/about/install/cancel   {}                               -> 204 (cancels the download)
+//	POST /api/about/install/cancel   {tag?}                           -> 204 (cancels the download)
 //	POST /api/about/install/run      {tag}                            -> 204 (starts Windows Installer)
 //
 // Operations that need the user's consent ask with a native Wails dialog from

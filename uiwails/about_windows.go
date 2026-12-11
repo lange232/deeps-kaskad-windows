@@ -5,7 +5,6 @@ package uiwails
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -98,17 +97,25 @@ func (host *dashboardHost) handleAbout(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	details := fmt.Sprintf(ktext("App version: %s\nWintun version: %s\nGo version: %s\nOperating system: %s\nArchitecture: %s",
-		"Версия приложения: %s\nВерсия Wintun: %s\nВерсия Go: %s\nОперационная система: %s\nАрхитектура: %s"),
-		version.Number, version.WintunVersion(), strings.TrimPrefix(runtime.Version(), "go"), version.OsName(), version.Arch())
 	host.mu.Lock()
 	update := host.update
 	host.mu.Unlock()
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, struct {
-		Details string          `json:"details"`
+		Version string          `json:"version"`
+		Wintun  string          `json:"wintun"`
+		Go      string          `json:"go"`
+		OS      string          `json:"os"`
+		Arch    string          `json:"arch"`
 		Update  *version.Update `json:"update,omitempty"`
-	}{Details: details, Update: update})
+	}{
+		Version: version.Number,
+		Wintun:  version.WintunVersion(),
+		Go:      strings.TrimPrefix(runtime.Version(), "go"),
+		OS:      version.OsName(),
+		Arch:    version.Arch(),
+		Update:  update,
+	})
 }
 
 func (host *dashboardHost) handleAboutUpdate(w http.ResponseWriter, r *http.Request) {
@@ -237,7 +244,7 @@ func (host *dashboardHost) handleAboutInstall(w http.ResponseWriter, r *http.Req
 
 // downloadInstall fetches and verifies the MSI in the background so the
 // About window stays responsive and shows progress. Closing the window does
-// not cancel it; DELETE /api/about/install/cancel does.
+// not cancel it; POST /api/about/install/cancel does.
 func (host *dashboardHost) downloadInstall(job *installJob, ctx context.Context) {
 	path, err := version.DownloadInstallerProgress(ctx, job.tag, func(done, total int64) {
 		host.installMu.Lock()
@@ -316,11 +323,17 @@ func (host *dashboardHost) handleAboutInstallState(w http.ResponseWriter, r *htt
 }
 
 func (host *dashboardHost) handleAboutInstallCancel(w http.ResponseWriter, r *http.Request) {
-	var body struct{}
+	var body struct {
+		Tag string `json:"tag"`
+	}
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	host.stopInstall()
+	host.installMu.Lock()
+	defer host.installMu.Unlock()
+	if job := host.installJob; job != nil && (body.Tag == "" || job.tag == body.Tag) {
+		host.stopInstallLocked()
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
