@@ -26,6 +26,10 @@ const (
 	trayRefreshInterval = 5 * time.Second
 	trayRetryInterval   = 5 * time.Second
 	trayWatchInterval   = 30 * time.Second
+	// trayReassertTicks re-sends the icon about once a minute. The shell can
+	// lose or misdraw a registered icon without telling us (notably around
+	// logon); nothing else can put our pixels back.
+	trayReassertTicks = 12
 )
 
 // ktext returns the string for the interface language. The language lookup hits
@@ -82,6 +86,7 @@ type trayController struct {
 	lastTip     string
 	lastIcon    string
 	lastEnabled bool
+	reassert    bool
 	// lastErrName and lastErr remember the most recent tunnel failure so the
 	// tray can show the error icon while the failed tunnel stays selected.
 	lastErrName string
@@ -253,11 +258,18 @@ func (tray *trayController) stop() {
 func (tray *trayController) loop() {
 	ticker := time.NewTicker(trayRefreshInterval)
 	defer ticker.Stop()
+	ticks := 0
 	for {
 		select {
 		case <-tray.done:
 			return
 		case <-ticker.C:
+			ticks++
+			if ticks%trayReassertTicks == 0 {
+				tray.mu.Lock()
+				tray.reassert = true
+				tray.mu.Unlock()
+			}
 		case <-tray.signal:
 		}
 		tray.update()
@@ -296,10 +308,14 @@ func (tray *trayController) apply(name string, tunnelState, globalState manager.
 		tray.lastTip = tip
 	}
 
-	if key, image := trayIcon(name, tunnelState, globalState, tray.lastErrName, tray.lastErr); key != tray.lastIcon {
+	if key, image := trayIcon(name, tunnelState, globalState, tray.lastErrName, tray.lastErr); key != tray.lastIcon || tray.reassert {
 		tray.tray.SetIcon(image)
+		if key != tray.lastIcon {
+			tray.logger.Info("tray icon set", "icon", key)
+		}
 		tray.lastIcon = key
 	}
+	tray.reassert = false
 
 	label := ktext("No primary tunnel", "Основной туннель не выбран")
 	enabled := false

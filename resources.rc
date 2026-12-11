@@ -12,6 +12,9 @@
 
 LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST manifest.xml
+// Icon group 3 lets Wails fall back to the product logo instead of its
+// built-in placeholder when the shell is not ready yet at logon.
+3 ICON ui/icon/deeps-kaskad.ico
 6 ICON ui/icon/deeps-kaskad.ico
 8 ICON ui/icon/dot.ico
 
