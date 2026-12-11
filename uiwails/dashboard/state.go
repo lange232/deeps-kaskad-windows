@@ -32,6 +32,7 @@ type Problem struct {
 type State struct {
 	Revision  uint64 `json:"revision"`
 	Language  string `json:"language"`
+	Version   string `json:"version"`
 	Mode      string `json:"mode"`
 	SignedIn  bool   `json:"signedIn"`
 	Email     string `json:"email,omitempty"`

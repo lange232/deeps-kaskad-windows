@@ -531,6 +531,7 @@ func (host *dashboardHost) snapshot() dashboard.State {
 	state := dashboard.State{
 		Revision:      host.revision,
 		Language:      host.language(),
+		Version:       version.Number,
 		SignedIn:      host.client != nil,
 		Email:         host.settings.Email,
 		Server:        host.settings.Server,
