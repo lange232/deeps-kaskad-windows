@@ -295,38 +295,38 @@ if (isTunnelEditorWindow) {
     height: var(--ui-control-sm); padding: 0 9px;
     border-radius: var(--ui-radius-sm); font-size: var(--ui-fs-xs);
   }
-  /* Boolean controls use the panel switch: 24x16 track, 12px square thumb. */
   button.toggle {
     position: relative; flex: none;
-    width: 24px; min-width: 24px; height: 16px; padding: 0;
+    width: 32px; height: 18px; padding: 0;
     border-radius: var(--ui-radius-sm);
-    background:
-      linear-gradient(180deg, var(--ui-a-light-0) 0%, var(--ui-a-light-20) 100%),
-      var(--ui-bg-layer-4);
-    box-shadow: inset 0 1px 2px 0 var(--ui-a-light-0), inset 0 0 0 0.5px var(--ui-a-light-16);
-    font-size: 0; color: transparent;
+    background: var(--ui-bg-layer-4);
+    box-shadow: inset 0 0 0 1px var(--ui-border-strong);
   }
   button.toggle::before {
     content: "";
-    position: absolute; left: 2px; top: 2px;
+    position: absolute; left: 3px; top: 3px;
     width: 12px; height: 12px;
-    border-radius: var(--ui-radius-xs);
-    border: 0.5px solid var(--ui-a-light-20);
-    background:
-      linear-gradient(180deg, var(--ui-a-light-20) 0%, var(--ui-a-light-0) 100%),
-      var(--ui-grey-200);
-    box-shadow: var(--ui-shadow-elements);
-    transition: transform 90ms ease-out, background 90ms;
+    border-radius: var(--ui-radius-xs); background: var(--ui-text-contrast);
   }
-  button.toggle.on {
-    background: var(--ui-bg-accent);
-    background-image: none;
-    box-shadow: inset 0 2px 2px 0 var(--ui-a-dark-10), inset 0 0 0 0.5px var(--ui-a-dark-20);
+  button.toggle:is([aria-checked="true"], [aria-pressed="true"]) {
+    background-color: var(--ui-state-success-border);
   }
-  button.toggle.on::before { transform: translateX(8px); background: var(--ui-grey-100); }
-  button.toggle.on:hover:not(:disabled) { background-image: none; }
+  button.toggle:is([aria-checked="true"], [aria-pressed="true"])::before { transform: translateX(14px); }
+  button.toggle[aria-pressed="mixed"] { background-color: var(--ui-brand-accent); }
+  button.toggle[aria-pressed="mixed"]::before {
+    transform: translateX(7px);
+    background: linear-gradient(var(--ui-brand-accent), var(--ui-brand-accent)) center / 6px 2px no-repeat,
+      var(--ui-text-inverse);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    button.toggle::before { transition: transform 90ms ease-out; }
+  }
   button.toggle::after { content: ""; position: absolute; inset: -6px -4px; }
-  button.toggle:disabled { opacity: 0.4; }
+  .toggle-pending {
+    position: absolute; top: -3px; right: -3px; width: 8px; height: 8px;
+    border: 1px solid var(--ui-bg-layer-1); border-radius: var(--ui-radius-full);
+    background: var(--ui-state-progress-fg);
+  }
 
   /* Icon-only actions keep the compact height and carry a tooltip. */
   button.icon { width: var(--ui-control-sm); min-width: var(--ui-control-sm); padding: 0; }
@@ -447,15 +447,26 @@ if (isTunnelEditorWindow) {
   .app-drop-gap { border: 1.5px dashed var(--ui-border-focus); border-radius: var(--ui-radius-lg); }
   /* Application groups: a header row and indented members. */
   .group-row { background: var(--ui-bg-layer-2); }
-  .group-row .row-name { display: flex; align-items: center; gap: 8px; }
-  .group-row .row-main { cursor: pointer; }
-  .group-chevron svg { transition: transform 120ms ease; }
-  .group-chevron.open svg { transform: rotate(90deg); }
+  .group-row .row-name { display: flex; align-items: center; gap: 6px; }
+  .group-row .row-main[data-action] { cursor: pointer; }
+  .group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .group-count {
-    color: var(--ui-text-muted); font-size: var(--ui-fs-xs);
-    font-weight: var(--ui-fw-regular);
+    flex: none; padding: 0 5px; border-radius: var(--ui-radius-sm);
+    background: var(--ui-bg-base); color: var(--ui-text-muted);
+    font-size: var(--ui-fs-2xs); line-height: var(--ui-lh-tight); font-variant-numeric: tabular-nums;
   }
-  .group-members { display: flex; flex-direction: column; margin-left: 12px; border-left: 1px solid var(--ui-border-muted); }
+  .group-chevron[aria-expanded="true"] { color: var(--ui-brand-accent); }
+  .group-chevron[aria-expanded="true"] svg { transform: rotate(90deg); }
+  @media (prefers-reduced-motion: no-preference) {
+    .group-chevron svg { transition: transform 120ms ease; }
+  }
+  .group-state {
+    flex: none; width: 72px; text-align: right;
+    color: var(--ui-text-muted); font-size: var(--ui-fs-xs); white-space: nowrap;
+  }
+  .group-state.on { color: var(--ui-state-success-fg); }
+  .group-state.mixed { color: var(--ui-brand-accent); }
+  .group-members { display: flex; flex-direction: column; margin-left: 12px; border-left: 1px solid var(--ui-border-strong); }
   .group-members > .row { padding-left: 10px; }
   .group-members > .row:last-child { border-bottom: 1px solid var(--ui-border-muted); }
   /* Rare actions stay out of the way until the row is used. The reserved
@@ -1317,6 +1328,32 @@ function paintIcon(button, name, label) {
 function iconButton(name, label, classes) {
   const button = el('button', 'icon' + (classes ? ' ' + classes : ''));
   return paintIcon(button, name, label);
+}
+
+function toggleStateText(value) {
+  if (value === 'mixed') return t('Mixed', 'Частично');
+  return value ? t('On', 'Вкл.') : t('Off', 'Выкл.');
+}
+
+function toggleButton(action, label, value, {disabled = false, group = false, pending = false} = {}) {
+  const button = el('button', 'toggle');
+  button.type = 'button';
+  button.dataset.action = action;
+  button.disabled = disabled;
+  // A group is a pressed button: the switch role has no mixed state.
+  if (!group) button.setAttribute('role', 'switch');
+  button.setAttribute(group ? 'aria-pressed' : 'aria-checked', value === 'mixed' ? value : String(!!value));
+  button.setAttribute('aria-label', label);
+  button.title = label + ' · ' + toggleStateText(value);
+  if (pending) {
+    const change = t('Pending change', 'Будет изменено');
+    const marker = el('span', 'toggle-pending');
+    marker.setAttribute('aria-hidden', 'true');
+    button.appendChild(marker);
+    button.title += ' · ' + change;
+    button.setAttribute('aria-description', change);
+  }
+  return button;
 }
 
 function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
@@ -2871,14 +2908,8 @@ function renderDevices(data) {
 
     // Actions live in their own row and appear for the chosen device only.
     const actions = el('div', 'row device-actions');
-    const toggle = el('button', 'small toggle' + (device.enabled ? ' on' : ''),
-      device.enabled ? t('On', 'Вкл.') : t('Off', 'Выкл.'));
-    toggle.dataset.action = 'toggle-device';
+    const toggle = toggleButton('toggle-device', t('Device: ', 'Устройство: ') + device.name, device.enabled);
     toggle.dataset.id = String(device.id);
-    toggle.title = device.enabled ? t('Turn off the device', 'Выключить устройство')
-      : t('Turn on the device', 'Включить устройство');
-    toggle.setAttribute('aria-label', toggle.title);
-    toggle.setAttribute('aria-pressed', device.enabled ? 'true' : 'false');
     const exits = el('button', 'small', t('Internet exits…', 'Интернет-выходы…'));
     exits.dataset.action = 'device-exits';
     exits.dataset.id = String(device.id);
@@ -3334,11 +3365,11 @@ function renderSubnets() {
     main.appendChild(el('div', 'row-name', row.name));
     main.appendChild(el('div', 'row-meta', row.routes));
     item.appendChild(main);
-    if (row.changed) item.appendChild(el('span', 'tag warn', t('Pending', 'Будет изменено')));
-    const toggle = el('button', 'small toggle' + (row.enabled ? ' on' : ''), row.enabled ? t('On', 'Вкл.') : t('Off', 'Выкл.'));
-    toggle.dataset.action = 'toggle-subnet';
+    const toggle = toggleButton('toggle-subnet', row.name || row.routes || t('Subnet', 'Подсеть'), row.enabled, {
+      disabled: busy() || !state.subnets.editable,
+      pending: row.changed,
+    });
     toggle.dataset.id = String(row.id);
-    toggle.disabled = busy() || !state.subnets.editable;
     item.appendChild(toggle);
     body.appendChild(item);
   }
@@ -3363,16 +3394,16 @@ function renderRoutes() {
       item.appendChild(image);
     }
     const main = el('div', 'row-main');
-    main.appendChild(el('div', 'row-name', routeName(row)));
+    const name = routeName(row);
+    main.appendChild(el('div', 'row-name', name));
     main.appendChild(el('div', 'row-meta', routeMeta(row)));
     item.appendChild(main);
     if (row.shareApps) item.appendChild(el('span', 'tag blue', t('All apps', 'Все приложения')));
     if (row.unavailable) item.appendChild(el('span', 'tag warn', t('Unavailable', 'Недоступен')));
-    const toggle = el('button', 'small toggle' + (row.enabled ? ' on' : ''), row.enabled ? t('On', 'Вкл.') : t('Off', 'Выкл.'));
-    toggle.dataset.action = row.kind === 'full' ? 'toggle-split' : row.kind === 'preset' ? 'toggle-preset' : 'toggle-custom';
+    const action = row.kind === 'full' ? 'toggle-split' : row.kind === 'preset' ? 'toggle-preset' : 'toggle-custom';
+    const toggle = toggleButton(action, name, row.enabled, {disabled: busy() || !state.routes.editable});
     if (row.kind === 'preset') toggle.dataset.id = row.presetId;
     if (row.kind === 'custom') toggle.dataset.index = String(row.index);
-    toggle.disabled = busy() || !state.routes.editable;
     item.appendChild(toggle);
     body.appendChild(item);
   }
@@ -3436,25 +3467,25 @@ function renderApps() {
 
   const controls = el('div', 'row');
   const routing = el('div', 'row-main');
-  routing.appendChild(el('div', 'row-name', t('Enable app routing', 'Маршрутизация приложений')));
+  const routingLabel = t('Enable app routing', 'Маршрутизация приложений');
+  routing.appendChild(el('div', 'row-name', routingLabel));
   controls.appendChild(routing);
-  const routingToggle = el('button', 'small toggle' + (state.apps.routingEnabled ? ' on' : ''), state.apps.routingEnabled ? t('On', 'Вкл.') : t('Off', 'Выкл.'));
-  routingToggle.dataset.action = 'toggle-app-routing';
-  routingToggle.disabled = busy() || !state.apps.editable;
-  controls.appendChild(routingToggle);
+  controls.appendChild(toggleButton('toggle-app-routing', routingLabel, state.apps.routingEnabled, {
+    disabled: busy() || !state.apps.editable,
+  }));
   body.appendChild(controls);
 
   const mode = el('div', 'row');
   const modeMain = el('div', 'row-main');
-  modeMain.appendChild(el('div', 'row-name', t('Selected apps only', 'Только выбранные приложения')));
+  const modeLabel = t('Selected apps only', 'Только выбранные приложения');
+  modeMain.appendChild(el('div', 'row-name', modeLabel));
   if (!state.apps.vpnOnlyAvailable && !state.apps.vpnOnly) {
     modeMain.appendChild(el('div', 'row-meta', t('The experimental driver is not available.', 'Экспериментальный драйвер недоступен.')));
   }
   mode.appendChild(modeMain);
-  const modeToggle = el('button', 'small toggle' + (state.apps.vpnOnly ? ' on' : ''), state.apps.vpnOnly ? t('On', 'Вкл.') : t('Off', 'Выкл.'));
-  modeToggle.dataset.action = 'toggle-app-mode';
-  modeToggle.disabled = busy() || !state.apps.editable || (!state.apps.vpnOnlyAvailable && !state.apps.vpnOnly);
-  mode.appendChild(modeToggle);
+  mode.appendChild(toggleButton('toggle-app-mode', modeLabel, state.apps.vpnOnly, {
+    disabled: busy() || !state.apps.editable || (!state.apps.vpnOnlyAvailable && !state.apps.vpnOnly),
+  }));
   body.appendChild(mode);
 
   if (!state.apps.loaded) return;
@@ -3470,12 +3501,13 @@ function renderApps() {
     if (row.group && members.has(row.group)) members.get(row.group).push(row);
     else loose.push(row);
   }
-  for (const group of groups) {
+  for (const [index, group] of groups.entries()) {
     const list = members.get(group.name);
-    const expanded = expandedGroups.has(group.name);
-    body.appendChild(renderAppGroup(group, list, expanded));
-    if (expanded && list.length > 0) {
+    const membersID = list.length && expandedGroups.has(group.name) ? 'appGroupMembers-' + index : '';
+    body.appendChild(renderAppGroup(group, list, membersID));
+    if (membersID) {
       const wrap = el('div', 'group-members');
+      wrap.id = membersID;
       for (const row of list) appendAppRow(wrap, row);
       body.appendChild(wrap);
     }
@@ -3498,14 +3530,15 @@ function renderApps() {
 // renderAppGroup draws the master row of one group: its name, the number of
 // member applications and one switch for all of them. The chevron expands the
 // members; groups start collapsed.
-function renderAppGroup(group, members, expanded) {
+function renderAppGroup(group, members, membersID) {
   const item = el('div', 'row group-row');
-  const chevron = iconButton('chevron', expanded
-    ? t('Collapse group', 'Свернуть группу') : t('Expand group', 'Развернуть группу'),
-    'small group-chevron' + (expanded ? ' open' : ''));
+  const expandLabel = membersID ? t('Collapse group: ', 'Свернуть группу: ') : t('Expand group: ', 'Развернуть группу: ');
+  const chevron = iconButton('chevron', expandLabel + group.name, 'small group-chevron');
   chevron.dataset.action = 'toggle-group-expand';
   chevron.dataset.name = group.name;
   chevron.disabled = members.length === 0;
+  chevron.setAttribute('aria-expanded', String(!!membersID));
+  if (membersID) chevron.setAttribute('aria-controls', membersID);
   item.appendChild(chevron);
 
   const main = el('div', 'row-main');
@@ -3514,7 +3547,9 @@ function renderAppGroup(group, members, expanded) {
     main.dataset.name = group.name;
   }
   const name = el('div', 'row-name');
-  name.appendChild(document.createTextNode(group.name));
+  const groupName = el('span', 'group-name', group.name);
+  groupName.title = group.name;
+  name.appendChild(groupName);
   name.appendChild(el('span', 'group-count', String(members.length)));
   main.appendChild(name);
   const on = members.filter((row) => row.enabled).length;
@@ -3525,13 +3560,19 @@ function renderAppGroup(group, members, expanded) {
 
   const actions = el('div', 'row-actions');
   const allOn = members.length > 0 && on === members.length;
-  const toggle = el('button', 'small toggle' + (allOn ? ' on' : ''),
-    allOn ? t('On', 'Вкл.') : on > 0 ? t('Mixed', 'Частично') : t('Off', 'Выкл.'));
-  toggle.dataset.action = 'toggle-group';
+  const value = on > 0 && !allOn ? 'mixed' : allOn;
+  const status = el('span', 'group-state', toggleStateText(value));
+  status.classList.toggle('on', allOn);
+  status.classList.toggle('mixed', value === 'mixed');
+  status.setAttribute('aria-hidden', 'true');
+  const toggle = toggleButton('toggle-group', t('App group: ', 'Группа приложений: ') + group.name, value, {
+    disabled: busy() || !state.apps.editable || members.length === 0,
+    group: true,
+    pending: members.some(row => row.changed),
+  });
   toggle.dataset.name = group.name;
   toggle.dataset.enabled = allOn ? '0' : '1';
-  toggle.disabled = busy() || !state.apps.editable || members.length === 0;
-  actions.append(appRowMenuButton(group.name, {name: group.name}), toggle);
+  actions.append(status, appRowMenuButton(group.name, {name: group.name}), toggle);
   item.appendChild(actions);
   return item;
 }
@@ -3548,13 +3589,13 @@ function appendAppRow(container, row) {
   main.appendChild(el('div', 'row-name', row.name));
   main.appendChild(el('div', 'row-meta', row.path));
   item.appendChild(main);
-  if (row.changed) item.appendChild(el('span', 'tag warn', t('Pending', 'Будет изменено')));
   const actions = el('div', 'row-actions');
-  const toggle = el('button', 'small toggle' + (row.enabled ? ' on' : ''), row.enabled ? t('On', 'Вкл.') : t('Off', 'Выкл.'));
-  toggle.dataset.action = 'toggle-app';
+  const toggle = toggleButton('toggle-app', row.name, row.enabled, {
+    disabled: busy() || !state.apps.editable,
+    pending: row.changed,
+  });
   toggle.dataset.path = row.path;
   toggle.dataset.enabled = row.enabled ? '0' : '1';
-  toggle.disabled = busy() || !state.apps.editable;
   actions.append(appRowMenuButton(row.name, {path: row.path}), toggle);
   item.appendChild(actions);
   // Keep this inside the WebView; composition hosting may not deliver HTML drag events.
