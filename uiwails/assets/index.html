@@ -1009,6 +1009,9 @@ if (isTunnelEditorWindow) {
   @media (max-width: 860px) {
     .sidebar { display: none; }
     .narrow-controls-slot { display: block; min-width: 0; }
+    /* The devices header keeps the account button; switching tunnels lives
+       on the dashboard and in Advanced. */
+    #devicesControls #tunnelSelect { display: none; }
     .secondary-controls-slot { flex: 0 1 232px; max-width: 42%; }
     .narrow-controls { display: flex; align-items: center; gap: 8px; }
     #tunnelSelect { flex: 1; width: 0; min-width: 0; background-color: var(--ui-bg-layer-2); text-overflow: ellipsis; }
@@ -1052,7 +1055,7 @@ if (isTunnelEditorWindow) {
   <div class="window-drag" id="windowDrag" aria-hidden="true"></div>
   <div class="window-update-slot" id="windowUpdateSlot">
     <button class="window-update" id="windowUpdate" hidden>
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 11V2.5m-4 4 4-4 4 4M3 10v3.5h10V10"/></svg>
+      <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M9 3.5v7.75M5.75 8 9 11.25 12.25 8M4.5 14.5h9" fill="none" stroke="#F5B58D" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
   </div>
   <div class="window-controls" id="windowControls" hidden>
