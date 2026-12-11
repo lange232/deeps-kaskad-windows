@@ -294,6 +294,9 @@ func (host *dashboardHost) handlePrimary(w http.ResponseWriter, r *http.Request)
 		}
 		host.primaryView = host.primaryViews[selected]
 		delete(host.primaryViews, selected)
+		if host.local != nil {
+			host.localState = host.tunnelStates[strings.ToLower(host.local.Name)]
+		}
 		host.primaryRevision++
 		host.primaryLoading = host.local == nil && (selected.name != "" || selected.key != "")
 		host.subnetsPending = false
@@ -362,16 +365,13 @@ func (host *dashboardHost) handleTunnel(w http.ResponseWriter, r *http.Request) 
 		if err == nil {
 			err = tunnel.SetRunningForKey(key, start)
 		}
-		state, stateErr := tunnel.State()
 		host.mu.Lock()
 		host.busy = ""
-		if stateErr == nil {
-			host.localState = state
-		}
 		if err != nil {
 			host.problems = []dashboard.Problem{localizeProblem(err)}
 		}
 		host.mu.Unlock()
+		host.refreshLocal()
 	}()
 	writeState(w, host)
 }
@@ -1003,13 +1003,8 @@ func (host *dashboardHost) startRouteApplyLocked(restart bool) bool {
 		if restarted {
 			applyErr = errors.Join(applyErr, waitForTunnelStart(ctx, tunnel))
 		}
-		state, stateErr := tunnel.State()
-
 		host.mu.Lock()
 		host.busy = ""
-		if stateErr == nil {
-			host.localState = state
-		}
 		if !host.identityLocked(client, own.ID, key) {
 			host.routeErr = manager.ErrProfileIdentity
 			host.mu.Unlock()

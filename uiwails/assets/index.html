@@ -429,6 +429,7 @@ if (isTunnelEditorWindow) {
   h1 { font-size: var(--ui-fs-xl); line-height: 1.2; font-weight: var(--ui-fw-bold); letter-spacing: -0.02em; margin: 0 0 8px; }
   .status { display: flex; align-items: center; gap: 8px; }
   .status-main { font-size: var(--ui-fs-sm); font-weight: var(--ui-fw-medium); }
+  #statusText { min-inline-size: 19ch; }
   .meta { color: var(--ui-text-muted); font-size: var(--ui-fs-xs); margin-top: 4px; }
   .note { color: var(--ui-text-accent); font-size: var(--ui-fs-xs); margin-top: 6px; }
   .hero-actions { display: flex; flex-direction: column; gap: 8px; min-width: 200px; }
@@ -634,6 +635,7 @@ if (isTunnelEditorWindow) {
     font-weight: var(--ui-fw-regular); line-height: var(--ui-lh-tight);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
+  .status-error { color: var(--ui-state-danger-fg); }
   .row-actions { display: flex; align-items: center; gap: 6px; flex: none; }
   .row.dragging { opacity: 0.5; }
   .row.drop-before { box-shadow: inset 0 2px 0 var(--ui-border-focus); }
@@ -905,6 +907,7 @@ if (isTunnelEditorWindow) {
   .detail-grid dt { color: var(--ui-text-muted); }
   .detail-grid dd { margin: 0; overflow-wrap: anywhere; }
   .detail-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 14px; }
+  .detail-actions [data-action="advanced-connect"] { min-inline-size: 18ch; }
   #advDriverBody { padding: 12px; gap: 4px; }
   #advDriverBody .detail-actions { margin-top: 10px; }
   #advLog {
@@ -1113,7 +1116,7 @@ if (isTunnelEditorWindow) {
           </div>
         </div>
         <div class="hero-details">
-          <div class="status"><span class="dot" id="statusDot"></span><span class="status-main" id="statusText">—</span><button class="icon quiet" id="refreshBtn" aria-label="Refresh">—</button></div>
+          <div class="status"><span class="dot" id="statusDot" aria-hidden="true"></span><span class="status-main" id="statusText" role="status">—</span><button class="icon quiet" id="refreshBtn" aria-label="Refresh">—</button></div>
           <div class="meta" id="exitSummary"></div>
           <div class="meta" id="handshake"></div>
           <div class="note" id="primaryNote"></div>
@@ -1488,11 +1491,12 @@ function run(action) {
 
 function statusText(token) {
   switch (token) {
-    case 'connected': return t('VPN connected', 'VPN подключён');
+    case 'connected': return t('Connected', 'Подключено');
     case 'connecting': return t('Connecting…', 'Подключение…');
     case 'disconnecting': return t('Disconnecting…', 'Отключение…');
-    case 'disconnected': return t('VPN disconnected', 'VPN отключён');
-    default: return t('VPN status unavailable', 'Статус VPN недоступен');
+    case 'disconnected': return t('Disconnected', 'Отключено');
+    case 'error': return t('Connection error', 'Ошибка соединения');
+    default: return t('Status unavailable', 'Статус недоступен');
   }
 }
 
@@ -1539,7 +1543,12 @@ function busy() { return !!state.busy; }
 function stateDotClass(token) {
   if (token === 'connected') return 'on';
   if (token === 'connecting' || token === 'disconnecting') return 'progress';
+  if (token === 'error') return 'down';
   return '';
+}
+
+function tunnelDisplayState(tunnel) {
+  return tunnel.failed ? 'error' : tunnel.state;
 }
 
 function renderNav() {
@@ -1569,8 +1578,10 @@ function renderNav() {
     button.dataset.action = 'sidebar-tunnel';
     button.dataset.name = tunnel.name;
     button.dataset.own = tunnel.own ? '1' : '0';
-    button.title = tunnel.name;
-    button.appendChild(el('span', 'dot ' + stateDotClass(tunnel.state)));
+    const token = tunnelDisplayState(tunnel);
+    button.title = tunnel.name + ' · ' + statusText(token);
+    button.setAttribute('aria-label', button.title);
+    button.appendChild(el('span', 'dot ' + stateDotClass(token)));
     button.appendChild(el('span', 'name', tunnel.name));
     host.appendChild(button);
   }
@@ -1868,7 +1879,7 @@ function renderAdvanced() {
     state.language, state.busy, state.isAdmin, state.primary.loading,
     advanced.notice, advanced.driver,
     current0 ? {
-      name: current0.name, state: current0.state, own: current0.own, primary: current0.primary,
+      name: current0.name, state: current0.state, failed: current0.failed, own: current0.own, primary: current0.primary,
       endpoint: current0.endpoint, addresses: current0.addresses, dns: current0.dns,
       allowedIps: current0.allowedIps, canConnect: current0.canConnect,
       canDelete: current0.canDelete,
@@ -1911,11 +1922,12 @@ function renderAdvanced() {
       : t('No primary tunnel.', 'Основной туннель не выбран.');
     details.appendChild(el('div', 'empty', text));
   } else {
+    const token = tunnelDisplayState(current);
     const header = el('div', 'status');
-    header.appendChild(el('span', 'dot ' + stateDotClass(current.state)));
+    header.appendChild(el('span', 'dot ' + stateDotClass(token)));
     header.appendChild(el('span', 'status-main', current.name));
     details.appendChild(header);
-    details.appendChild(el('div', 'row-meta', statusText(current.state)));
+    details.appendChild(el('div', 'row-meta' + (token === 'error' ? ' status-error' : ''), statusText(token)));
 
     const grid = el('dl', 'detail-grid');
     grid.style.marginTop = '12px';
@@ -1928,9 +1940,10 @@ function renderAdvanced() {
     details.appendChild(grid);
 
     const actions = el('div', 'detail-actions');
-    const running = current.state === 'connected' || current.state === 'connecting';
-    const connect = el('button', current.state === 'connected' ? 'primary small' : 'small',
-      running ? t('Disconnect', 'Отключить') : t('Connect', 'Подключить'));
+    const running = current.state === 'connected';
+    const changing = current.state === 'connecting' || current.state === 'disconnecting';
+    const label = changing ? statusText(current.state) : running ? t('Disconnect', 'Отключить') : t('Connect', 'Подключить');
+    const connect = el('button', running ? 'primary small' : 'small', label);
     connect.dataset.action = 'advanced-connect';
     connect.dataset.name = current.name;
     connect.dataset.start = running ? '0' : '1';
@@ -1980,9 +1993,13 @@ function render() {
   document.documentElement.lang = state.language === 'ru' ? 'ru' : 'en';
   const primary = state.primary;
   $('tunnelTitle').textContent = primary.name || primary.selected || t('No tunnel selected', 'Туннель не выбран');
-  $('statusText').textContent = primary.loading ? t('Loading tunnel…', 'Загрузка туннеля…') : statusText(primary.state);
+  const token = tunnelDisplayState(primary);
+  const status = $('statusText');
+  const label = primary.loading ? t('Loading tunnel…', 'Загрузка туннеля…') : statusText(token);
+  if (status.textContent !== label) status.textContent = label;
+  status.classList.toggle('status-error', token === 'error');
   const dot = $('statusDot');
-  dot.className = 'dot ' + stateDotClass(primary.state);
+  dot.className = 'dot ' + stateDotClass(token);
   const exitSummary = $('exitSummary');
   exitSummary.hidden = state.mode !== 'panel' || !state.exits.available;
   exitSummary.textContent = exitSummary.hidden ? '' : primary.exitSummary
@@ -1993,10 +2010,9 @@ function render() {
 
   const connect = $('connectBtn');
   const connected = primary.state === 'connected';
-  const changing = primary.state === 'connecting' || primary.state === 'disconnecting';
   connect.classList.toggle('primary', connected);
-  connect.disabled = busy() || !primary.available || changing || (state.mode === 'panel' && !state.signedIn) ||
-    (state.mode === 'panel' && !primary.enabled && primary.state !== 'connected');
+  connect.disabled = busy() || !primary.available || (!connected && primary.state !== 'disconnected') ||
+    (state.mode === 'panel' && (!state.signedIn || !primary.enabled && !connected));
   updateConnectLabel();
   if (connected) connect.setAttribute('aria-label', t('Disconnect', 'Отключить'));
   else connect.removeAttribute('aria-label');
@@ -4638,8 +4654,7 @@ function updateConnectLabel() {
   const connect = $('connectBtn');
   const token = state && state.primary ? state.primary.state : '';
   let label = t('Connect', 'Подключить');
-  if (token === 'connecting') label = t('Connecting…', 'Подключение…');
-  else if (token === 'disconnecting') label = t('Disconnecting…', 'Отключение…');
+  if (token === 'connecting' || token === 'disconnecting') label = statusText(token);
   else if (token === 'connected') label = connectHover ? t('Disconnect', 'Отключить') : t('Connected', 'Подключено');
   connect.textContent = label;
 }

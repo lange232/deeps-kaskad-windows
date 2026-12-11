@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"deepskaskad/windows/icon"
-	"deepskaskad/windows/kaskad"
 	"deepskaskad/windows/l18n"
 	"deepskaskad/windows/manager"
 	"deepskaskad/windows/version"
@@ -43,26 +42,12 @@ func ktext(en, ru string) string {
 	return en
 }
 
-func stateText(state manager.TunnelState) string {
-	switch state {
-	case manager.TunnelStarted:
-		return ktext("Connected", "Подключено")
-	case manager.TunnelStarting:
-		return ktext("Connecting", "Подключение")
-	case manager.TunnelStopping:
-		return ktext("Disconnecting", "Отключение")
-	case manager.TunnelStopped:
-		return ktext("Disconnected", "Отключено")
-	default:
-		return ktext("Unknown", "Неизвестно")
-	}
-}
-
 // trayController owns the notification icon and its menu. The window is looked
 // up through the holder because the tray exists before the window does.
 type trayController struct {
 	app     *application.App
 	holder  *windowHolder
+	host    *dashboardHost
 	logger  *slog.Logger
 	request func()
 
@@ -85,22 +70,17 @@ type trayController struct {
 	lastIcon    string
 	lastEnabled bool
 
-	// lastErrName and lastErr remember the most recent tunnel failure so the
-	// tray can show the error icon while the failed tunnel stays selected.
-	errMu       sync.Mutex
-	lastErrName string
-	lastErr     error
-
 	quitting *atomic.Bool
 	// failed is set by the log watcher when Wails reports that the icon
 	// could not be registered with the shell.
 	failed *atomic.Bool
 }
 
-func newTrayController(app *application.App, holder *windowHolder, logger *slog.Logger, quit func(), quitting *atomic.Bool, failed *atomic.Bool) *trayController {
+func newTrayController(app *application.App, holder *windowHolder, host *dashboardHost, logger *slog.Logger, quit func(), quitting *atomic.Bool, failed *atomic.Bool) *trayController {
 	tray := &trayController{
 		app:      app,
 		holder:   holder,
+		host:     host,
 		logger:   logger,
 		request:  quit,
 		quitting: quitting,
@@ -143,12 +123,9 @@ func (tray *trayController) build() {
 // start registers for tunnel changes and begins the periodic refresh. The
 // periodic pass keeps the tooltip correct even when an event is missed.
 func (tray *trayController) start() {
-	tray.tunnelChanged = manager.IPCClientRegisterTunnelChange(func(tunnel *manager.Tunnel, _, _ manager.TunnelState, err error) {
+	tray.tunnelChanged = manager.IPCClientRegisterTunnelChange(func(tunnel *manager.Tunnel, state, _ manager.TunnelState, err error) {
 		if tunnel != nil {
-			tray.errMu.Lock()
-			tray.lastErrName = tunnel.Name
-			tray.lastErr = err
-			tray.errMu.Unlock()
+			tray.host.recordTunnelChange(tunnel.Name, state, err)
 		}
 		tray.refresh()
 	})
@@ -270,31 +247,49 @@ func (tray *trayController) refresh() {
 }
 
 func (tray *trayController) update(reassert bool) {
-	name, tunnelState := primaryTunnel()
-	globalState, err := manager.IPCClientGlobalState()
-	if err != nil {
-		globalState = manager.TunnelUnknown
+	host := tray.host
+	host.mu.Lock()
+	name := ""
+	tunnelState := manager.TunnelUnknown
+	if host.local != nil {
+		name, tunnelState = host.local.Name, host.localState
 	}
-	application.InvokeAsync(func() { tray.apply(name, tunnelState, globalState, reassert) })
+	selected := name != "" || host.primaryName() != "" || host.primaryKey() != ""
+	primaryKey := strings.ToLower(name)
+	failed := host.tunnelFailures[primaryKey]
+	otherConnected := false
+	for key, state := range host.tunnelStates {
+		if key != primaryKey && state == manager.TunnelStarted {
+			otherConnected = true
+			break
+		}
+	}
+	host.mu.Unlock()
+
+	token := stateToken(tunnelState)
+	if !selected {
+		globalState, err := manager.IPCClientGlobalState()
+		if err == nil {
+			token = stateToken(globalState)
+		}
+	}
+	token, text := trayStatus(token, selected, failed, otherConnected, ktext)
+	application.InvokeAsync(func() { tray.apply(name, tunnelState, token, text, reassert) })
 }
 
-func (tray *trayController) apply(name string, tunnelState, globalState manager.TunnelState, reassert bool) {
-	status := fmt.Sprintf(ktext("Status: %s", "Статус: %s"), stateText(globalState))
-	if status != tray.lastStatus {
-		tray.status.SetLabel(status)
-		tray.lastStatus = status
+func (tray *trayController) apply(name string, tunnelState manager.TunnelState, token, text string, reassert bool) {
+	if text != tray.lastStatus {
+		tray.status.SetLabel(text)
+		tray.lastStatus = text
 	}
 
-	tip := fmt.Sprintf("%s: %s", version.ProductName, stateText(globalState))
+	tip := fmt.Sprintf("%s: %s", version.ProductName, text)
 	if tip != tray.lastTip {
 		tray.tray.SetTooltip(tip)
 		tray.lastTip = tip
 	}
 
-	tray.errMu.Lock()
-	errName, err := tray.lastErrName, tray.lastErr
-	tray.errMu.Unlock()
-	if key, image := trayIcon(name, tunnelState, globalState, errName, err); key != tray.lastIcon || reassert {
+	if key, image := trayIcon(token); key != tray.lastIcon || reassert {
 		// Once Wails has separate handles for each theme, SetIcon only
 		// replaces the light one.
 		tray.tray.SetIcon(image)
@@ -320,7 +315,7 @@ func (tray *trayController) apply(name string, tunnelState, globalState manager.
 	case tunnelState == manager.TunnelStopping:
 		label = fmt.Sprintf(ktext(`Disconnecting "%s"…`, "Отключение «%s»…"), name)
 	default:
-		label = fmt.Sprintf(ktext(`Connect "%s"`, "Подключить «%s»"), name)
+		label = fmt.Sprintf(ktext(`Status of "%s" unavailable`, "Статус «%s» недоступен"), name)
 	}
 	if label != tray.lastToggle {
 		tray.toggle.SetLabel(label)
@@ -332,17 +327,14 @@ func (tray *trayController) apply(name string, tunnelState, globalState manager.
 	}
 }
 
-// trayIcon picks the notification-area icon for the primary tunnel. The error
-// icon wins over the state icon while the failed tunnel stays selected; the
-// tooltip always names the state in words.
-func trayIcon(name string, tunnelState, globalState manager.TunnelState, errName string, err error) (string, []byte) {
-	if name != "" && err != nil && strings.EqualFold(name, errName) && tunnelState != manager.TunnelStarted {
+// trayIcon uses the same state as the tooltip and menu.
+func trayIcon(token string) (string, []byte) {
+	switch token {
+	case "error":
 		return "error", icon.TrayError()
-	}
-	switch globalState {
-	case manager.TunnelStarted:
+	case "connected":
 		return "connected", icon.TrayConnected()
-	case manager.TunnelStarting, manager.TunnelStopping:
+	case "connecting", "disconnecting":
 		return "connecting", icon.TrayConnecting()
 	default:
 		return "offline", icon.TrayOffline()
@@ -370,7 +362,12 @@ func (tray *trayController) recreateWindow() {
 }
 
 func (tray *trayController) togglePrimary() {
-	name, _ := primaryTunnel()
+	tray.host.mu.Lock()
+	name := ""
+	if tray.host.local != nil {
+		name = tray.host.local.Name
+	}
+	tray.host.mu.Unlock()
 	if name == "" {
 		tray.refresh()
 		return
@@ -381,38 +378,4 @@ func (tray *trayController) togglePrimary() {
 		tray.logger.Info("toggled the primary tunnel from the tray", "tunnel", name)
 	}
 	tray.refresh()
-}
-
-// primaryTunnel returns the configured primary tunnel and its current state.
-// The name is reported even when the tunnel cannot be found in the manager, so
-// the menu can explain the situation.
-func primaryTunnel() (string, manager.TunnelState) {
-	settings, err := kaskad.LoadSettings()
-	if err != nil {
-		return "", manager.TunnelUnknown
-	}
-	name := strings.TrimSpace(settings.MainTunnelName)
-	panel := settings.MainTunnelSource == "panel" ||
-		(settings.MainTunnelSource != "local" && settings.Token != "" && settings.ExpiresAt > time.Now().Unix())
-	if panel {
-		name = strings.TrimSpace(settings.OwnTunnelName)
-	}
-	if name == "" {
-		return "", manager.TunnelUnknown
-	}
-	tunnels, err := manager.IPCClientTunnels()
-	if err != nil {
-		return name, manager.TunnelUnknown
-	}
-	for index := range tunnels {
-		if !strings.EqualFold(tunnels[index].Name, name) {
-			continue
-		}
-		state, err := tunnels[index].State()
-		if err != nil {
-			return name, manager.TunnelUnknown
-		}
-		return tunnels[index].Name, state
-	}
-	return name, manager.TunnelUnknown
 }

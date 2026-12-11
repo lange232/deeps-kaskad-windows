@@ -29,8 +29,7 @@ import (
 //go:embed assets
 var assets embed.FS
 
-// toggleTunnel starts or stops one named tunnel. It is shared by the tray menu
-// and the dashboard's primary-tunnel action.
+// toggleTunnel starts or stops one named tunnel from the tray menu.
 func toggleTunnel(name string) error {
 	tunnels, err := manager.IPCClientTunnels()
 	if err != nil {
@@ -44,10 +43,14 @@ func toggleTunnel(name string) error {
 		if err != nil {
 			return err
 		}
-		if state == manager.TunnelStarted {
+		switch state {
+		case manager.TunnelStarted:
 			return tunnels[i].Stop()
+		case manager.TunnelStopped:
+			return tunnels[i].Start()
+		default:
+			return manager.ErrTunnelChanging
 		}
-		return tunnels[i].Start()
 	}
 	return fmt.Errorf("tunnel %q not found", name)
 }
@@ -151,7 +154,7 @@ func Run(isAdmin bool) error {
 	api.Store(host.handler())
 	host.start(ctx)
 
-	tray := newTrayController(app, holder, logger, requestQuit, &quitting, trayFailed)
+	tray := newTrayController(app, holder, host, logger, requestQuit, &quitting, trayFailed)
 	tray.start()
 	defer tray.stop()
 
