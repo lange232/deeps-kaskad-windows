@@ -178,28 +178,36 @@ if (isTunnelEditorWindow) {
     width: 100%; max-width: 1040px; margin: 0 auto;
   }
   #dashboardView[hidden], #advancedView[hidden], #devicesView[hidden] { display: none; }
-  #advancedView { flex: 1 1 auto; min-height: 0; }
-  #advancedNotice:empty { display: none; }
+  #advancedView { flex: 1 1 auto; min-height: 0; gap: 8px; }
+  #advancedNotice {
+    flex: none; height: calc(2 * var(--ui-lh-tight) + 8px); margin: 0; padding: 4px 8px;
+    overflow: auto; overflow-wrap: anywhere; scrollbar-gutter: stable; line-height: var(--ui-lh-tight);
+  }
+  #advancedNotice:empty { visibility: hidden; }
   #banners:empty { display: none; }
-  #dashboardView { flex-shrink: 0; gap: 16px; }
+  #dashboardView { flex-shrink: 0; gap: 0; }
   /* Keep a little scroll range if shrinking the card makes a short tab fit. */
   #dashboardView:has(.hero.compact) { min-height: calc(100% + 24px); }
-  #dashboardView:has(#appsHeader:not([hidden])) { row-gap: 0; }
   .dashboard-header {
     position: sticky; top: 0; z-index: 5;
     display: grid; gap: 8px; min-width: 0;
     background: var(--ui-bg-base);
   }
   /* Scrolled rows can reach the inset above the sticky header. */
-  .dashboard-header::before {
+  .dashboard-header::before, #devicesView > .section-head::before {
     content: ""; position: absolute; bottom: 100%; inset-inline: 0;
-    height: var(--content-pad-top); background: inherit; pointer-events: none;
+    height: var(--content-pad-top); background: var(--ui-bg-base); pointer-events: none;
   }
   /* Devices is a single table-like panel: header, rows and a note inside it. */
   #devicesView {
     gap: 0;
     border: 1px solid var(--ui-border-muted);
     border-radius: var(--ui-radius-lg);
+    background: var(--ui-bg-layer-1);
+  }
+  #devicesView > .section-head {
+    position: sticky; top: 0; z-index: 5;
+    border-radius: var(--ui-radius-lg) var(--ui-radius-lg) 0 0;
     background: var(--ui-bg-layer-1);
   }
   #devicesView > .note { margin: 0; padding: 10px 12px; border-top: 1px solid var(--ui-border-muted); }
@@ -369,22 +377,29 @@ if (isTunnelEditorWindow) {
     background: var(--ui-bg-layer-1);
   }
   .section-head {
-    display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
-    min-height: 44px; padding: 10px 12px;
+    position: relative; display: flex; align-items: center; gap: 8px;
+    min-height: calc(var(--ui-control-md) + 18px); padding: 8px 12px;
     border-bottom: 1px solid var(--ui-border-muted);
   }
-  #appsHeader {
+  .section-head > button { flex: none; }
+  .section-head .hint { position: static; }
+  .section-head .hint::after {
+    top: calc(100% + 4px); inset-inline-end: 12px;
+    max-width: min(320px, calc(100% - 24px));
+  }
+  .dashboard-list-head {
     margin-top: 8px; border: 1px solid var(--ui-border-muted);
     border-radius: var(--ui-radius-lg) var(--ui-radius-lg) 0 0;
     background: var(--ui-bg-layer-1);
   }
-  #appsSection {
+  .dashboard-list {
     border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0;
   }
   .section-title {
-    flex: 1 1 auto; min-width: 0;
-    font-size: var(--ui-fs-2xs); font-weight: var(--ui-fw-medium);
-    letter-spacing: 0.08em; text-transform: uppercase; color: var(--ui-text-faint);
+    flex: 1; min-width: 0; margin: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: var(--ui-fs-sm); font-weight: var(--ui-fw-bold);
+    line-height: var(--ui-lh-compact); color: var(--ui-text-base);
   }
   .section-body { display: flex; flex-direction: column; }
   .row {
@@ -676,6 +691,7 @@ if (isTunnelEditorWindow) {
   .advanced-toolbar { display: flex; align-items: center; flex-shrink: 0; gap: 8px; }
   .advanced-toolbar > .subtabs { flex: 1; min-width: 0; }
   .advanced-toolbar .subtab { flex: none; white-space: nowrap; }
+  #setupBtn[inert] { visibility: hidden; }
   .adv-details { padding: 12px 14px; min-width: 0; }
   .detail-grid { display: grid; grid-template-columns: 104px 1fr; gap: 6px 10px; font-size: var(--ui-fs-sm); }
   .detail-grid dt { color: var(--ui-text-muted); }
@@ -962,8 +978,24 @@ if (isTunnelEditorWindow) {
       <button class="subtab" id="tabRoutes" role="tab" aria-controls="routesSection">Routes</button>
       <button class="subtab" id="tabApps" role="tab" aria-controls="appsSection">Applications</button>
     </div>
-    <div class="section-head" id="appsHeader" hidden>
-      <div class="section-title" id="appsTitle">APPLICATIONS</div>
+    <div class="section-head dashboard-list-head" id="exitsHeader" hidden>
+      <h2 class="section-title" id="exitsTitle">Internet exits</h2>
+      <span class="hint" id="exitsHint" tabindex="0" role="img" aria-label="?">?</span>
+      <button class="icon md" data-action="apply-exits" id="exitsApply">—</button>
+    </div>
+    <div class="section-head dashboard-list-head" id="subnetsHeader" hidden>
+      <h2 class="section-title" id="subnetsTitle">Subnets</h2>
+      <span class="hint" id="subnetsHint" tabindex="0" role="img" aria-label="?">?</span>
+      <button class="icon md" data-action="apply-subnets" id="subnetsApply">—</button>
+    </div>
+    <div class="section-head dashboard-list-head" id="routesHeader" hidden>
+      <h2 class="section-title" id="routesTitle">Routes through VPN</h2>
+      <span class="hint" id="routesHint" tabindex="0" role="img" aria-label="?">?</span>
+      <button class="icon md" data-action="edit-routes" id="routesEdit">—</button>
+      <button class="icon md" data-action="apply-routes" id="routesApply">—</button>
+    </div>
+    <div class="section-head dashboard-list-head" id="appsHeader" hidden>
+      <h2 class="section-title" id="appsTitle">Applications</h2>
       <span class="hint" id="appsHint" tabindex="0" role="img" aria-label="?">?</span>
       <button class="icon md" data-action="new-group" id="appsGroupAdd">—</button>
       <button class="icon md" data-action="add-app" id="appsAdd">—</button>
@@ -971,44 +1003,28 @@ if (isTunnelEditorWindow) {
     </div>
     </div>
 
-    <section class="section" id="exitsSection" role="tabpanel" aria-labelledby="tabExits" tabindex="0" hidden>
-      <div class="section-head">
-        <div class="section-title" id="exitsTitle">INTERNET EXITS</div>
-        <span class="hint" id="exitsHint" tabindex="0" role="img" aria-label="?">?</span>
-        <button class="icon md" data-action="apply-exits" id="exitsApply">—</button>
-      </div>
+    <section class="section dashboard-list" id="exitsSection" role="tabpanel" aria-labelledby="tabExits" tabindex="0" hidden>
       <div class="section-body" id="exitsBody"></div>
     </section>
 
-    <section class="section" id="subnetsSection" role="tabpanel" aria-labelledby="tabSubnets" tabindex="0" hidden>
-      <div class="section-head">
-        <div class="section-title" id="subnetsTitle">SUBNETS</div>
-        <span class="hint" id="subnetsHint" tabindex="0" role="img" aria-label="?">?</span>
-        <button class="icon md" data-action="apply-subnets" id="subnetsApply">—</button>
-      </div>
+    <section class="section dashboard-list" id="subnetsSection" role="tabpanel" aria-labelledby="tabSubnets" tabindex="0" hidden>
       <div class="section-body" id="subnetsBody"></div>
     </section>
 
-    <section class="section" id="routesSection" role="tabpanel" aria-labelledby="tabRoutes" tabindex="0" hidden>
-      <div class="section-head">
-        <div class="section-title" id="routesTitle">ROUTES THROUGH VPN</div>
-        <span class="hint" id="routesHint" tabindex="0" role="img" aria-label="?">?</span>
-        <button class="icon md" data-action="edit-routes" id="routesEdit">—</button>
-        <button class="icon md" data-action="apply-routes" id="routesApply">—</button>
-      </div>
+    <section class="section dashboard-list" id="routesSection" role="tabpanel" aria-labelledby="tabRoutes" tabindex="0" hidden>
       <div class="section-body" id="routesBody"></div>
     </section>
 
-    <section class="section" id="appsSection" role="tabpanel" aria-labelledby="tabApps" tabindex="0" hidden>
+    <section class="section dashboard-list" id="appsSection" role="tabpanel" aria-labelledby="tabApps" tabindex="0" hidden>
       <div class="section-body" id="appsBody"></div>
     </section>
     </div>
 
     <div id="devicesView" hidden>
       <div class="section-head">
-        <div class="section-title" id="devicesTitle">DEVICES</div>
+        <h2 class="section-title" id="devicesTitle">Devices</h2>
         <span class="hint" id="devicesHint" tabindex="0" role="img" aria-label="?">?</span>
-        <div class="narrow-controls-slot secondary-controls-slot" id="devicesControls"></div>
+        <div class="narrow-controls-slot" id="devicesControls"></div>
         <button class="icon md" data-action="add-device" id="deviceAdd">—</button>
       </div>
       <div class="section-body" id="devicesBody"></div>
@@ -1023,13 +1039,13 @@ if (isTunnelEditorWindow) {
         </div>
         <div class="narrow-controls-slot secondary-controls-slot" id="advancedControls"></div>
       </div>
-      <div id="advancedNotice"></div>
+      <div class="notice" id="advancedNotice" role="status"></div>
 
       <section class="section" id="advTunnels">
         <div class="section-head">
-          <div class="section-title" id="advTunnelsTitle">TUNNELS</div>
+          <h2 class="section-title" id="advTunnelsTitle">Tunnels</h2>
           <span class="hint" id="advTunnelsHint" tabindex="0" role="img" aria-label="?">?</span>
-          <button data-action="panel-setup" id="setupBtn" hidden>—</button>
+          <button class="primary" data-action="panel-setup" id="setupBtn" inert>—</button>
           <button class="icon md" data-action="add-tunnel" id="advAdd">—</button>
           <button class="icon md" data-action="advanced-import" id="advImport">—</button>
           <button class="icon md" data-action="advanced-export" id="advExport">—</button>
@@ -1039,8 +1055,7 @@ if (isTunnelEditorWindow) {
 
       <section class="section" id="advLog" hidden>
         <div class="section-head">
-          <div class="section-title" id="advLogTitle">LOG</div>
-          <span class="muted" id="advLogStatus"></span>
+          <h2 class="section-title" id="advLogTitle">Log</h2>
           <button class="icon md" data-action="advanced-log-copy" id="logCopy">—</button>
           <button class="icon md" data-action="advanced-log-save" id="logSave">—</button>
         </div>
@@ -1049,7 +1064,7 @@ if (isTunnelEditorWindow) {
 
       <section class="section" id="advDriver" hidden>
         <div class="section-head">
-          <div class="section-title" id="advDriverTitle">TEST DRIVER</div>
+          <h2 class="section-title" id="advDriverTitle">Test driver</h2>
         </div>
         <div class="section-body" id="advDriverBody"></div>
       </section>
@@ -1493,16 +1508,16 @@ function renderDashboardTabs() {
   const active = available.find(({key}) => key === dashboardTab) || available[0];
   const tablist = $('dashboardTabs');
   tablist.hidden = !active;
-  $('appsHeader').hidden = active?.key !== 'apps';
   tablist.setAttribute('aria-label', t('Dashboard sections', 'Разделы панели'));
   for (const tab of dashboardTabs) {
-    const {button, en, ru} = tab;
+    const {key, button, en, ru} = tab;
     const selected = tab === active;
     button.textContent = t(en, ru);
     button.hidden = !available.includes(tab);
     button.classList.toggle('active', selected);
     button.setAttribute('aria-selected', String(selected));
     button.tabIndex = selected ? 0 : -1;
+    $(key + 'Header').hidden = !selected;
     $(button.getAttribute('aria-controls')).hidden = !selected;
   }
 }
@@ -1743,10 +1758,10 @@ function renderAdvanced() {
   $('tabTunnels').textContent = t('Tunnels', 'Туннели');
   $('tabLog').textContent = t('Log', 'Журнал');
   $('tabDriver').textContent = t('Test driver', 'Тестовый драйвер');
-  $('advLogTitle').textContent = t('LOG', 'ЖУРНАЛ');
+  $('advLogTitle').textContent = t('Log', 'Журнал');
   paintIcon($('logCopy'), 'copy', t('Copy', 'Копировать'));
   paintIcon($('logSave'), 'save', t('Save…', 'Сохранить…'));
-  $('advTunnelsTitle').textContent = t('TUNNELS', 'ТУННЕЛИ');
+  $('advTunnelsTitle').textContent = t('Tunnels', 'Туннели');
   setHint('advTunnelsHint', t('All local profiles.', 'Все локальные профили.'));
   paintIcon($('advAdd'), 'plus', t('Add empty tunnel', 'Добавить пустой туннель'));
   $('advAdd').disabled = !state.isAdmin || busy();
@@ -1756,10 +1771,14 @@ function renderAdvanced() {
   $('advExport').disabled = !state.isAdmin || busy() || !(state.tunnels || []).length;
 
   const notice = $('advancedNotice');
-  clear(notice);
-  if (advanced.notice) {
-    notice.appendChild(el('div', 'notice ' + (advanced.notice.kind === 'warning' ? 'warning' : 'info'), advanced.notice.message));
+  const message = advanced.notice?.message || '';
+  notice.classList.toggle('warning', !!message && advanced.notice.kind === 'warning');
+  notice.classList.toggle('info', !!message && advanced.notice.kind !== 'warning');
+  if (notice.textContent !== message) {
+    notice.textContent = message;
+    notice.scrollTop = 0;
   }
+  notice.tabIndex = notice.scrollHeight > notice.clientHeight ? 0 : -1;
 
   const details = $('advTunnelDetails');
   clear(details);
@@ -1813,7 +1832,7 @@ function renderAdvanced() {
   }
 
   const driver = $('advDriverBody');
-  $('advDriverTitle').textContent = t('TEST DRIVER', 'ТЕСТОВЫЙ ДРАЙВЕР');
+  $('advDriverTitle').textContent = t('Test driver', 'Тестовый драйвер');
   clear(driver);
   const status = advanced.driver || {};
   driver.appendChild(el('div', 'row-name', t('Test driver', 'Тестовый драйвер')));
@@ -1870,7 +1889,7 @@ function render() {
   // account exists but this PC has no panel profile yet.
   const setup = $('setupBtn');
   setup.textContent = t('Set up this PC', 'Настроить этот ПК');
-  setup.hidden = !(state.signedIn && state.isAdmin && !state.primary.available);
+  setup.inert = !(state.signedIn && state.isAdmin && !state.primary.available);
   setup.disabled = busy();
 
   renderDashboardTabs();
@@ -2804,7 +2823,7 @@ async function loadDeviceTraffic(id) {
 
 function renderDevices(data) {
   devicesCache = data;
-  $('devicesTitle').textContent = t('DEVICES', 'УСТРОЙСТВА');
+  $('devicesTitle').textContent = t('Devices', 'Устройства');
   setHint('devicesHint', t('Devices of the panel account', 'Устройства аккаунта панели'));
   paintIcon($('deviceAdd'), 'plus', t('Add device', 'Добавить устройство'));
   const body = $('devicesBody');
@@ -3257,13 +3276,18 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
+function renderListApply(id, canApply) {
+  const button = paintIcon($(id), 'check', t('Apply', 'Применить'));
+  button.disabled = !canApply || busy();
+  button.classList.toggle('primary', !button.disabled);
+}
+
 function renderExits() {
   clearExitDrag();
-  $('exitsTitle').textContent = t('INTERNET EXITS', 'ИНТЕРНЕТ-ВЫХОДЫ');
+  $('exitsTitle').textContent = t('Internet exits', 'Интернет-выходы');
   setHint('exitsHint', t('Drag a row or use ↑ · Pin selects',
     'Перетащите строку или ↑ · «Закрепить» — выбор'));
-  paintIcon($('exitsApply'), 'check', t('Apply', 'Применить'));
-  $('exitsApply').disabled = !state.exits.canApply || busy();
+  renderListApply('exitsApply', state.exits.canApply);
   const body = exitsBody;
   if (!sectionShell(body, state.exits, t('No exits are available.', 'Выходы недоступны.'))) return;
   state.exits.rows.forEach((row, index) => {
@@ -3299,10 +3323,9 @@ function renderExits() {
 }
 
 function renderSubnets() {
-  $('subnetsTitle').textContent = t('SUBNETS', 'ПОДСЕТИ');
+  $('subnetsTitle').textContent = t('Subnets', 'Подсети');
   setHint('subnetsHint', t('Apply saves subnets and updates local VPN routes.', '«Применить» сохраняет подсети и обновляет локальные маршруты VPN.'));
-  paintIcon($('subnetsApply'), 'check', t('Apply', 'Применить'));
-  $('subnetsApply').disabled = !state.subnets.canApply || busy();
+  renderListApply('subnetsApply', state.subnets.canApply);
   const body = $('subnetsBody');
   if (!sectionShell(body, state.subnets, t('No subnets are granted.', 'Подсети не выданы.'))) return;
   for (const row of state.subnets.rows) {
@@ -3322,12 +3345,11 @@ function renderSubnets() {
 }
 
 function renderRoutes() {
-  $('routesTitle').textContent = t('ROUTES THROUGH VPN', 'МАРШРУТЫ ЧЕРЕЗ VPN');
+  $('routesTitle').textContent = t('Routes through VPN', 'Маршруты через VPN');
   setHint('routesHint', t('Changes take effect after Apply.', 'Изменения вступят в силу после «Применить».'));
   paintIcon($('routesEdit'), 'pencil', t('Edit…', 'Изменить…'));
   $('routesEdit').disabled = !state.routes.editable || busy();
-  paintIcon($('routesApply'), 'check', t('Apply', 'Применить'));
-  $('routesApply').disabled = !state.routes.canApply || busy();
+  renderListApply('routesApply', state.routes.canApply);
   const body = $('routesBody');
   if (!sectionShell(body, state.routes, t('No routes are configured.', 'Маршруты не настроены.'))) return;
   for (const row of state.routes.rows) {
@@ -3391,7 +3413,7 @@ function appIcon(path, size) {
 function renderApps() {
   closeAppRowMenu();
   clearAppDrag();
-  $('appsTitle').textContent = t('APPLICATIONS', 'ПРИЛОЖЕНИЯ');
+  $('appsTitle').textContent = t('Applications', 'Приложения');
   setHint('appsHint', state.apps.canApplyLive
     ? t('Apply updates the list without reconnecting. Child processes of selected apps may connect directly, and open connections may drop. Drag rows to reorder.',
         '«Применить» обновит список без переподключения. Дочерние процессы выбранных приложений могут выйти в интернет напрямую, а открытые соединения — оборваться. Строки можно перетаскивать для смены порядка.')
@@ -3400,8 +3422,7 @@ function renderApps() {
   $('appsGroupAdd').disabled = busy() || !state.apps.editable;
   paintIcon($('appsAdd'), 'plus', t('Add apps…', 'Добавить приложения…'));
   $('appsAdd').disabled = !state.apps.canAdd || busy();
-  paintIcon($('appsApply'), 'check', t('Apply', 'Применить'));
-  $('appsApply').disabled = !state.apps.canApply || busy();
+  renderListApply('appsApply', state.apps.canApply);
   const body = $('appsBody');
   const active = document.activeElement;
   const inBody = !!(active && body.contains(active) && active.dataset && active.dataset.action);
