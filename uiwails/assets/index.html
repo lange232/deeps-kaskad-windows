@@ -385,7 +385,7 @@ if (isTunnelEditorWindow) {
     box-shadow: 0 6px 16px 0 var(--ui-a-dark-30);
   }
   @media (prefers-reduced-motion: no-preference) {
-    .hero { transition: box-shadow 120ms ease-out; }
+    .hero { transition: box-shadow 180ms ease-out; }
   }
   .hero.compact .hero-summary {
     display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0;
@@ -1603,7 +1603,7 @@ function syncHeroCompact() {
   if (next && y < collapseAt) contentScroller.scrollTop = collapseAt;
   if (!next && view === 'dashboard' && heroMotion.matches) {
     for (const detail of hero.querySelectorAll('.status .dot, .status-main, .meta, .note, .hero-traffic:not([hidden])')) {
-      detail.animate([{opacity: 0}, {opacity: 1}], {duration: 120, easing: 'ease-out'});
+      detail.animate([{opacity: 0}, {opacity: 1}], {duration: 180, easing: 'ease-out'});
     }
   }
   syncHeroTrafficMotion();
@@ -3529,6 +3529,13 @@ function renderApps() {
   paintIcon($('appsApply'), 'check', t('Apply', 'Применить'));
   $('appsApply').disabled = !state.apps.canApply || busy();
   const body = $('appsBody');
+  const active = document.activeElement;
+  const inBody = !!(active && body.contains(active) && active.dataset && active.dataset.action);
+  const focusAction = inBody ? active.dataset.action : '';
+  const focusKey = inBody ? (active.dataset.path || active.dataset.name || '') : '';
+  // Rebuilding the rows must not move the page: focus restoration below and
+  // an empty list in between can otherwise scroll the content to the top.
+  const scrollTop = contentScroller ? contentScroller.scrollTop : 0;
   clear(body);
   if (state.apps.error) body.appendChild(el('div', 'error', state.apps.error.message));
 
@@ -3579,6 +3586,18 @@ function renderApps() {
     }
   }
   for (const row of loose) appendAppRow(body, row);
+  if (focusAction) {
+    const next = [...body.querySelectorAll('[data-action="' + focusAction + '"]')]
+      .find((button) => (button.dataset.path || button.dataset.name || '') === focusKey);
+    if (next) {
+      try {
+        next.focus({preventScroll: true});
+      } catch (_) {
+        next.focus();
+      }
+    }
+  }
+  if (contentScroller && contentScroller.scrollTop !== scrollTop) contentScroller.scrollTop = scrollTop;
 }
 
 // renderAppGroup draws the master row of one group: its name, the number of
