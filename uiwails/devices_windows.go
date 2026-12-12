@@ -5,6 +5,7 @@ package uiwails
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"slices"
@@ -33,6 +34,8 @@ type devicesView struct {
 	SignedIn bool         `json:"signedIn"`
 	Devices  []deviceView `json:"devices"`
 	Error    string       `json:"error,omitempty"`
+	// Changed is set by create/delete when the change succeeded, even if reloading failed.
+	Changed bool `json:"changed,omitempty"`
 }
 
 // trafficView carries the 24-hour series for the device chart.
@@ -56,7 +59,7 @@ func (host *dashboardHost) devicesSnapshot() devicesView {
 	defer host.mu.Unlock()
 	view := devicesView{SignedIn: host.client != nil}
 	if host.devicesErr != nil {
-		view.Error = host.devicesErr.Error()
+		view.Error = localizeProblem(host.devicesErr).Message
 	}
 	if host.client == nil {
 		return view
@@ -71,13 +74,7 @@ func (host *dashboardHost) devicesSnapshot() devicesView {
 	return view
 }
 
-func (host *dashboardHost) refreshAccount() error {
-	host.mu.Lock()
-	client := host.client
-	host.mu.Unlock()
-	if client == nil {
-		return nil
-	}
+func (host *dashboardHost) refreshAccount(client *kaskad.Client) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	account, err := client.Me(ctx)
@@ -85,8 +82,10 @@ func (host *dashboardHost) refreshAccount() error {
 		return err
 	}
 	host.mu.Lock()
-	host.account = account
-	host.devicesErr = nil
+	if host.client == client {
+		host.account = account
+		host.devicesErr = nil
+	}
 	host.mu.Unlock()
 	return nil
 }
@@ -189,20 +188,23 @@ func (host *dashboardHost) handleDevicesAdd(w http.ResponseWriter, r *http.Reque
 	client := host.client
 	host.mu.Unlock()
 	if client == nil {
-		writeJSON(w, devicesView{Error: "not signed in"})
+		writeJSON(w, devicesView{Error: ktext("Sign in with the panel account first.", "Сначала войдите с аккаунтом панели.")})
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	if _, err := client.CreateNamed(ctx, body.Name); err != nil {
-		host.setDeviceError(err)
+		host.setDeviceError(client, err)
 		writeJSON(w, host.devicesSnapshot())
 		return
 	}
-	if err := host.refreshAccount(); err != nil {
-		host.setDeviceError(err)
+	if err := host.refreshAccount(client); err != nil {
+		host.setDeviceError(client, fmt.Errorf(ktext("Device added, but the list could not be refreshed: %s",
+			"Устройство добавлено, но список не удалось обновить: %s"), localizeProblem(err).Message))
 	}
-	writeJSON(w, host.devicesSnapshot())
+	view := host.devicesSnapshot()
+	view.Changed = true
+	writeJSON(w, view)
 }
 
 func (host *dashboardHost) handleDevicesDelete(w http.ResponseWriter, r *http.Request) {
@@ -222,11 +224,17 @@ func (host *dashboardHost) handleDevicesDelete(w http.ResponseWriter, r *http.Re
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	if err := client.Delete(ctx, body.ID); err != nil {
-		host.setDeviceError(err)
-	} else if err := host.refreshAccount(); err != nil {
-		host.setDeviceError(err)
+		host.setDeviceError(client, err)
+		writeJSON(w, host.devicesSnapshot())
+		return
 	}
-	writeJSON(w, host.devicesSnapshot())
+	if err := host.refreshAccount(client); err != nil {
+		host.setDeviceError(client, fmt.Errorf(ktext("Device deleted, but the list could not be refreshed: %s",
+			"Устройство удалено, но список не удалось обновить: %s"), localizeProblem(err).Message))
+	}
+	view := host.devicesSnapshot()
+	view.Changed = true
+	writeJSON(w, view)
 }
 
 func (host *dashboardHost) handleDevicesToggle(w http.ResponseWriter, r *http.Request) {
@@ -246,9 +254,9 @@ func (host *dashboardHost) handleDevicesToggle(w http.ResponseWriter, r *http.Re
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	if err := client.Toggle(ctx, body.ID); err != nil {
-		host.setDeviceError(err)
-	} else if err := host.refreshAccount(); err != nil {
-		host.setDeviceError(err)
+		host.setDeviceError(client, err)
+	} else if err := host.refreshAccount(client); err != nil {
+		host.setDeviceError(client, err)
 	}
 	writeJSON(w, host.devicesSnapshot())
 }
@@ -264,14 +272,14 @@ func (host *dashboardHost) handleDevicesTraffic(w http.ResponseWriter, r *http.R
 	client := host.client
 	host.mu.Unlock()
 	if client == nil || body.ID <= 0 {
-		writeJSON(w, map[string]string{"error": "not signed in"})
+		writeJSON(w, map[string]string{"error": ktext("Sign in with the panel account first.", "Сначала войдите с аккаунтом панели.")})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	traffic, err := client.Traffic(ctx, body.ID)
 	if err != nil {
-		writeJSON(w, map[string]string{"error": err.Error()})
+		writeJSON(w, map[string]string{"error": localizeProblem(err).Message})
 		return
 	}
 	now := time.Now().Unix()
@@ -312,7 +320,7 @@ func (host *dashboardHost) handleDevicesExport(w http.ResponseWriter, r *http.Re
 	}
 	host.mu.Unlock()
 	if client == nil || body.ID <= 0 {
-		host.setDeviceError(errors.New(ktext("Sign in with the panel account first.",
+		host.setDeviceError(client, errors.New(ktext("Sign in with the panel account first.",
 			"Сначала войдите с аккаунтом панели.")))
 		writeJSON(w, host.devicesSnapshot())
 		return
@@ -322,13 +330,13 @@ func (host *dashboardHost) handleDevicesExport(w http.ResponseWriter, r *http.Re
 	defer cancel()
 	text, err := client.Download(ctx, body.ID)
 	if err != nil {
-		host.setDeviceError(err)
+		host.setDeviceError(client, err)
 		writeJSON(w, host.devicesSnapshot())
 		return
 	}
 	path, err := host.pickConfTarget(name)
 	if err != nil {
-		host.setDeviceError(err)
+		host.setDeviceError(client, err)
 		writeJSON(w, host.devicesSnapshot())
 		return
 	}
@@ -337,12 +345,14 @@ func (host *dashboardHost) handleDevicesExport(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-		host.setDeviceError(err)
+		host.setDeviceError(client, err)
 		writeJSON(w, host.devicesSnapshot())
 		return
 	}
 	host.mu.Lock()
-	host.devicesErr = nil
+	if host.client == client {
+		host.devicesErr = nil
+	}
 	host.mu.Unlock()
 	writeJSON(w, host.devicesSnapshot())
 }
@@ -383,8 +393,10 @@ func (host *dashboardHost) pickConfTarget(name string) (string, error) {
 	return path, nil
 }
 
-func (host *dashboardHost) setDeviceError(err error) {
+func (host *dashboardHost) setDeviceError(client *kaskad.Client, err error) {
 	host.mu.Lock()
-	host.devicesErr = err
+	if host.client == client {
+		host.devicesErr = err
+	}
 	host.mu.Unlock()
 }

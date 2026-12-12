@@ -148,10 +148,11 @@ if (isTunnelEditorWindow) {
     flex: none; gap: 2px 6px; margin-top: 12px; padding: 12px 8px 0;
     border-top: 1px solid var(--ui-border-muted);
   }
-  #accountEmail {
+  #accountEmail, #accountSignedOut {
     grid-column: 1 / -1; min-width: 0; font-size: var(--ui-fs-sm);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
+  button#accountEmail { display: block; text-align: left; color: var(--ui-text-base); }
   #sideSignOut { grid-column: 2; grid-row: 2; }
   #accountSession { grid-column: 1; grid-row: 2; margin: 0; padding: 0; }
   #accountSession:empty { display: none; }
@@ -194,7 +195,7 @@ if (isTunnelEditorWindow) {
     background: var(--ui-bg-base);
   }
   /* Scrolled rows can reach the inset above the sticky header. */
-  .dashboard-header::before, #devicesView > .section-head::before {
+  .dashboard-header::before, .devices-head::before {
     content: ""; position: absolute; bottom: 100%; inset-inline: 0;
     height: var(--content-pad-top); background: var(--ui-bg-base); pointer-events: none;
   }
@@ -205,13 +206,16 @@ if (isTunnelEditorWindow) {
     border-radius: var(--ui-radius-lg);
     background: var(--ui-bg-layer-1);
   }
-  #devicesView > .section-head {
+  .devices-head {
     position: sticky; top: 0; z-index: 5;
     border-radius: var(--ui-radius-lg) var(--ui-radius-lg) 0 0;
     background: var(--ui-bg-layer-1);
   }
-  #devicesView > .note { margin: 0; padding: 10px 12px; border-top: 1px solid var(--ui-border-muted); }
-  #devicesView > .note:empty { display: none; }
+  .devices-head .section-head { border-bottom: 0; }
+  .devices-head #devicesNote {
+    height: calc(2 * var(--ui-lh-tight) + 6px); padding: 0 12px 5px;
+    border-bottom: 1px solid var(--ui-border-muted);
+  }
 
   .hero {
     display: flex; justify-content: space-between; align-items: flex-start; gap: 24px;
@@ -261,9 +265,9 @@ if (isTunnelEditorWindow) {
     pointer-events: none;
   }
   .hero-traffic svg { display: block; width: 100%; height: auto; overflow: hidden; }
-  .hero-traffic .traffic-area { fill-opacity: 0.5; }
-  .hero-traffic-area--down { fill: var(--ui-state-info-fg); }
-  .hero-traffic-area--up { fill: var(--ui-state-success-fg); }
+  .traffic-area { fill-opacity: 0.5; }
+  .traffic-area--down { fill: var(--ui-state-info-fg); }
+  .traffic-area--up { fill: var(--ui-state-success-fg); }
   .hero-traffic .traffic-line { stroke-linecap: round; vector-effect: non-scaling-stroke; }
   @media (prefers-reduced-motion: no-preference) {
     .hero-traffic circle { display: none; }
@@ -508,17 +512,28 @@ if (isTunnelEditorWindow) {
     justify-content: flex-end; min-height: 40px; padding: 6px 12px;
     background-color: var(--ui-bg-layer-2);
   }
+  .device-status { flex: none; width: 96px; justify-content: center; gap: 5px; }
+  .device-status.online { color: var(--ui-state-success-fg); }
   .device-chart {
     flex-direction: column; align-items: stretch; gap: 0;
     padding: 10px 12px 12px;
     background-color: var(--ui-bg-layer-2);
+    container-type: inline-size;
   }
-  .device-chart .empty { padding: 8px 0; text-align: left; }
+  .device-chart .traffic-wrap {
+    display: grid; place-items: center; height: max(140px, 25.5cqi);
+  }
+  .device-chart .traffic-chart { max-height: 100%; }
+  .device-chart .empty { padding: 8px; overflow-wrap: anywhere; }
+  .device-chart .empty.failed { color: var(--ui-state-danger-fg); }
   .traffic-num { font-variant-numeric: tabular-nums; }
   .traffic-totals {
-    display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px;
-    font-size: var(--ui-fs-sm); margin-bottom: 10px;
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+    height: calc(2 * var(--ui-lh-tight)); font-size: var(--ui-fs-xs); line-height: var(--ui-lh-tight);
   }
+  .traffic-stat { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 4px; }
+  .traffic-stat .traffic-num { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .traffic-key--peak { background: var(--ui-text-faint); }
   .traffic-key { width: 8px; height: 8px; border-radius: 2px; align-self: center; }
   .traffic-key--down { background: var(--ui-state-info-fg); }
   .traffic-key--up { background: var(--ui-state-success-fg); }
@@ -646,19 +661,26 @@ if (isTunnelEditorWindow) {
     padding: 12px 16px; border-top: 1px solid var(--ui-border-muted);
   }
   #deviceExitsTitle { overflow-wrap: anywhere; }
-  .device-exits-message { height: 3.75em; margin: 0 0 6px; overflow: auto; }
-  .device-exits-message.failed { color: var(--ui-state-danger-fg); }
-  .device-exits-list { height: min(42vh, 360px); overflow: auto; }
-  .signin-status { height: 2.8em; margin: 0 0 6px; overflow: auto; overflow-wrap: anywhere; }
-  .signin-status.failed { color: var(--ui-state-danger-fg); }
+  #deviceExitsList { overflow: auto; }
 
   .work-dialog {
     width: min(680px, calc(100vw - 24px)); height: min(560px, calc(100vh - 24px));
     max-height: none; border: 1px solid var(--ui-border-strong);
   }
   .work-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+  .account-dialog { height: min(400px, calc(100vh - 24px)); }
+  .device-edit-dialog { height: min(238px, calc(100vh - 24px)); }
+  #accountForm .field { gap: 4px; margin-bottom: 8px; }
+  .account-help { margin: 0 0 8px; color: var(--ui-text-muted); }
+  .account-details { margin: 8px 0 0; }
+  .account-action { display: grid; min-width: 96px; }
+  .account-action > button { grid-area: 1 / 1; }
+  #deviceEditDescription { margin: 0; overflow-wrap: anywhere; }
   .work-dialog .dialog-head { padding: 8px 16px; border-bottom: 1px solid var(--ui-border-muted); }
-  .work-dialog .dialog-title { margin: 0; font-size: var(--ui-fs-md); font-weight: var(--ui-fw-bold); }
+  .work-dialog .dialog-title {
+    margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: var(--ui-fs-md); font-weight: var(--ui-fw-bold);
+  }
   .work-dialog .dialog-close { font-size: 19px; }
   .work-dialog .dialog-body {
     min-width: 0; min-height: 0; max-height: none; padding: 12px 16px;
@@ -949,7 +971,8 @@ if (isTunnelEditorWindow) {
     <div class="side-tunnels" id="sidebarTunnels"></div>
     <div class="spacer"></div>
     <div class="side-account" id="accountBlock">
-      <div id="accountEmail">—</div>
+      <button class="linklike" id="accountEmail" data-action="open-signin" hidden>—</button>
+      <div id="accountSignedOut">—</div>
       <button class="linklike" data-action="panel-signout" id="sideSignOut" hidden>—</button>
       <div class="side-muted" id="accountSession"></div>
       <button class="linklike" data-action="open-signin" id="sideSignIn">—</button>
@@ -986,8 +1009,8 @@ if (isTunnelEditorWindow) {
           <div id="heroTrafficPlot" hidden>
             <svg viewBox="0 0 200 56" aria-hidden="true">
               <g id="heroTrafficSeries">
-                <path class="traffic-area hero-traffic-area--down" id="heroTrafficFillDown"/>
-                <path class="traffic-area hero-traffic-area--up" id="heroTrafficFillUp"/>
+                <path class="traffic-area traffic-area--down" id="heroTrafficFillDown"/>
+                <path class="traffic-area traffic-area--up" id="heroTrafficFillUp"/>
                 <path class="traffic-line traffic-line--down" id="heroTrafficDown"/>
                 <path class="traffic-line traffic-line--up" id="heroTrafficUp"/>
                 <circle class="traffic-dot traffic-dot--down" id="heroTrafficDotDown" r="1.5"/>
@@ -1053,14 +1076,16 @@ if (isTunnelEditorWindow) {
     </div>
 
     <div id="devicesView" hidden>
-      <div class="section-head">
-        <h2 class="section-title" id="devicesTitle">Devices</h2>
-        <span class="hint" id="devicesHint" tabindex="0" role="img" aria-label="?">?</span>
-        <div class="narrow-controls-slot" id="devicesControls"></div>
-        <button class="icon md" data-action="add-device" id="deviceAdd">—</button>
+      <div class="devices-head">
+        <div class="section-head">
+          <h2 class="section-title" id="devicesTitle">Devices</h2>
+          <span class="hint" id="devicesHint" tabindex="0" role="img" aria-label="?">?</span>
+          <div class="narrow-controls-slot" id="devicesControls"></div>
+          <button class="icon md" data-action="add-device" id="deviceAdd">—</button>
+        </div>
+        <p class="dialog-message" id="devicesNote" role="status"></p>
       </div>
       <div class="section-body" id="devicesBody"></div>
-      <div class="note" id="devicesNote"></div>
     </div>
     <div id="advancedView" hidden>
       <div class="advanced-toolbar">
@@ -1109,30 +1134,66 @@ if (isTunnelEditorWindow) {
   <button class="quiet danger" id="appRowRemove" type="button" role="menuitem" tabindex="-1">Remove</button>
 </div>
 
-<dialog id="deviceExitsDialog" aria-labelledby="deviceExitsTitle">
+<dialog class="work-dialog" id="deviceExitsDialog" aria-labelledby="deviceExitsTitle">
   <div class="dialog-head">
-    <div class="dialog-title" id="deviceExitsTitle"></div>
-    <button class="quiet" id="deviceExitsClose" data-action="close-device-exits">×</button>
+    <h2 class="dialog-title" id="deviceExitsTitle"></h2>
+    <button class="icon md quiet dialog-close" id="deviceExitsClose" data-action="close-device-exits">×</button>
   </div>
-  <div class="dialog-body">
-    <p class="device-exits-message muted" id="deviceExitsMessage" role="status"></p>
-    <div class="device-exits-list" id="deviceExitsList"></div>
-  </div>
+  <div class="dialog-body" id="deviceExitsList"></div>
   <div class="dialog-foot">
+    <p class="dialog-message" id="deviceExitsMessage" role="status"></p>
     <button id="deviceExitsCancel" data-action="close-device-exits"></button>
     <button class="primary" id="deviceExitsApply" data-action="apply-device-exits"></button>
   </div>
 </dialog>
 
-<dialog id="signInDialog">
+<dialog class="work-dialog account-dialog" id="signInDialog" aria-labelledby="accountTitle">
   <div class="dialog-head">
-    <div class="dialog-title" id="accountTitle">PANEL ACCOUNT</div>
-    <button class="quiet" id="signInClose" data-action="close-signin">×</button>
+    <h2 class="dialog-title" id="accountTitle">Panel account</h2>
+    <button class="icon md quiet dialog-close" data-action="close-signin">×</button>
   </div>
-  <div class="dialog-body" id="accountBody"></div>
+  <div class="dialog-body">
+    <form id="accountForm">
+      <p class="account-help" id="accountHelp"></p>
+      <label class="field"><span id="signInServerLabel">Panel address</span><input id="signInServer" type="text" inputmode="url" placeholder="https://panel.example.org"></label>
+      <label class="field"><span id="signInEmailLabel">Email</span><input id="signInEmail" type="text" inputmode="email" autocomplete="username"></label>
+      <label class="field"><span id="signInPasswordLabel">Password</span><input id="signInPassword" type="password" autocomplete="current-password"></label>
+      <button type="button" class="quiet" data-action="panel-local" id="signInLocal"></button>
+    </form>
+    <div id="accountDetails" hidden>
+      <span class="tag green" id="accountSignedIn">Signed in</span>
+      <dl class="detail-grid account-details">
+        <dt id="accountDetailsEmailLabel">Email</dt><dd id="accountDetailsEmail"></dd>
+        <dt id="accountDetailsServerLabel">Panel address</dt><dd id="accountDetailsServer"></dd>
+        <dt id="accountDetailsSessionLabel">Session</dt><dd id="accountDetailsSession"></dd>
+      </dl>
+    </div>
+  </div>
   <div class="dialog-foot">
-    <button data-action="panel-signout" id="signOutBtn" hidden>—</button>
+    <p class="dialog-message" id="signInStatus" role="status"></p>
     <button data-action="close-signin" id="signInCancel">—</button>
+    <div class="account-action">
+      <button class="primary" type="submit" form="accountForm" id="signInSubmit" disabled>—</button>
+      <button class="danger" data-action="panel-signout" id="signOutBtn" hidden>—</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="work-dialog device-edit-dialog" id="deviceEditDialog" aria-labelledby="deviceEditTitle">
+  <div class="dialog-head">
+    <h2 class="dialog-title" id="deviceEditTitle"></h2>
+    <button class="icon md quiet dialog-close" data-action="close-device-edit">×</button>
+  </div>
+  <div class="dialog-body">
+    <form id="deviceEditForm">
+      <label class="field" id="deviceNameField"><span id="deviceNameLabel">Name</span><input id="deviceName" type="text"></label>
+      <p id="deviceEditDescription" hidden></p>
+    </form>
+  </div>
+  <div class="dialog-foot">
+    <p class="dialog-message" id="deviceEditStatus" role="status"></p>
+    <button id="deviceEditCancel" data-action="close-device-edit">—</button>
+    <button id="deviceEditSubmit" type="submit" form="deviceEditForm">—</button>
   </div>
 </dialog>
 
@@ -1263,6 +1324,10 @@ const $ = (id) => document.getElementById(id);
 let state = null;
 let selectedDevice = 0;
 let devicesCache = null;
+let devicesRequest = null;
+let devicesError = '';
+let deviceTask = null;
+let deviceEdit = null;
 let deviceTraffic = null;
 let deviceExitEditor = null;
 let trafficLoadToken = 0;
@@ -1292,16 +1357,15 @@ let tunnelEditor = null;
 let groupEditor = null; // {original, name, apps:Set, pending:Map}
 let folderScan = null; // {folder, apps, selected:Set}
 const expandedGroups = new Set();
-let signInForm = {server: '', email: '', touched: false};
-let signInPending = false;
+let signInTouched = false;
 let signInAbort = null;
+let signOutPending = false;
 
 function closeSignIn() {
-  if (signInAbort) {
-    signInAbort.abort();
-    signInAbort = null;
-  }
-  signInPending = false;
+  const controller = signInAbort;
+  signInAbort = null;
+  controller?.abort();
+  $('signInPassword').value = '';
   $('signInDialog').close();
 }
 
@@ -1402,7 +1466,7 @@ async function post(path, body, options = {}) {
     throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
   }
   const next = await response.json();
-  apply(next);
+  if (!options.signal?.aborted) apply(next);
   return next;
 }
 
@@ -1719,9 +1783,9 @@ function setView(next) {
   } else {
     stopLog();
   }
-  if (next === 'devices') refreshDevices();
   applyView();
   if (state) renderPreserving();
+  if (next === 'devices') refreshDevices();
 }
 
 function setAdvancedTab(tab) {
@@ -1971,6 +2035,7 @@ function render() {
   renderRoutes();
   renderApps();
   renderAdvanced();
+  if (view === 'devices') renderDevices();
   renderBanners();
 }
 
@@ -2075,12 +2140,16 @@ function sectionShell(body, section, emptyText) {
 }
 
 function renderAccount() {
-  $('accountTitle').textContent = t('PANEL ACCOUNT', 'АККАУНТ ПАНЕЛИ');
-  paintIcon($('panelAccountButton'), 'user', t('Panel account', 'Аккаунт панели'));
+  const title = t('Panel account', 'Аккаунт панели');
+  $('accountTitle').textContent = title;
+  paintIcon($('panelAccountButton'), 'user', title);
   const accountEmail = $('accountEmail');
   const signedInEmail = state.signedIn ? state.email || '' : '';
-  accountEmail.textContent = state.signedIn ? signedInEmail || '—' : t('Not signed in', 'Вход не выполнен');
+  accountEmail.hidden = !state.signedIn;
+  accountEmail.textContent = signedInEmail || title;
   accountEmail.title = signedInEmail;
+  $('accountSignedOut').hidden = state.signedIn;
+  $('accountSignedOut').textContent = t('Not signed in', 'Вход не выполнен');
   $('accountSession').textContent = state.signedIn ? sessionText() : '';
   $('sidebarVersion').textContent = state.version ? t('Version ', 'Версия ') + state.version : '';
   const sideIn = $('sideSignIn');
@@ -2089,123 +2158,103 @@ function renderAccount() {
   const sideOut = $('sideSignOut');
   sideOut.textContent = t('Sign out', 'Выйти');
   sideOut.hidden = !state.signedIn;
-  sideOut.disabled = busy();
-
-  const signOut = $('signOutBtn');
-  signOut.hidden = !state.signedIn;
-  signOut.textContent = t('Sign out', 'Выйти');
-  signOut.disabled = busy();
-  $('signInCancel').textContent = t('Cancel', 'Отмена');
-  $('signInClose').setAttribute('aria-label', t('Close', 'Закрыть'));
-
-  const dialog = $('signInDialog');
-  if (dialog.open) return;
-  const body = $('accountBody');
-  clear(body);
-  if (state.signedIn) {
-    const row = el('div', 'row');
-    const main = el('div', 'row-main');
-    main.appendChild(el('div', 'row-name', t('Signed in as ', 'Вы вошли как ') + (state.email || '—')));
-    main.appendChild(el('div', 'row-meta', sessionText()));
-    row.appendChild(main);
-    body.appendChild(row);
-    return;
-  }
-
-  if (!signInForm.touched) {
-    // Settings may arrive after the first poll; keep the form prefilled with
-    // the saved account until the user starts typing.
-    if (state.server) signInForm.server = state.server;
-    if (state.email) signInForm.email = state.email;
-  }
-  const wrap = el('form');
-  wrap.style.padding = '12px 14px';
-  wrap.appendChild(el('div', 'row-meta', t(
+  $('signOutBtn').textContent = sideOut.textContent;
+  $('signOutBtn').hidden = !state.signedIn;
+  $('signInSubmit').hidden = state.signedIn;
+  $('signInSubmit').textContent = t('Sign in', 'Войти');
+  $('signInCancel').textContent = t('Close', 'Закрыть');
+  $('signInLocal').textContent = t('Use without the panel', 'Работать без панели');
+  $('accountHelp').textContent = t(
     'Sign in to the Kaskad panel to manage this PC’s profile, exits and subnets.',
-    'Войдите в панель Kaskad, чтобы управлять профилем этого ПК, выходами и подсетями.')));
+    'Войдите в панель Kaskad, чтобы управлять профилем этого ПК, выходами и подсетями.');
+  $('signInServerLabel').textContent = $('accountDetailsServerLabel').textContent = t('Panel address', 'Адрес панели');
+  $('signInEmailLabel').textContent = $('accountDetailsEmailLabel').textContent = t('Email', 'Электронная почта');
+  $('signInPasswordLabel').textContent = t('Password', 'Пароль');
+  $('accountDetailsSessionLabel').textContent = t('Session', 'Сеанс');
+  $('accountSignedIn').textContent = t('Signed in', 'Вход выполнен');
 
-  const serverField = el('label', 'field');
-  serverField.appendChild(el('span', null, t('Panel address', 'Адрес панели')));
-  const server = document.createElement('input');
-  server.type = 'text';
-  server.value = signInForm.server;
-  server.placeholder = 'https://panel.example.org';
-  server.oninput = () => { signInForm.server = server.value; signInForm.touched = true; refreshSignIn(); };
-  serverField.appendChild(server);
-  wrap.appendChild(serverField);
+  const form = $('accountForm');
+  const changed = form.hidden !== state.signedIn;
+  form.hidden = state.signedIn;
+  $('accountDetails').hidden = !state.signedIn;
+  $('accountDetailsEmail').textContent = signedInEmail || '—';
+  $('accountDetailsServer').textContent = state.server || '—';
+  $('accountDetailsSession').textContent = state.signedIn ? sessionText() : '';
+  if (!signInTouched) {
+    $('signInServer').value = state.server || '';
+    $('signInEmail').value = state.email || '';
+  }
+  if (changed) showDialogMessage('signInStatus', '');
+  if (state.busy === 'signout') showDialogMessage('signInStatus', t('Signing out…', 'Выполняется выход…'));
+  refreshAccountControls();
+  if (changed && $('signInDialog').open && !state.signedIn) focusAccountForm();
+}
 
-  const emailField = el('label', 'field');
-  emailField.appendChild(el('span', null, t('Email', 'Электронная почта')));
-  const email = document.createElement('input');
-  email.type = 'text';
-  email.value = signInForm.email;
-  email.autocomplete = 'username';
-  email.oninput = () => { signInForm.email = email.value; signInForm.touched = true; refreshSignIn(); };
-  emailField.appendChild(email);
-  wrap.appendChild(emailField);
+function refreshAccountControls() {
+  const pending = !!signInAbort;
+  const server = $('signInServer'), email = $('signInEmail'), password = $('signInPassword');
+  server.disabled = email.disabled = password.disabled = pending;
+  $('signInSubmit').disabled = pending || busy() || !server.value.trim() || !email.value.trim() || !password.value;
+  $('signInLocal').disabled = pending || busy();
+  $('signOutBtn').disabled = $('sideSignOut').disabled = signOutPending || busy();
+}
 
-  const passwordField = el('label', 'field');
-  passwordField.appendChild(el('span', null, t('Password', 'Пароль')));
-  const password = document.createElement('input');
-  password.type = 'password';
-  password.autocomplete = 'current-password';
-  password.oninput = () => refreshSignIn();
-  passwordField.appendChild(password);
-  wrap.appendChild(passwordField);
+function focusAccountForm() {
+  const field = ['signInServer', 'signInEmail', 'signInPassword'].map($).find(node => !node.value.trim());
+  (field || $('signInPassword')).focus();
+}
 
-  const status = el('p', 'muted signin-status');
-  status.setAttribute('role', 'status');
-  wrap.appendChild(status);
+function openAccountDialog() {
+  const dialog = $('signInDialog');
+  if (!state || dialog.open) return;
+  showDialogMessage('signInStatus', '');
+  renderAccount();
+  showWorkDialog(dialog);
+  if (state.signedIn) $('signInCancel').focus();
+  else focusAccountForm();
+}
 
-  const buttons = el('div', 'detail-actions');
-  const signIn = el('button', 'primary small', t('Sign in', 'Войти'));
-  signIn.type = 'submit';
-  const local = el('button', 'small', t('Use without the panel', 'Работать без панели'));
-  local.type = 'button';
-  local.dataset.action = 'panel-local';
-  const refreshSignIn = () => {
-    signIn.disabled = signInPending || !server.value.trim() || !email.value.trim() || !password.value;
-    local.disabled = signInPending || busy();
-    server.disabled = email.disabled = password.disabled = signInPending;
-  };
-  wrap.onsubmit = async (event) => {
-    event.preventDefault();
-    if (signIn.disabled || signInPending) return;
-    signInForm.server = server.value;
-    signInForm.email = email.value;
-    signInForm.touched = true;
-    const controller = new AbortController();
-    signInAbort = controller;
-    signInPending = true;
-    refreshSignIn();
-    status.classList.remove('failed');
-    status.textContent = t('Signing in…', 'Выполняется вход…');
-    try {
-      await post('/api/panel/signin',
-        {server: server.value, email: email.value, password: password.value},
-        {signal: controller.signal});
-      if (!state.signedIn) throw new Error(t('Sign-in was not confirmed.', 'Панель не подтвердила вход.'));
+async function submitAccount(event) {
+  event.preventDefault();
+  if ($('signInSubmit').disabled || state.signedIn || signInAbort) return;
+  const controller = new AbortController();
+  const password = $('signInPassword');
+  signInAbort = controller;
+  refreshAccountControls();
+  showDialogMessage('signInStatus', t('Signing in…', 'Выполняется вход…'));
+  try {
+    await post('/api/panel/signin', {server: $('signInServer').value, email: $('signInEmail').value, password: password.value},
+      {signal: controller.signal});
+    if (signInAbort !== controller) return;
+    if (!state.signedIn) throw new Error(t('Sign-in was not confirmed.', 'Панель не подтвердила вход.'));
+    signInTouched = false;
+    closeSignIn();
+  } catch (err) {
+    if (signInAbort === controller) showDialogMessage('signInStatus', err.message, true);
+  } finally {
+    if (signInAbort === controller) {
       signInAbort = null;
-      password.value = '';
-      dialog.close();
-    } catch (err) {
-      if (err.name !== 'AbortError') {
-        status.classList.add('failed');
-        status.textContent = err.message;
-      }
-    } finally {
-      if (signInAbort === controller) signInAbort = null;
-      signInPending = false;
-      refreshSignIn();
-      if (dialog.open) password.focus({preventScroll: true});
-      else renderPending();
+      refreshAccountControls();
+      if ($('signInDialog').open) password.focus({preventScroll: true});
     }
-  };
-  refreshSignIn();
-  buttons.appendChild(signIn);
-  buttons.appendChild(local);
-  wrap.appendChild(buttons);
-  body.appendChild(wrap);
+  }
+}
+
+async function signOutAccount() {
+  if (!state.signedIn || busy() || signOutPending) return;
+  signOutPending = true;
+  refreshAccountControls();
+  showDialogMessage('signInStatus', t('Signing out…', 'Выполняется выход…'));
+  try {
+    await post('/api/panel/signout');
+    if (state.busy !== 'signout') showDialogMessage('signInStatus', '');
+  } catch (err) {
+    if (!$('signInDialog').open) throw err;
+    showDialogMessage('signInStatus', err.message, true);
+  } finally {
+    signOutPending = false;
+    refreshAccountControls();
+  }
 }
 
 function showWorkDialog(dialog) {
@@ -2335,49 +2384,57 @@ async function addSelectedApps() {
   }
 }
 
-async function loadDevices() {
-  try {
-    const response = await fetch('/api/devices', {cache: 'no-store'});
-    return await response.json();
-  } catch (err) {
-    return {signedIn: false, devices: [], error: err.message};
-  }
-}
-
-async function deviceCommand(path, body) {
-  try {
-    const response = await fetch(path, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(body),
-    });
-    renderDevices(await response.json());
-  } catch (err) {
-    uiError = err.message;
-    renderBanners();
-  }
-}
-
-async function loadDeviceExits(id) {
-  const response = await fetch('/api/devices/exits', {
+async function deviceRequest(path, body) {
+  const response = await fetch(path, body ? {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({id}),
-  });
+    body: JSON.stringify(body),
+  } : {cache: 'no-store'});
   if (!response.ok) throw new Error((await response.text()).trim() || 'HTTP ' + response.status);
   return response.json();
 }
 
+function deviceActionsDisabled() {
+  return !state?.signedIn || devicesCache?.signedIn === false || !!deviceTask || busy();
+}
+
+async function deviceCommand(path, body) {
+  if (deviceActionsDisabled()) return null;
+  const focus = $('devicesView').contains(document.activeElement) ? captureFocus() : null;
+  const task = {};
+  deviceTask = task;
+  devicesRequest = null;
+  devicesError = '';
+  renderDevices();
+  try {
+    const data = await deviceRequest(path, body);
+    if (deviceTask !== task) return null;
+    devicesCache = data;
+    devicesError = data.error || '';
+    return data;
+  } catch (err) {
+    if (deviceTask !== task) return null;
+    devicesError = err.message;
+    return {error: devicesError};
+  } finally {
+    if (deviceTask === task) {
+      deviceTask = null;
+      renderDevices();
+      if (view === 'devices' && document.activeElement === document.body) restoreFocus(focus);
+    }
+  }
+}
+
 async function openDeviceExits(id) {
-  if ($('deviceExitsDialog').open) return;
+  if ($('deviceExitsDialog').open || deviceActionsDisabled()) return;
   const device = devicesCache?.devices?.find(device => device.id === id);
   if (!device) return;
   const draft = {id, name: device.name, rows: [], original: [], loading: true, saving: false, error: ''};
   deviceExitEditor = draft;
-  $('deviceExitsDialog').showModal();
   renderDeviceExits();
+  showWorkDialog($('deviceExitsDialog'));
   try {
-    draft.rows = await loadDeviceExits(id);
+    draft.rows = await deviceRequest('/api/devices/exits', {id});
     draft.original = draft.rows.map(row => row.id);
   } catch (err) {
     draft.error = err.message;
@@ -2389,21 +2446,21 @@ async function openDeviceExits(id) {
 
 function renderDeviceExits() {
   const draft = deviceExitEditor;
-  $('deviceExitsTitle').textContent = t('Internet exits', 'Интернет-выходы') + ' — ' + draft.name;
+  const title = $('deviceExitsTitle');
+  title.textContent = t('Internet exits', 'Интернет-выходы') + ' — ' + draft.name;
+  title.title = title.textContent;
   const close = t('Close', 'Закрыть');
-  $('deviceExitsClose').setAttribute('aria-label', close);
   $('deviceExitsCancel').textContent = close;
   $('deviceExitsClose').disabled = $('deviceExitsCancel').disabled = draft.saving;
   const applyButton = $('deviceExitsApply');
   applyButton.textContent = t('Apply', 'Применить');
   applyButton.disabled = draft.loading || draft.saving || draft.rows.every((row, index) => row.id === draft.original[index]);
 
-  const message = $('deviceExitsMessage');
-  message.classList.toggle('failed', !!draft.error && !draft.saving);
-  message.textContent = draft.loading ? t('Loading exits…', 'Загрузка выходов…')
+  const message = draft.loading ? t('Loading exits…', 'Загрузка выходов…')
     : draft.saving ? t('Saving order…', 'Сохранение порядка…')
     : draft.error || (draft.rows.length ? t('Earlier exits have higher priority.', 'Выходы в начале списка имеют более высокий приоритет.')
       : t('No exits are available for this device.', 'Для этого устройства нет доступных выходов.'));
+  showDialogMessage('deviceExitsMessage', message, !!draft.error && !draft.saving);
 
   const list = $('deviceExitsList');
   const scroll = list.scrollTop;
@@ -2416,7 +2473,7 @@ function renderDeviceExits() {
     item.appendChild(main);
     const actions = el('div', 'row-actions');
     for (const [delta, symbol, label] of [[-1, '↑', t('Move up', 'Выше')], [1, '↓', t('Move down', 'Ниже')]]) {
-      const button = el('button', 'small row-action', symbol);
+      const button = el('button', 'small', symbol);
       Object.assign(button.dataset, {action: 'move-device-exit', id: String(row.id), delta: String(delta)});
       button.title = label;
       button.setAttribute('aria-label', label + ': ' + row.name);
@@ -2459,7 +2516,7 @@ async function applyDeviceExitOrder() {
     await post('/api/devices/exits/order', {
       id: draft.id, original: draft.original, order: draft.rows.map(row => row.id),
     });
-    closeDeviceExits();
+    if (deviceExitEditor === draft) closeDeviceExits();
   } catch (err) {
     draft.error = err.message;
   } finally {
@@ -2468,27 +2525,74 @@ async function applyDeviceExitOrder() {
   }
 }
 
-async function addDevice() {
-  const name = window.prompt(t('New device name', 'Имя нового устройства'), 'windows');
-  if (!name) return;
-  await deviceCommand('/api/devices/add', {name});
+function openDeviceEdit(id = 0) {
+  const dialog = $('deviceEditDialog');
+  if (dialog.open || deviceActionsDisabled()) return;
+  const device = id ? devicesCache?.devices?.find(row => row.id === id) : null;
+  if (id && (!device || device.own)) return;
+  deviceEdit = {id};
+  $('deviceEditTitle').textContent = id ? t('Delete device', 'Удалить устройство') : t('Add device', 'Добавить устройство');
+  $('deviceNameLabel').textContent = t('Device name', 'Имя устройства');
+  $('deviceNameField').hidden = !!id;
+  $('deviceName').value = id ? '' : 'windows';
+  const description = $('deviceEditDescription');
+  description.hidden = !id;
+  description.textContent = device
+    ? t(`Delete “${device.name}” and its keys?`, `Удалить устройство «${device.name}» и его ключи?`) : '';
+  $('deviceEditCancel').textContent = t('Cancel', 'Отмена');
+  const submit = $('deviceEditSubmit');
+  submit.className = id ? 'danger' : 'primary';
+  submit.textContent = id ? t('Delete', 'Удалить') : t('Add', 'Добавить');
+  submit.disabled = false;
+  showDialogMessage('deviceEditStatus', '');
+  showWorkDialog(dialog);
+  if (id) $('deviceEditCancel').focus();
+  else {
+    $('deviceName').focus();
+    $('deviceName').select();
+  }
 }
 
-function deleteDevice(id) {
-  if (!id) return;
-  if (!window.confirm(t('Delete this device and its keys?', 'Удалить устройство и его ключи?'))) return;
-  deviceCommand('/api/devices/delete', {id});
+function closeDeviceEdit() {
+  const dialog = $('deviceEditDialog');
+  if (!dialog.open || dialog.hasAttribute('data-working')) return;
+  dialog.close();
+  if (view === 'devices' && document.activeElement === document.body) {
+    const id = deviceEdit?.id;
+    const remove = id ? $('devicesBody').querySelector(`[data-action="delete-device"][data-id="${id}"]`) : null;
+    (remove || $('deviceAdd')).focus({preventScroll: true});
+  }
+}
+
+async function submitDeviceEdit(event) {
+  event.preventDefault();
+  const dialog = $('deviceEditDialog');
+  const draft = deviceEdit;
+  if (!draft || !dialog.open || dialog.hasAttribute('data-working') || deviceActionsDisabled()) return;
+  const name = $('deviceName').value.trim();
+  if (!draft.id && !name) return;
+  setWorkDialogBusy(dialog, true);
+  showDialogMessage('deviceEditStatus', draft.id ? t('Deleting device…', 'Удаление устройства…') : t('Adding device…', 'Добавление устройства…'));
+  const result = await (draft.id ? deviceCommand('/api/devices/delete', {id: draft.id}) : deviceCommand('/api/devices/add', {name}));
+  if (deviceEdit !== draft) return;
+  setWorkDialogBusy(dialog, false);
+  if (result?.error && !result.changed) {
+    showDialogMessage('deviceEditStatus', result.error, true);
+    $('deviceEditSubmit').focus({preventScroll: true});
+  } else {
+    closeDeviceEdit();
+  }
 }
 
 function deviceStatus(device) {
   if (!device.enabled) {
-    return {className: 'off', label: t('disabled', 'отключено')};
+    return {className: 'off', label: t('Disabled', 'Отключено')};
   }
   const handshake = Number(device.handshake || 0);
   const online = handshake > 0 && (Date.now() / 1000 - handshake) < 180;
   return online
-    ? {className: 'on', label: t('online', 'в сети')}
-    : {className: 'down', label: t('offline', 'не в сети')};
+    ? {className: 'on', label: t('Online', 'В сети')}
+    : {className: 'off', label: t('Offline', 'Не в сети')};
 }
 
 // The connection chart uses local tunnel counters, not the panel's device history.
@@ -2856,8 +2960,8 @@ function trafficSVG(model) {
     '<line class="traffic-grid" x1="' + model.gutter + '" x2="' + model.width + '" y1="' + row.y +
     '" y2="' + row.y + '"/><text x="0" y="' + row.textY + '">' + row.label + '</text>').join('');
   const paths = model.paths.map((path) =>
-    (path.area ? '<path class="traffic-area" d="' + path.area + '" fill="url(#device-traffic-down)"/>' : '') +
-    (path.areaUp ? '<path class="traffic-area" d="' + path.areaUp + '" fill="url(#device-traffic-up)"/>' : '') +
+    (path.area ? '<path class="traffic-area traffic-area--down" d="' + path.area + '"/>' : '') +
+    (path.areaUp ? '<path class="traffic-area traffic-area--up" d="' + path.areaUp + '"/>' : '') +
     '<path class="traffic-line traffic-line--down" d="' + path.down + '"/>' +
     '<path class="traffic-line traffic-line--up" d="' + path.up + '"/>').join('');
   const dots = (model.singles || []).map((point) =>
@@ -2865,16 +2969,7 @@ function trafficSVG(model) {
     '<circle class="traffic-dot traffic-dot--up" cx="' + point.x + '" cy="' + point.up + '" r="2.5"/>').join('');
   return '<svg class="traffic-chart" viewBox="0 0 ' + model.width + ' ' + model.height +
     '" role="img" aria-label="' + t('Traffic chart', 'График трафика') + '">' +
-    '<defs>' +
-    '<linearGradient id="device-traffic-down" x1="0" y1="0" x2="0" y2="1">' +
-    '<stop stop-color="var(--ui-state-info-fg)" stop-opacity="0.12"/>' +
-    '<stop offset="1" stop-color="var(--ui-state-info-fg)" stop-opacity="0"/>' +
-    '</linearGradient>' +
-    '<linearGradient id="device-traffic-up" x1="0" y1="0" x2="0" y2="1">' +
-    '<stop stop-color="var(--ui-state-success-fg)" stop-opacity="0.12"/>' +
-    '<stop offset="1" stop-color="var(--ui-state-success-fg)" stop-opacity="0"/>' +
-    '</linearGradient>' +
-    '</defs>' + grid + paths + dots +
+    grid + paths + dots +
     '<line class="traffic-guide" x1="0" x2="0" y1="' + model.top + '" y2="' + model.bottom + '" visibility="hidden"/>' +
     '<circle class="traffic-dot traffic-dot--down traffic-cursor traffic-cursor--down" r="3.5" visibility="hidden"/>' +
     '<circle class="traffic-dot traffic-dot--up traffic-cursor traffic-cursor--up" r="3.5" visibility="hidden"/>' +
@@ -2938,12 +3033,7 @@ function bindTrafficChart(wrap, model) {
 async function loadDeviceTraffic(id) {
   const token = ++trafficLoadToken;
   try {
-    const response = await fetch('/api/devices/traffic', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({id}),
-    });
-    const data = await response.json();
+    const data = await deviceRequest('/api/devices/traffic', {id});
     if (data.error) throw new Error(data.error);
     if (token !== trafficLoadToken || selectedDevice !== id) return;
     deviceTraffic = {id, error: '', data};
@@ -2951,14 +3041,47 @@ async function loadDeviceTraffic(id) {
     if (token !== trafficLoadToken || selectedDevice !== id) return;
     deviceTraffic = {id, error: err.message, data: null};
   }
-  if (devicesCache) renderDevices(devicesCache);
+  if (devicesCache && view === 'devices') renderDevices();
 }
 
-function renderDevices(data) {
-  devicesCache = data;
+function renderDeviceChart(chart, id, width) {
+  const traffic = deviceTraffic?.id === id ? deviceTraffic : null;
+  const model = buildTrafficChart(traffic?.data, width);
+  const totals = el('div', 'traffic-totals');
+  const wrap = el('div', 'traffic-wrap');
+  const axis = el('div', 'traffic-axis');
+  if (model) {
+    for (const [kind, label, value] of [
+      ['down', t('Downloaded', 'Скачано'), trafficSize(model.totalTx)],
+      ['up', t('Uploaded', 'Отправлено'), trafficSize(model.totalRx)],
+      ['peak', t('Peak', 'Пик'), trafficRate(model.peak)],
+    ]) {
+      const stat = el('div', 'traffic-stat');
+      stat.append(el('span', 'traffic-key traffic-key--' + kind), el('span', 'muted', label), el('span', 'traffic-num', value));
+      totals.appendChild(stat);
+    }
+    wrap.innerHTML = trafficSVG(model);
+    const tip = el('div', 'traffic-tooltip');
+    tip.setAttribute('role', 'status');
+    tip.hidden = true;
+    wrap.appendChild(tip);
+    axis.append(el('span', null, trafficClock(model.now)), el('span', null, trafficClock(model.since)));
+    bindTrafficChart(wrap, model);
+  } else {
+    const message = !traffic ? t('Loading traffic…', 'Загрузка трафика…')
+      : traffic.error || t('No traffic recorded yet.', 'Трафик ещё не записан.');
+    const empty = el('div', 'empty' + (traffic?.error ? ' failed' : ''), message);
+    empty.setAttribute('role', 'status');
+    wrap.appendChild(empty);
+  }
+  chart.append(totals, wrap, axis);
+}
+
+function renderDevices() {
   $('devicesTitle').textContent = t('Devices', 'Устройства');
   setHint('devicesHint', t('Devices of the panel account', 'Устройства аккаунта панели'));
-  paintIcon($('deviceAdd'), 'plus', t('Add device', 'Добавить устройство'));
+  const disabled = deviceActionsDisabled();
+  paintIcon($('deviceAdd'), 'plus', t('Add device', 'Добавить устройство')).disabled = disabled;
   const body = $('devicesBody');
   const active = document.activeElement;
   const focusAction = active && body.contains(active) && active.dataset ? (active.dataset.action || '') : '';
@@ -2968,13 +3091,27 @@ function renderDevices(data) {
   const scroller = body.closest('.content');
   const scrollTop = scroller ? scroller.scrollTop : 0;
   clear(body);
-  $('devicesNote').textContent = data.error || '';
-  if (!data.signedIn) {
+  if (!state?.signedIn || devicesCache?.signedIn === false) {
     selectedDevice = 0;
-    body.appendChild(el('div', 'row', t('Sign in to the panel to manage devices.', 'Войдите в панель, чтобы управлять устройствами.')));
+    showDialogMessage('devicesNote', '');
+    const row = el('div', 'row');
+    row.appendChild(el('span', 'row-main', t('Sign in to the panel to manage devices.', 'Войдите в панель, чтобы управлять устройствами.')));
+    const signIn = el('button', 'primary small', t('Sign in', 'Войти'));
+    signIn.dataset.action = 'open-signin';
+    row.appendChild(signIn);
+    body.appendChild(row);
     return;
   }
-  const devices = data.devices || [];
+  if (!devicesCache) {
+    showDialogMessage('devicesNote', devicesError, !!devicesError);
+    body.appendChild(el('div', 'empty', devicesError ? t('Could not load devices.', 'Не удалось загрузить устройства.')
+      : t('Loading devices…', 'Загрузка устройств…')));
+    return;
+  }
+  const devices = devicesCache.devices || [];
+  const note = deviceTask ? t('Updating devices…', 'Обновление устройств…')
+    : devicesError || t(`Devices: ${devices.length}`, `Устройств: ${devices.length}`);
+  showDialogMessage('devicesNote', note, !deviceTask && !!devicesError);
   if (!devices.some((device) => device.id === selectedDevice)) selectedDevice = 0;
   if (!devices.length) {
     body.appendChild(el('div', 'row', t('No devices yet.', 'Устройств пока нет.')));
@@ -2988,13 +3125,14 @@ function renderDevices(data) {
     item.dataset.id = String(device.id);
     item.setAttribute('aria-expanded', selected ? 'true' : 'false');
     const main = el('div', 'row-main');
-    const nameLine = el('div', 'row-name');
+    const nameLine = el('div', 'row-name', device.name);
+    nameLine.title = device.name;
     const status = deviceStatus(device);
-    nameLine.appendChild(el('span', 'dot ' + status.className));
-    nameLine.appendChild(document.createTextNode(' ' + device.name + (device.own ? t(' · this PC', ' · этот ПК') : '')));
+    const badge = el('span', 'tag device-status' + (status.className === 'on' ? ' online' : ''));
+    badge.append(el('span', 'dot ' + status.className), document.createTextNode(status.label));
     main.appendChild(nameLine);
-    main.appendChild(el('div', 'row-meta', (device.ip || '—') + ' · ' + status.label));
-    item.appendChild(main);
+    main.appendChild(el('div', 'row-meta', (device.ip || '—') + (device.own ? t(' · this PC', ' · этот ПК') : '')));
+    item.append(main, badge);
     const chevron = el('span', 'chevron');
     chevron.innerHTML = icons.chevron;
     chevron.setAttribute('aria-hidden', 'true');
@@ -3004,21 +3142,24 @@ function renderDevices(data) {
 
     // Actions live in their own row and appear for the chosen device only.
     const actions = el('div', 'row device-actions');
-    const toggle = toggleButton('toggle-device', t('Device: ', 'Устройство: ') + device.name, device.enabled);
+    const toggle = toggleButton('toggle-device', t('Device: ', 'Устройство: ') + device.name, device.enabled, {disabled});
     toggle.dataset.id = String(device.id);
     const exits = el('button', 'small', t('Internet exits…', 'Интернет-выходы…'));
     exits.dataset.action = 'device-exits';
     exits.dataset.id = String(device.id);
+    exits.disabled = disabled;
     actions.appendChild(exits);
     actions.appendChild(toggle);
     const save = iconButton('export', t('Export configuration', 'Экспортировать конфигурацию'), 'small');
     save.dataset.action = 'device-export';
     save.dataset.id = String(device.id);
+    save.disabled = disabled;
     actions.appendChild(save);
     if (!device.own) {
       const remove = iconButton('trash', t('Delete', 'Удалить'), 'small danger');
       remove.dataset.action = 'delete-device';
       remove.dataset.id = String(device.id);
+      remove.disabled = disabled;
       actions.appendChild(remove);
     }
     body.appendChild(actions);
@@ -3026,42 +3167,7 @@ function renderDevices(data) {
     // The 24-hour chart sits under the actions, like the panel's traffic card.
     const chart = el('div', 'row device-chart');
     body.appendChild(chart);
-    if (!deviceTraffic || deviceTraffic.id !== device.id) {
-      chart.appendChild(el('div', 'empty', t('Loading traffic…', 'Загрузка трафика…')));
-    } else if (deviceTraffic.error) {
-      chart.appendChild(el('div', 'empty', deviceTraffic.error));
-    } else {
-      const width = Math.max(320, (body.clientWidth || 720) - 24);
-      const model = buildTrafficChart(deviceTraffic.data, width);
-      if (!model) {
-        chart.appendChild(el('div', 'empty', t('No traffic recorded yet.', 'Трафик ещё не записан.')));
-      } else {
-        const totals = el('div', 'traffic-totals');
-        totals.innerHTML =
-          '<span class="traffic-key traffic-key--down"></span>' +
-          '<span class="muted">' + t('downloaded', 'скачано') + '</span>' +
-          '<span class="traffic-num">' + trafficSize(model.totalTx) + '</span>' +
-          '<span class="traffic-key traffic-key--up"></span>' +
-          '<span class="muted">' + t('uploaded', 'отправлено') + '</span>' +
-          '<span class="traffic-num">' + trafficSize(model.totalRx) + '</span>' +
-          '<span class="muted" style="margin-left:auto">' + t('peak', 'пик') + ' ' +
-          trafficRate(model.peak) + '</span>';
-        chart.appendChild(totals);
-        const wrap = el('div', 'traffic-wrap');
-        wrap.innerHTML = trafficSVG(model);
-        const tip = el('div', 'traffic-tooltip');
-        tip.setAttribute('role', 'status');
-        tip.setAttribute('aria-live', 'polite');
-        tip.hidden = true;
-        wrap.appendChild(tip);
-        chart.appendChild(wrap);
-        const axis = el('div', 'traffic-axis');
-        axis.appendChild(el('span', null, trafficClock(model.now)));
-        axis.appendChild(el('span', null, trafficClock(model.since)));
-        chart.appendChild(axis);
-        bindTrafficChart(wrap, model);
-      }
-    }
+    renderDeviceChart(chart, device.id, Math.max(320, (body.clientWidth || 720) - 24));
   }
   if (focusAction) {
     const selector = '[data-action="' + focusAction + '"]' + (focusId ? '[data-id="' + focusId + '"]' : '');
@@ -3077,9 +3183,35 @@ function renderDevices(data) {
   if (scroller && scroller.scrollTop !== scrollTop) scroller.scrollTop = scrollTop;
 }
 
-function refreshDevices() {
-  if (view !== 'devices') return;
-  loadDevices().then(renderDevices);
+async function refreshDevices() {
+  if (view !== 'devices' || !state?.signedIn || devicesRequest || deviceTask) return;
+  const request = {};
+  devicesRequest = request;
+  try {
+    const data = await deviceRequest('/api/devices');
+    if (devicesRequest !== request) return;
+    devicesCache = data;
+    devicesError = data.error || '';
+  } catch (err) {
+    if (devicesRequest === request) devicesError = err.message;
+  } finally {
+    if (devicesRequest === request) {
+      devicesRequest = null;
+      if (view === 'devices') renderDevices();
+    }
+  }
+}
+
+function resetDeviceSession() {
+  devicesRequest = deviceTask = devicesCache = deviceTraffic = deviceEdit = null;
+  trafficLoadToken++;
+  selectedDevice = 0;
+  devicesError = '';
+  if ($('deviceExitsDialog').open) closeDeviceExits();
+  if ($('deviceEditDialog').open) {
+    setWorkDialogBusy($('deviceEditDialog'), false);
+    closeDeviceEdit();
+  }
 }
 
 const exitsBody = $('exitsBody');
@@ -4644,7 +4776,7 @@ const actions = {
   'show-dashboard': () => setView('dashboard'),
   'show-advanced': () => setView('advanced'),
   'show-devices': () => setView('devices'),
-  'add-device': () => addDevice(),
+  'add-device': () => openDeviceEdit(),
   'select-device': (node) => {
     const id = Number(node.dataset.id);
     if (selectedDevice === id) {
@@ -4653,18 +4785,19 @@ const actions = {
     } else {
       selectedDevice = id;
       deviceTraffic = null;
-      if (devicesCache) renderDevices(devicesCache);
+      if (devicesCache) renderDevices();
       loadDeviceTraffic(id);
       return;
     }
-    if (devicesCache) renderDevices(devicesCache);
+    if (devicesCache) renderDevices();
   },
   'device-export': (node) => deviceCommand('/api/devices/export', {id: Number(node.dataset.id)}),
   'device-exits': (node) => openDeviceExits(Number(node.dataset.id)),
   'move-device-exit': (node) => moveDeviceExit(Number(node.dataset.id), Number(node.dataset.delta)),
   'apply-device-exits': applyDeviceExitOrder,
   'close-device-exits': closeDeviceExits,
-  'delete-device': (node) => deleteDevice(Number(node.dataset.id)),
+  'delete-device': (node) => openDeviceEdit(Number(node.dataset.id)),
+  'close-device-edit': closeDeviceEdit,
   'toggle-device': (node) => deviceCommand('/api/devices/toggle', {id: Number(node.dataset.id)}),
   'advanced-tunnels': () => setAdvancedTab('tunnels'),
   'advanced-log': () => setAdvancedTab('log'),
@@ -4694,12 +4827,9 @@ const actions = {
   'edit-tunnel': (node) => openTunnelEditor(node.dataset.name),
   'close-tunnel-editor': () => closeTunnelEditor(),
   'save-tunnel': () => saveTunnelEditor(),
-  'open-signin': () => {
-    renderAccount();
-    $('signInDialog').showModal();
-  },
+  'open-signin': openAccountDialog,
   'close-signin': closeSignIn,
-  'panel-signout': () => post('/api/panel/signout'),
+  'panel-signout': signOutAccount,
   'panel-setup': () => post('/api/panel/setup'),
   'panel-local': () => post('/api/primary', {source: 'local', name: ''}),
 };
@@ -4764,19 +4894,29 @@ $('folderDialog').addEventListener('close', () => {
   folderScan = null;
   if ($('groupDialog').open) $('groupFolder').focus({preventScroll: true});
 });
-$('signInDialog').addEventListener('cancel', () => {
-  if (signInAbort) signInAbort.abort();
+$('accountForm').addEventListener('submit', submitAccount);
+$('accountForm').addEventListener('input', (event) => {
+  if (event.target.id === 'signInServer' || event.target.id === 'signInEmail') signInTouched = true;
+  refreshAccountControls();
+});
+$('signInDialog').addEventListener('cancel', (event) => {
+  event.preventDefault();
+  closeSignIn();
 });
 $('signInDialog').addEventListener('close', () => {
   if ($('signInDialog').open) return;
-  if (signInAbort) {
-    signInAbort.abort();
-    signInAbort = null;
-  }
-  signInPending = false;
-  const password = $('accountBody').querySelector('input[type="password"]');
-  if (password) password.value = '';
+  signInAbort?.abort();
+  signInAbort = null;
+  $('signInPassword').value = '';
   if (state) renderAccount();
+  renderPending();
+});
+$('deviceEditForm').addEventListener('submit', submitDeviceEdit);
+$('deviceName').addEventListener('input', () => {
+  $('deviceEditSubmit').disabled = !$('deviceName').value.trim();
+});
+$('deviceEditDialog').addEventListener('close', () => {
+  if (!$('deviceEditDialog').open) deviceEdit = null;
 });
 $('deviceExitsDialog').addEventListener('cancel', (event) => {
   event.preventDefault();
@@ -4787,9 +4927,7 @@ const tunnelViews = new Map();
 let activeTunnelView = '';
 let pendingTunnelScroll = null;
 
-function restoreTunnelView(next) {
-  const sessionChanged = state && (state.signedIn !== next.signedIn || state.email !== next.email ||
-    state.server !== next.server);
+function restoreTunnelView(next, sessionChanged) {
   const {primary} = next;
   const name = primary.selected || primary.name;
   const key = name ? JSON.stringify([primary.source, name.toLowerCase(), primary.profileKey]) : '';
@@ -4820,8 +4958,15 @@ function apply(next) {
   // Polls and command responses may arrive out of snapshot order.
   if (state && next.revision <= state.revision) return;
   const updateChanged = next.updateTag !== state?.updateTag || next.language !== state?.language;
-  restoreTunnelView(next);
+  const sessionChanged = state && (state.signedIn !== next.signedIn || state.email !== next.email ||
+    state.server !== next.server);
+  const refreshDeviceSession = !state || sessionChanged;
+  restoreTunnelView(next, sessionChanged);
   state = next;
+  if (refreshDeviceSession) {
+    resetDeviceSession();
+    refreshDevices();
+  }
   if (updateChanged) renderUpdateIndicator();
   updateTunnelGraphs(next);
   renderHeroTraffic();
