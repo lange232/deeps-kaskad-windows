@@ -129,7 +129,7 @@
   --ui-bg-layer-3: var(--ui-grey-800);
   --ui-bg-layer-4: var(--ui-grey-700);
   --ui-bg-contrast: var(--ui-grey-700);
-  --ui-bg-accent: var(--ui-blue-600);
+  --ui-bg-accent: var(--ui-brand-orange);
   --ui-bg-button-neutral: var(--ui-a-light-6);
 
   --ui-text-base: var(--ui-grey-100);
@@ -145,7 +145,7 @@
   --ui-border-muted: var(--ui-a-light-8);
   --ui-border-base: var(--ui-a-light-10);
   --ui-border-strong: var(--ui-a-light-20);
-  --ui-border-focus: var(--ui-blue-500);
+  --ui-border-focus: var(--ui-brand-orange);
 
   --ui-overlay-hover: var(--ui-a-light-6);
   --ui-overlay-pressed: var(--ui-a-light-10);

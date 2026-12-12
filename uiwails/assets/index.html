@@ -313,9 +313,12 @@ if (isTunnelEditorWindow) {
     border-radius: var(--ui-radius-xs); background: var(--ui-text-contrast);
   }
   button.toggle:is([aria-checked="true"], [aria-pressed="true"]) {
-    background-color: var(--ui-state-success-border);
+    background-color: var(--ui-bg-accent);
   }
-  button.toggle:is([aria-checked="true"], [aria-pressed="true"])::before { transform: translateX(14px); }
+  button.toggle:is([aria-checked="true"], [aria-pressed="true"])::before {
+    transform: translateX(14px);
+    background: var(--ui-text-inverse);
+  }
   button.toggle[aria-pressed="mixed"] { background-color: var(--ui-brand-accent); }
   button.toggle[aria-pressed="mixed"]::before {
     transform: translateX(7px);
@@ -468,7 +471,7 @@ if (isTunnelEditorWindow) {
     flex: none; width: 72px; text-align: right;
     color: var(--ui-text-muted); font-size: var(--ui-fs-xs); white-space: nowrap;
   }
-  .group-state.on { color: var(--ui-state-success-fg); }
+  .group-state.on { color: var(--ui-brand-orange); }
   .group-state.mixed { color: var(--ui-brand-accent); }
   .group-members { display: flex; flex-direction: column; margin-left: 12px; border-left: 1px solid var(--ui-border-strong); }
   .group-members > .row { padding-left: 10px; }
@@ -493,10 +496,15 @@ if (isTunnelEditorWindow) {
   }
   /* Devices: the row selects, the actions row belongs to the selection. */
   .device-row {
-    width: 100%; height: auto; justify-content: flex-start; text-align: left;
+    width: 100%; height: auto; min-height: 34px; padding: 6px 12px;
+    justify-content: flex-start; text-align: left;
     border-radius: 0; background: transparent; box-shadow: none;
     color: var(--ui-text-base);
   }
+  .device-row .row-main { display: flex; align-items: baseline; gap: 8px; }
+  .device-row .row-meta { margin: 0; }
+  .device-ip { max-width: 50%; }
+  .device-own { flex: none; }
   .device-row:hover:not(:disabled) {
     background-image: none; background-color: var(--ui-overlay-hover);
   }
@@ -602,9 +610,9 @@ if (isTunnelEditorWindow) {
     font: var(--ui-fw-regular) var(--ui-fs-sm)/var(--ui-lh-compact) var(--ui-font-sans);
     letter-spacing: var(--ui-ls-tight);
   }
-  select:focus-visible, input[type=text]:focus-visible, input[type=password]:focus-visible,
-  input[type=email]:focus-visible, input[type=url]:focus-visible, input[type=search]:focus-visible,
-  textarea:focus-visible {
+  select:focus, input[type=text]:focus, input[type=password]:focus,
+  input[type=email]:focus, input[type=url]:focus, input[type=search]:focus,
+  textarea:focus {
     outline: 1px solid var(--ui-border-focus); outline-offset: -1px; box-shadow: none;
   }
   select {
@@ -690,7 +698,7 @@ if (isTunnelEditorWindow) {
     display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center; padding: 8px 16px;
   }
-  .work-dialog input[type=checkbox] { flex: none; accent-color: var(--ui-brand-accent); }
+  .work-dialog input[type=checkbox] { flex: none; }
   .dialog-message {
     height: calc(2 * var(--ui-lh-tight)); margin: 0;
     overflow: auto; overflow-wrap: anywhere; scrollbar-gutter: stable;
@@ -836,7 +844,7 @@ if (isTunnelEditorWindow) {
     font-family: var(--ui-font-mono); font-size: 12px; line-height: 1.45;
     tab-size: 4; box-shadow: none; border-radius: 0;
   }
-  .editor-wrap textarea:focus-visible { outline: none; }
+  .editor-wrap textarea:focus { outline: none; }
   .editor-wrap textarea::selection { background: color-mix(in srgb, var(--ui-bg-accent) 35%, transparent); }
   .hl-comment { color: var(--ui-text-faint); }
   .hl-section { color: var(--ui-text-accent); font-weight: 400; }
@@ -3123,15 +3131,14 @@ function renderDevices() {
     item.type = 'button';
     item.dataset.action = 'select-device';
     item.dataset.id = String(device.id);
+    item.title = device.ip ? `${device.name} · ${device.ip}` : device.name;
     item.setAttribute('aria-expanded', selected ? 'true' : 'false');
-    const main = el('div', 'row-main');
-    const nameLine = el('div', 'row-name', device.name);
-    nameLine.title = device.name;
+    const main = el('span', 'row-main');
+    main.append(el('span', 'row-name', device.name), el('span', 'row-meta device-ip', device.ip || '—'));
+    if (device.own) main.appendChild(el('span', 'row-meta device-own', t('This PC', 'Этот ПК')));
     const status = deviceStatus(device);
     const badge = el('span', 'tag device-status' + (status.className === 'on' ? ' online' : ''));
     badge.append(el('span', 'dot ' + status.className), document.createTextNode(status.label));
-    main.appendChild(nameLine);
-    main.appendChild(el('div', 'row-meta', (device.ip || '—') + (device.own ? t(' · this PC', ' · этот ПК') : '')));
     item.append(main, badge);
     const chevron = el('span', 'chevron');
     chevron.innerHTML = icons.chevron;
