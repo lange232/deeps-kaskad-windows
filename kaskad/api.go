@@ -36,9 +36,17 @@ type Config struct {
 	Gateway string `json:"gateway"`
 }
 
+// Panel carries the release of the panel the client talks to. Version and
+// commit may be "dev" or empty on non-release builds.
+type Panel struct {
+	Version string `json:"version"`
+	Commit  string `json:"commit"`
+}
+
 type Account struct {
 	Email   string   `json:"email"`
 	Configs []Config `json:"configs"`
+	Panel   Panel    `json:"panel"`
 }
 
 type Session struct {

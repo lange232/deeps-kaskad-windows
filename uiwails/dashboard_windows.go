@@ -596,6 +596,9 @@ func (host *dashboardHost) snapshot() dashboard.State {
 	if host.update != nil {
 		state.UpdateTag = host.update.Tag
 	}
+	if host.client != nil {
+		state.PanelVersion = host.account.Panel.Version
+	}
 	if host.panelMode() {
 		state.Mode = "panel"
 	} else {

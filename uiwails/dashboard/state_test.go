@@ -8,10 +8,11 @@ import (
 // TestStateJSONShape pins the JSON contract the embedded frontend reads.
 func TestStateJSONShape(t *testing.T) {
 	state := State{
-		Language: "ru",
-		Mode:     "panel",
-		SignedIn: true,
-		Primary:  Primary{Name: "office", State: "connected", Available: true},
+		Language:     "ru",
+		Mode:         "panel",
+		SignedIn:     true,
+		PanelVersion: "0.5.12",
+		Primary:      Primary{Name: "office", State: "connected", Available: true},
 		Exits: ExitsSection{
 			Section: Section{Available: true, Loaded: true, Editable: true, CanApply: true},
 			Rows: []Exit{{
@@ -52,7 +53,7 @@ func TestStateJSONShape(t *testing.T) {
 		t.Fatalf("Unmarshal: %v", err)
 	}
 
-	assertKeys(t, document, "language", "mode", "signedIn", "isAdmin", "primary", "tunnels", "exits", "subnets", "routes", "apps", "advanced")
+	assertKeys(t, document, "language", "mode", "signedIn", "isAdmin", "panelVersion", "primary", "tunnels", "exits", "subnets", "routes", "apps", "advanced")
 
 	exits, _ := document["exits"].(map[string]any)
 	assertKeys(t, exits, "available", "loaded", "editable", "dirty", "canApply", "rows")
