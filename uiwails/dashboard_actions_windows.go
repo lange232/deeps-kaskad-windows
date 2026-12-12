@@ -865,10 +865,7 @@ func (host *dashboardHost) handleRouteSelection(w http.ResponseWriter, r *http.R
 			ShareApps: input.ShareApps,
 		})
 		if err != nil {
-			host.mu.Lock()
-			host.routeErr = err
-			host.mu.Unlock()
-			writeState(w, host)
+			writeProblem(w, err, http.StatusBadRequest)
 			return
 		}
 		custom = append(custom, route)
@@ -877,7 +874,7 @@ func (host *dashboardHost) handleRouteSelection(w http.ResponseWriter, r *http.R
 	host.mu.Lock()
 	if !host.routes.Loaded() {
 		host.mu.Unlock()
-		writeState(w, host)
+		http.Error(w, ktext("The route list is no longer available.", "Список маршрутов больше недоступен."), http.StatusConflict)
 		return
 	}
 	previousDraft := dashboard.CopySelection(host.routes.Draft)

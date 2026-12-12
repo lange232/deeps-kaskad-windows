@@ -652,29 +652,57 @@ if (isTunnelEditorWindow) {
   .signin-status { height: 2.8em; margin: 0 0 6px; overflow: auto; overflow-wrap: anywhere; }
   .signin-status.failed { color: var(--ui-state-danger-fg); }
 
-  .subhead {
-    margin: 16px 0 6px; color: var(--ui-text-faint);
-    font-size: var(--ui-fs-2xs); font-weight: var(--ui-fw-medium);
-    letter-spacing: 0.08em; text-transform: uppercase;
+  .work-dialog {
+    width: min(680px, calc(100vw - 24px)); height: min(560px, calc(100vh - 24px));
+    max-height: none; border: 1px solid var(--ui-border-strong);
   }
-  .compact-row {
-    display: flex; align-items: center; gap: 8px; padding: 6px 0;
-    border-bottom: 1px solid var(--ui-border-muted);
+  .work-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+  .work-dialog .dialog-head { padding: 8px 16px; border-bottom: 1px solid var(--ui-border-muted); }
+  .work-dialog .dialog-title { margin: 0; font-size: var(--ui-fs-md); font-weight: var(--ui-fw-bold); }
+  .work-dialog .dialog-close { font-size: 19px; }
+  .work-dialog .dialog-body {
+    min-width: 0; min-height: 0; max-height: none; padding: 12px 16px;
+    scrollbar-gutter: stable;
   }
-  .compact-row:last-child { border-bottom: 0; }
-  .compact-main { flex: 1; min-width: 0; }
+  .work-dialog .dialog-foot {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center; padding: 8px 16px;
+  }
+  .work-dialog input[type=checkbox] { flex: none; accent-color: var(--ui-brand-accent); }
+  .dialog-message {
+    height: calc(2 * var(--ui-lh-tight)); margin: 0;
+    overflow: auto; overflow-wrap: anywhere; scrollbar-gutter: stable;
+    color: var(--ui-text-muted); font-size: var(--ui-fs-xs); line-height: var(--ui-lh-tight);
+  }
+  .dialog-message.failed { color: var(--ui-state-danger-fg); }
+  .work-dialog .picker-body {
+    display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px;
+    overflow: hidden; scrollbar-gutter: auto;
+  }
+  .picker-body .app-list { min-height: 0; max-height: none; margin: 0; }
+  .picker-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .picker-search input { width: 100%; }
+  .picker-tools .field { margin: 0 0 4px; gap: 4px; }
+  .picker-tools .row-actions { justify-content: flex-end; }
+  .route-editor-section { margin-top: 12px; background: var(--ui-bg-base); }
+  .route-editor-section .section-head { min-height: 38px; padding: 6px 10px; }
+  .route-editor-section .row { padding: 6px 10px; }
+  .route-help { margin: 0; padding: 6px 10px; color: var(--ui-text-muted); font-size: var(--ui-fs-xs); }
+  .route-preset { cursor: pointer; }
+  .route-preset .row-name, .route-preset .row-meta { display: block; }
+
   .route-form {
     margin-top: 10px; padding: 12px;
     border-radius: var(--ui-radius-md);
     background: var(--ui-bg-layer-2);
     box-shadow: inset 0 0 0 1px var(--ui-border-muted);
   }
+  .route-form .row-actions { justify-content: flex-end; margin-top: 8px; }
   .icon-pick { display: flex; gap: 6px; flex-wrap: wrap; }
-  .icon-pick button { min-width: 34px; padding: 0 8px; }
-  .icon-pick button.sel {
-    background: var(--ui-state-info-bg); background-image: none;
-    color: var(--ui-state-info-fg);
-    box-shadow: inset 0 0 0 1px var(--ui-state-info-border);
+  .icon-pick button { width: 34px; padding: 0 8px; }
+  .icon-pick button[aria-pressed="true"] {
+    color: var(--ui-brand-accent);
+    box-shadow: inset 0 0 0 1px var(--ui-brand-accent);
   }
 
   /* ── Section tabs ────────────────────────────────────────────────── */
@@ -808,15 +836,8 @@ if (isTunnelEditorWindow) {
   }
   .app-item:last-child { border-bottom: 0; }
   .app-item:hover { background: var(--ui-overlay-hover); }
-  .app-item.selected { background: var(--ui-bg-layer-2); }
-  .app-item .app-name {
-    flex: none; width: 220px;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  }
-  .app-item .app-path {
-    flex: 1; min-width: 0; color: var(--ui-text-faint); font-size: var(--ui-fs-xs);
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  }
+  .app-item.selected { background: var(--ui-bg-layer-2); box-shadow: inset 2px 0 var(--ui-brand-accent); }
+  .app-item .row-name, .app-item .row-meta { display: block; }
   .app-empty { padding: 12px; color: var(--ui-text-faint); }
   .route-icon { width: 20px; height: 20px; object-fit: contain; flex: none; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
@@ -1115,63 +1136,73 @@ if (isTunnelEditorWindow) {
   </div>
 </dialog>
 
-<dialog id="routeDialog">
+<dialog class="work-dialog" id="routeDialog" aria-labelledby="routeDialogTitle">
   <div class="dialog-head">
-    <div class="dialog-title" id="routeDialogTitle">—</div>
-    <button class="quiet" data-action="close-routes">×</button>
+    <h2 class="dialog-title" id="routeDialogTitle">—</h2>
+    <button class="icon md quiet dialog-close" data-action="close-routes">×</button>
   </div>
   <div class="dialog-body" id="routeDialogBody"></div>
   <div class="dialog-foot">
+    <p class="dialog-message" id="routeDialogStatus" role="status"></p>
     <button data-action="close-routes" id="routeCancel">—</button>
     <button class="primary" data-action="save-routes" id="routeApply">—</button>
   </div>
 </dialog>
 
 
-<dialog id="appsDialog">
+<dialog class="work-dialog" id="appsDialog" aria-labelledby="appsDialogTitle">
   <div class="dialog-head">
-    <div class="dialog-title" id="appsDialogTitle">—</div>
-    <button class="quiet" data-action="close-apps">×</button>
+    <h2 class="dialog-title" id="appsDialogTitle">—</h2>
+    <button class="icon md quiet dialog-close" data-action="close-apps">×</button>
   </div>
-  <div class="dialog-body">
-    <input id="appsDialogSearch" type="search" placeholder="">
+  <div class="dialog-body picker-body">
+    <div class="picker-search">
+      <input id="appsDialogSearch" type="search" autofocus>
+      <button class="quiet" data-action="browse-apps" id="appsDialogBrowse">—</button>
+    </div>
     <div id="appsDialogList" class="app-list"></div>
   </div>
   <div class="dialog-foot">
-    <button data-action="browse-apps" id="appsDialogBrowse">—</button>
+    <p class="dialog-message" id="appsDialogStatus" role="status"></p>
     <button data-action="close-apps" id="appsDialogCancel">—</button>
     <button class="primary" data-action="add-selected-apps" id="appsDialogAdd">—</button>
   </div>
 </dialog>
 
-<dialog id="groupDialog">
+<dialog class="work-dialog" id="groupDialog" aria-labelledby="groupDialogTitle">
   <div class="dialog-head">
-    <div class="dialog-title" id="groupDialogTitle">—</div>
-    <button class="quiet" data-action="close-group">×</button>
+    <h2 class="dialog-title" id="groupDialogTitle">—</h2>
+    <button class="icon md quiet dialog-close" data-action="close-group">×</button>
   </div>
-  <div class="dialog-body">
-    <label class="field"><span id="groupNameLabel">—</span><input id="groupName" type="text" maxlength="40"></label>
-    <div id="groupAppList" class="app-list" hidden></div>
+  <div class="dialog-body picker-body">
+    <div class="picker-tools">
+      <label class="field"><span id="groupNameLabel">—</span><input id="groupName" type="text" maxlength="40" autofocus></label>
+      <div class="row-actions">
+        <button class="quiet" data-action="group-files" id="groupFiles">—</button>
+        <button class="quiet" data-action="group-folder" id="groupFolder">—</button>
+      </div>
+    </div>
+    <div id="groupAppList" class="app-list"></div>
   </div>
   <div class="dialog-foot">
-    <button data-action="group-files" id="groupFiles">—</button>
-    <button data-action="group-folder" id="groupFolder">—</button>
+    <p class="dialog-message" id="groupDialogStatus" role="status"></p>
     <button data-action="close-group" id="groupCancel">—</button>
     <button class="primary" data-action="save-group" id="groupSave">—</button>
   </div>
 </dialog>
 
-<dialog id="folderDialog">
+<dialog class="work-dialog" id="folderDialog" aria-labelledby="folderDialogTitle">
   <div class="dialog-head">
-    <div class="dialog-title" id="folderDialogTitle">—</div>
-    <button class="quiet" data-action="close-folder">×</button>
+    <h2 class="dialog-title" id="folderDialogTitle">—</h2>
+    <button class="icon md quiet dialog-close" data-action="close-folder">×</button>
   </div>
-  <div class="dialog-body">
-    <div class="row-meta" id="folderDialogNote"></div>
+  <div class="dialog-body picker-body">
+    <p class="dialog-message" id="folderDialogNote"></p>
     <div id="folderDialogList" class="app-list"></div>
   </div>
   <div class="dialog-foot">
-    <button data-action="close-folder" id="folderCancel">—</button>
+    <p class="dialog-message" id="folderDialogStatus" role="status"></p>
+    <button data-action="close-folder" id="folderCancel" autofocus>—</button>
     <button class="primary" data-action="add-folder-apps" id="folderAdd">—</button>
   </div>
 </dialog>
@@ -1370,7 +1401,9 @@ async function post(path, body, options = {}) {
   if (!response.ok) {
     throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
   }
-  apply(await response.json());
+  const next = await response.json();
+  apply(next);
+  return next;
 }
 
 function run(action) {
@@ -2175,68 +2208,131 @@ function renderAccount() {
   body.appendChild(wrap);
 }
 
-let installedApps = [];
-const selectedApps = new Set();
+function showWorkDialog(dialog) {
+  const close = dialog.querySelector('.dialog-close');
+  close.title = t('Close', 'Закрыть');
+  close.setAttribute('aria-label', close.title);
+  dialog.showModal();
+}
 
-function appsDialog() { return $('appsDialog'); }
+function setWorkDialogBusy(dialog, pending) {
+  dialog.toggleAttribute('data-working', pending);
+  dialog.querySelector('.dialog-body').inert = pending;
+  for (const button of dialog.querySelectorAll('.dialog-close, .dialog-foot > button')) button.disabled = pending;
+}
+
+function showDialogMessage(id, message, failed = false) {
+  const status = $(id);
+  status.classList.toggle('failed', failed);
+  if (status.textContent !== message) {
+    status.textContent = message;
+    status.scrollTop = 0;
+  }
+  status.tabIndex = status.scrollHeight > status.clientHeight ? 0 : -1;
+}
+
+function selectionCount(size) {
+  return t(`Selected: ${size}`, `Выбрано: ${size}`);
+}
+
+function appChoice(app, key, selection, onChange, withIcon = true) {
+  const item = el('label', 'app-item');
+  const box = el('input');
+  const name = app.name || app.path;
+  box.type = 'checkbox';
+  box.setAttribute('aria-label', name);
+  box.checked = selection.has(key);
+  item.classList.toggle('selected', box.checked);
+  box.onchange = () => {
+    if (box.checked) selection.add(key); else selection.delete(key);
+    item.classList.toggle('selected', box.checked);
+    onChange();
+  };
+  item.appendChild(box);
+  if (withIcon) item.appendChild(appIcon(app.path, 20));
+  const text = el('span', 'row-main');
+  text.append(el('span', 'row-name', name), el('span', 'row-meta', app.path));
+  item.appendChild(text);
+  item.title = app.path;
+  return item;
+}
+
+let appsPicker = null;
 
 async function openAppsDialog() {
-  const dialog = appsDialog();
-  selectedApps.clear();
+  const dialog = $('appsDialog');
+  if (dialog.open) return;
+  const picker = {apps: null, selected: new Set(), loadError: ''};
+  appsPicker = picker;
   $('appsDialogTitle').textContent = t('Add applications', 'Добавить приложения');
   $('appsDialogSearch').placeholder = t('Search by name or path', 'Поиск по имени или пути');
+  $('appsDialogSearch').setAttribute('aria-label', $('appsDialogSearch').placeholder);
   $('appsDialogBrowse').textContent = t('Browse…', 'Обзор…');
   $('appsDialogCancel').textContent = t('Cancel', 'Отмена');
   $('appsDialogAdd').textContent = t('Add selected', 'Добавить выбранные');
   $('appsDialogSearch').value = '';
   $('appsDialogSearch').oninput = () => renderInstalledApps();
-  $('appsDialogList').textContent = t('Loading…', 'Загрузка…');
-  dialog.showModal();
+  showWorkDialog(dialog);
+  renderInstalledApps();
   try {
     const response = await fetch('/api/apps/installed', {cache: 'no-store'});
+    if (!response.ok) throw new Error((await response.text()).trim() || 'HTTP ' + response.status);
     const payload = await response.json();
-    installedApps = payload.apps || [];
+    picker.apps = payload.apps || [];
   } catch (err) {
-    installedApps = [];
-    uiError = err.message;
-    renderBanners();
+    picker.apps = [];
+    picker.loadError = err.message;
   }
-  renderInstalledApps();
+  if (dialog.open && appsPicker === picker) renderInstalledApps();
 }
 
 function renderInstalledApps() {
+  if (!appsPicker) return;
+  const {apps, selected, loadError} = appsPicker;
   const query = $('appsDialogSearch').value.trim().toLowerCase();
   const list = $('appsDialogList');
-  const matches = installedApps.filter((app) => {
-    if (!query) return true;
-    return app.name.toLowerCase().includes(query) || app.path.toLowerCase().includes(query);
-  });
-  if (!matches.length) {
-    list.innerHTML = '<div class="app-empty">' + t('No applications found. Use Browse…', 'Приложения не найдены. Используйте «Обзор…»') + '</div>';
-    refreshAppsAdd();
-    return;
+  const matches = (apps || []).filter(app =>
+    !query || (app.name || '').toLowerCase().includes(query) || app.path.toLowerCase().includes(query));
+  if (matches.length > 0) {
+    list.replaceChildren(...matches.map(app => appChoice(app, app.path, selected, refreshAppsAdd)));
+  } else {
+    let text = t('No applications found. Use Browse…', 'Приложения не найдены. Используйте «Обзор…»');
+    if (apps === null) text = t('Loading…', 'Загрузка…');
+    else if (loadError) text = t('Could not load applications. Use Browse…', 'Не удалось загрузить приложения. Используйте «Обзор…»');
+    list.replaceChildren(el('div', 'app-empty', text));
   }
-  list.replaceChildren(...matches.map((app) => {
-    const item = el('label', 'app-item' + (selectedApps.has(app.path) ? ' selected' : ''));
-    const box = el('input');
-    box.type = 'checkbox';
-    box.checked = selectedApps.has(app.path);
-    box.addEventListener('change', () => {
-      if (box.checked) selectedApps.add(app.path); else selectedApps.delete(app.path);
-      item.classList.toggle('selected', box.checked);
-      refreshAppsAdd();
-    });
-    item.appendChild(box);
-    item.appendChild(appIcon(app.path, 20));
-    item.appendChild(el('span', 'app-name', app.name));
-    item.appendChild(el('span', 'app-path', app.path));
-    return item;
-  }));
+  list.scrollTop = 0;
   refreshAppsAdd();
+  if (loadError) showDialogMessage('appsDialogStatus', loadError, true);
 }
 
 function refreshAppsAdd() {
-  $('appsDialogAdd').disabled = selectedApps.size === 0;
+  const size = appsPicker?.selected.size || 0;
+  $('appsDialogAdd').disabled = size === 0 || busy();
+  showDialogMessage('appsDialogStatus', selectionCount(size));
+}
+
+async function addSelectedApps() {
+  const dialog = $('appsDialog');
+  if (!dialog.open || dialog.hasAttribute('data-working') || !appsPicker?.selected.size || busy()) return;
+  setWorkDialogBusy(dialog, true);
+  showDialogMessage('appsDialogStatus', t('Adding applications…', 'Добавление приложений…'));
+  let error;
+  try {
+    const next = await post('/api/apps/paths', {paths: [...appsPicker.selected]});
+    error = next?.apps?.error?.message;
+  } catch (err) {
+    error = err.message;
+  } finally {
+    setWorkDialogBusy(dialog, false);
+  }
+  if (error) {
+    refreshAppsAdd();
+    showDialogMessage('appsDialogStatus', error, true);
+    $('appsDialogAdd').focus({preventScroll: true});
+  } else {
+    dialog.close();
+  }
 }
 
 async function loadDevices() {
@@ -3700,6 +3796,8 @@ window.addEventListener('resize', () => closeAppRowMenu());
 function appKey(path) { return String(path || '').toLowerCase(); }
 
 function openGroupDialog(name) {
+  const dialog = $('groupDialog');
+  if (dialog.open) return;
   const existing = (state.apps.groups || []).find((group) => group.name === name);
   groupEditor = {
     original: existing ? existing.name : '',
@@ -3713,14 +3811,13 @@ function openGroupDialog(name) {
     }
   }
   $('groupName').value = groupEditor.name;
-  $('groupDialog').showModal();
   renderGroupDialog();
+  showWorkDialog(dialog);
 }
 
 function closeGroupDialog() {
-  groupEditor = null;
   const dialog = $('groupDialog');
-  if (dialog.open) dialog.close();
+  if (dialog.open && !dialog.hasAttribute('data-working')) dialog.close();
 }
 
 function groupDialogRows() {
@@ -3743,35 +3840,29 @@ function renderGroupDialog() {
   $('groupFiles').textContent = t('Add files…', 'Добавить файлы…');
   $('groupCancel').textContent = t('Cancel', 'Отмена');
   $('groupSave').textContent = t('Save', 'Сохранить');
-  $('groupSave').disabled = busy() || !groupEditor.name.trim();
 
   const list = $('groupAppList');
+  const scroll = list.scrollTop;
   const rows = groupDialogRows();
-  list.hidden = rows.length === 0;
-  if (rows.length === 0) {
-    list.replaceChildren();
-    return;
+  if (rows.length > 0) {
+    list.replaceChildren(...rows.map(app => appChoice(app, appKey(app.path), groupEditor.apps, refreshGroupSave)));
+  } else {
+    list.replaceChildren(el('div', 'app-empty', t(
+      'No applications yet. Add files or a folder.', 'Приложений пока нет. Добавьте файлы или папку.')));
   }
-  list.replaceChildren(...rows.map((row) => {
-    const key = appKey(row.path);
-    const item = el('label', 'app-item' + (groupEditor.apps.has(key) ? ' selected' : ''));
-    const box = el('input');
-    box.type = 'checkbox';
-    box.checked = groupEditor.apps.has(key);
-    box.addEventListener('change', () => {
-      if (box.checked) groupEditor.apps.add(key); else groupEditor.apps.delete(key);
-      item.classList.toggle('selected', box.checked);
-    });
-    item.appendChild(box);
-    item.appendChild(appIcon(row.path, 20));
-    item.appendChild(el('span', 'app-name', row.name));
-    item.appendChild(el('span', 'app-path', row.path));
-    return item;
-  }));
+  list.scrollTop = scroll;
+  refreshGroupSave();
+}
+
+function refreshGroupSave() {
+  if (!groupEditor) return;
+  $('groupSave').disabled = busy() || !groupEditor.name.trim();
+  showDialogMessage('groupDialogStatus', selectionCount(groupEditor.apps.size));
 }
 
 async function saveGroupDialog() {
-  if (!groupEditor) return;
+  const dialog = $('groupDialog');
+  if (!dialog.open || dialog.hasAttribute('data-working') || !groupEditor || busy()) return;
   const name = groupEditor.name.trim();
   if (!name) return;
   const apps = groupDialogRows()
@@ -3783,48 +3874,61 @@ async function saveGroupDialog() {
     newName: name,
     apps,
   };
-  closeGroupDialog();
-  return post('/api/apps/group', body);
-}
-
-async function scanAppFolder() {
+  setWorkDialogBusy(dialog, true);
+  showDialogMessage('groupDialogStatus', t('Saving group…', 'Сохранение группы…'));
+  let error;
   try {
-    const response = await fetch('/api/apps/folder', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: '{}',
-    });
-    if (!response.ok) throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
-    const payload = await response.json();
-    const apps = payload.apps || [];
-    folderScan = {
-      folder: payload.folder || '',
-      apps,
-      selected: new Set(apps.map((app) => appKey(app.path))),
-    };
-    $('folderDialog').showModal();
-    renderFolderDialog();
+    const next = await post('/api/apps/group', body);
+    error = next?.apps?.error?.message;
   } catch (err) {
-    uiError = err.message;
-    renderBanners();
+    error = err.message;
+  } finally {
+    setWorkDialogBusy(dialog, false);
+  }
+  if (error) {
+    refreshGroupSave();
+    showDialogMessage('groupDialogStatus', error, true);
+    $('groupSave').focus({preventScroll: true});
+  } else {
+    closeGroupDialog();
   }
 }
 
-async function scanAppFiles() {
-  if (!groupEditor) return;
+async function scanGroupApps(source) {
+  const dialog = $('groupDialog');
+  if (!dialog.open || dialog.hasAttribute('data-working') || !groupEditor) return;
+  const fromFolder = source === 'folder';
+  setWorkDialogBusy(dialog, true);
+  showDialogMessage('groupDialogStatus', fromFolder ? t('Choose a folder…', 'Выберите папку…') : t('Choose files…', 'Выберите файлы…'));
+  let result, error;
   try {
-    const response = await fetch('/api/apps/files', {
+    const response = await fetch('/api/apps/' + source, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: '{}',
     });
     if (!response.ok) throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
-    const payload = await response.json();
-    for (const app of payload.apps || []) addPendingApp(app);
-    renderGroupDialog();
+    result = await response.json();
   } catch (err) {
-    uiError = err.message;
-    renderBanners();
+    error = err.message;
+  } finally {
+    setWorkDialogBusy(dialog, false);
+    refreshGroupSave();
+    $(fromFolder ? 'groupFolder' : 'groupFiles').focus({preventScroll: true});
+  }
+  if (error) {
+    showDialogMessage('groupDialogStatus', error, true);
+    return;
+  }
+  const apps = result.apps || [];
+  if (fromFolder) {
+    if (!result.folder) return; // Windows file dialog was canceled.
+    folderScan = {folder: result.folder, apps, selected: new Set(apps.map(app => appKey(app.path)))};
+    renderFolderDialog();
+    showWorkDialog($('folderDialog'));
+  } else {
+    for (const app of apps) addPendingApp(app);
+    renderGroupDialog();
   }
 }
 
@@ -3846,27 +3950,25 @@ function renderFolderDialog() {
   $('folderDialogTitle').textContent = t('Add from folder', 'Добавить из папки');
   $('folderCancel').textContent = t('Cancel', 'Отмена');
   $('folderAdd').textContent = t('Add selected', 'Добавить выбранные');
-  $('folderDialogNote').textContent = folderScan.apps.length === 0
-    ? t('No applications were found in this folder.', 'В этой папке приложений не найдено.')
-    : t(`Found ${folderScan.apps.length} in ${folderScan.folder}`, `Найдено: ${folderScan.apps.length} — ${folderScan.folder}`);
+  const found = t(`Found: ${folderScan.apps.length} · `, `Найдено: ${folderScan.apps.length} · `) + folderScan.folder;
+  showDialogMessage('folderDialogNote', found);
+  $('folderDialogNote').title = found;
   const list = $('folderDialogList');
-  list.replaceChildren(...folderScan.apps.map((app) => {
-    const key = appKey(app.path);
-    const item = el('label', 'app-item' + (folderScan.selected.has(key) ? ' selected' : ''));
-    const box = el('input');
-    box.type = 'checkbox';
-    box.checked = folderScan.selected.has(key);
-    box.addEventListener('change', () => {
-      if (box.checked) folderScan.selected.add(key); else folderScan.selected.delete(key);
-      item.classList.toggle('selected', box.checked);
-      $('folderAdd').disabled = folderScan.selected.size === 0;
-    });
-    item.appendChild(box);
-    item.appendChild(el('span', 'app-name', app.name));
-    item.appendChild(el('span', 'app-path', app.path));
-    return item;
-  }));
-  $('folderAdd').disabled = folderScan.selected.size === 0;
+  if (folderScan.apps.length > 0) {
+    list.replaceChildren(...folderScan.apps.map(app =>
+      appChoice(app, appKey(app.path), folderScan.selected, refreshFolderAdd, false)));
+  } else {
+    list.replaceChildren(el('div', 'app-empty', t(
+      'No applications were found in this folder.', 'В этой папке приложений не найдено.')));
+  }
+  list.scrollTop = 0;
+  refreshFolderAdd();
+}
+
+function refreshFolderAdd() {
+  const size = folderScan.selected.size;
+  $('folderAdd').disabled = size === 0;
+  showDialogMessage('folderDialogStatus', selectionCount(size));
 }
 
 function addFolderApps() {
@@ -3896,102 +3998,128 @@ function openEditor() {
       shareApps: route.shareApps,
     })),
     editing: null, // index or 'new'
-    error: '',
     form: {name:'', icon:'route', prefixes:'', disabled:false, shareApps:false},
   };
-  $('routeDialog').showModal();
-  renderEditor(true);
-}
-
-function closeEditor() {
-  editor = null;
-  $('routeDialog').close();
-  render();
-}
-
-function renderEditor(force) {
-  const dialog = $('routeDialog');
-  if (!editor || !dialog.open) return;
   $('routeDialogTitle').textContent = t('Routes through VPN', 'Маршруты через VPN');
   $('routeCancel').textContent = t('Cancel', 'Отмена');
   $('routeApply').textContent = t('Apply', 'Применить');
-  $('routeApply').disabled = busy();
+  showWorkDialog($('routeDialog'));
+  renderEditor();
+  $('routeDialogBody').scrollTop = 0;
+  $('routeMode').focus({preventScroll: true});
+}
+
+function closeEditor() {
+  const dialog = $('routeDialog');
+  if (!dialog.open || dialog.hasAttribute('data-working')) return;
+  editor = null;
+  dialog.close();
+  renderPending();
+}
+
+function renderEditor() {
+  const dialog = $('routeDialog');
+  if (!editor || !dialog.open) return;
+  const editing = editor.editing !== null;
+  $('routeApply').disabled = busy() || editing;
+  showDialogMessage('routeDialogStatus', editing
+    ? t('Save or cancel this route first.', 'Сначала сохраните или отмените правку маршрута.') : '');
 
   const body = $('routeDialogBody');
+  const scroll = body.scrollTop;
   clear(body);
-  if (editor.error) {
-    body.appendChild(el('div', 'error', editor.error));
-  }
 
   const fullLabel = el('label', 'check');
   const full = document.createElement('input');
   full.type = 'checkbox';
+  full.id = 'routeMode';
   full.checked = !editor.split;
-  full.onchange = () => { editor.split = !full.checked; renderEditor(); };
+  const modeNote = el('p', 'dialog-message');
+  modeNote.id = 'routeModeNote';
+  const updateModeNote = () => {
+    modeNote.textContent = editor.split
+      ? t('Only the selected prefixes go through the VPN. Other traffic goes directly.',
+        'Через VPN идут только выбранные префиксы. Остальной трафик идёт напрямую.')
+      : t('All traffic goes through the VPN.', 'Весь трафик идёт через VPN.');
+  };
+  full.setAttribute('aria-describedby', modeNote.id);
+  full.onchange = () => { editor.split = !full.checked; updateModeNote(); };
   fullLabel.appendChild(full);
   fullLabel.appendChild(document.createTextNode(t('Send all traffic through the VPN (full tunnel)', 'Весь трафик через VPN (полный туннель)')));
   body.appendChild(fullLabel);
-  body.appendChild(el('div', 'muted', t('Only the selected prefixes are sent through the VPN. Everything else goes directly.', 'Через VPN идут только выбранные префиксы. Остальной трафик идёт напрямую.')));
+  body.appendChild(modeNote);
+  updateModeNote();
 
-  body.appendChild(el('div', 'subhead', t('PRESETS', 'ПРЕСЕТЫ')));
-  body.appendChild(el('div', 'muted', t('Checked presets are shown on the main screen. Unchecking hides and disables a preset but keeps it in the profile.',
+  const presetsSection = el('section', 'section route-editor-section');
+  const presetsHead = el('div', 'section-head');
+  presetsHead.appendChild(el('h3', 'section-title', t('Presets', 'Пресеты')));
+  presetsSection.appendChild(presetsHead);
+  presetsSection.appendChild(el('p', 'route-help', t('Checked presets are shown on the main screen. Unchecking hides and disables a preset but keeps it in the profile.',
     'Отмеченные пресеты показываются на главном экране. Снятая отметка скрывает и выключает пресет, но сохраняет его в профиле.')));
   const presets = (state.routes.catalog && state.routes.catalog.presets) || [];
   if (presets.length === 0) {
-    body.appendChild(el('div', 'empty', t('No presets are available.', 'Доступных пресетов нет.')));
+    presetsSection.appendChild(el('div', 'empty', t('No presets are available.', 'Доступных пресетов нет.')));
   }
   for (const preset of presets) {
-    const row = el('label', 'check');
+    const row = el('label', 'row route-preset');
     const image = document.createElement('img');
     image.className = 'route-icon';
     image.alt = '';
     image.src = '/api/routes/icon?id=' + encodeURIComponent(preset.id);
     image.onerror = () => { image.style.visibility = 'hidden'; };
-    row.appendChild(image);
     const box = document.createElement('input');
     box.type = 'checkbox';
     box.checked = editor.presets.has(preset.id);
     box.onchange = () => {
       if (box.checked) editor.presets.add(preset.id); else editor.presets.delete(preset.id);
     };
-    row.appendChild(box);
-    const text = el('span');
-    text.appendChild(document.createTextNode(preset.name || preset.id));
-    text.appendChild(el('span', 'muted', ' · ' + prefixCount(preset.prefixCount || 0) + (preset.available ? '' : ' · ' + t('unavailable', 'недоступен'))));
-    if (preset.description) text.appendChild(el('div', 'row-meta', preset.description));
+    row.append(box, image);
+    const text = el('span', 'row-main');
+    text.appendChild(el('span', 'row-name', preset.name || preset.id));
+    const count = prefixCount(preset.prefixCount || 0) + (preset.available ? '' : ' · ' + t('unavailable', 'недоступен'));
+    text.appendChild(el('span', 'row-meta', count));
+    if (preset.description) {
+      text.appendChild(el('span', 'row-meta', preset.description));
+      row.title = preset.description;
+    }
     row.appendChild(text);
-    body.appendChild(row);
+    presetsSection.appendChild(row);
   }
+  body.appendChild(presetsSection);
 
-  body.appendChild(el('div', 'subhead', t('CUSTOM ROUTES', 'СВОИ МАРШРУТЫ')));
+  const customSection = el('section', 'section route-editor-section');
+  const customHead = el('div', 'section-head');
+  customHead.appendChild(el('h3', 'section-title', t('Custom routes', 'Свои маршруты')));
+  const add = el('button', 'quiet', t('Add route…', 'Добавить маршрут…'));
+  add.id = 'routeCustomAdd';
+  add.dataset.action = 'new-custom';
+  add.disabled = editing;
+  customHead.appendChild(add);
+  customSection.appendChild(customHead);
   if (editor.custom.length === 0) {
-    body.appendChild(el('div', 'empty', t('No custom routes yet.', 'Своих маршрутов пока нет.')));
+    customSection.appendChild(el('div', 'empty', t('No custom routes yet.', 'Своих маршрутов пока нет.')));
   }
   editor.custom.forEach((route, index) => {
-    const row = el('div', 'compact-row');
-    const main = el('div', 'compact-main');
+    const row = el('div', 'row');
+    const main = el('div', 'row-main');
     main.appendChild(el('div', 'row-name', (route.name || '—') + (route.disabled ? ' · ' + t('off', 'выкл.') : '')));
     main.appendChild(el('div', 'row-meta', (route.prefixes || '').split('\n').filter(Boolean).join(', ') + (route.shareApps ? ' · ' + t('All apps', 'Все приложения') : '')));
     row.appendChild(main);
     const edit = iconButton('pencil', t('Edit', 'Изменить'), 'small');
     edit.dataset.action = 'edit-custom';
     edit.dataset.index = String(index);
+    edit.disabled = editing;
     const remove = iconButton('trash', t('Remove', 'Удалить'), 'small danger');
     remove.dataset.action = 'delete-custom';
     remove.dataset.index = String(index);
-    row.appendChild(edit);
-    row.appendChild(remove);
-    body.appendChild(row);
+    remove.disabled = editing;
+    row.append(edit, remove);
+    customSection.appendChild(row);
   });
 
-  if (editor.editing === null) {
-    const add = iconButton('plus', t('Add custom route', 'Добавить свой маршрут'), 'small');
-    add.dataset.action = 'new-custom';
-    add.style.marginTop = '8px';
-    body.appendChild(add);
-  } else {
-    body.appendChild(renderCustomForm());
-  }
+  body.appendChild(customSection);
+  if (editing) body.appendChild(renderCustomForm());
+  body.scrollTop = scroll;
 }
 
 function renderCustomForm() {
@@ -4000,31 +4128,50 @@ function renderCustomForm() {
   nameLabel.appendChild(el('span', null, t('Name', 'Название')));
   const name = document.createElement('input');
   name.type = 'text';
+  name.id = 'routeCustomName';
   name.value = editor.form.name;
   name.placeholder = t('e.g. Home office', 'например, Домашний офис');
-  name.oninput = () => { editor.form.name = name.value; };
+  name.oninput = () => {
+    editor.form.name = name.value;
+    name.removeAttribute('aria-invalid');
+  };
   nameLabel.appendChild(name);
   form.appendChild(nameLabel);
 
   const iconLabel = el('div', 'field');
-  iconLabel.appendChild(el('span', null, t('Icon', 'Иконка')));
-  const icons = el('div', 'icon-pick');
-  for (const id of ['globe', 'shield', 'cloud', 'chat', 'lock', 'route']) {
-    const button = el('button', 'small' + (editor.form.icon === id ? ' sel' : ''), iconGlyph(id));
+  const iconText = t('Icon', 'Иконка');
+  iconLabel.appendChild(el('span', null, iconText));
+  const iconChoices = el('div', 'icon-pick');
+  iconChoices.setAttribute('role', 'group');
+  iconChoices.setAttribute('aria-label', iconText);
+  for (const [id, en, ru] of [
+    ['globe', 'Globe', 'Глобус'], ['shield', 'Shield', 'Щит'], ['cloud', 'Cloud', 'Облако'],
+    ['chat', 'Chat', 'Чат'], ['lock', 'Lock', 'Замок'], ['route', 'Route', 'Маршрут'],
+  ]) {
+    const button = el('button', 'small', iconGlyph(id));
     button.type = 'button';
-    button.title = id;
-    button.onclick = () => { editor.form.icon = id; renderEditor(); };
-    icons.appendChild(button);
+    button.title = t(en, ru);
+    button.setAttribute('aria-label', button.title);
+    button.setAttribute('aria-pressed', String(editor.form.icon === id));
+    button.onclick = () => {
+      editor.form.icon = id;
+      for (const choice of iconChoices.children) choice.setAttribute('aria-pressed', String(choice === button));
+    };
+    iconChoices.appendChild(button);
   }
-  iconLabel.appendChild(icons);
+  iconLabel.appendChild(iconChoices);
   form.appendChild(iconLabel);
 
   const prefixesLabel = el('label', 'field');
   prefixesLabel.appendChild(el('span', null, t('IP prefixes', 'IP-префиксы')));
   const prefixes = document.createElement('textarea');
+  prefixes.id = 'routeCustomPrefixes';
   prefixes.value = editor.form.prefixes;
   prefixes.placeholder = '10.0.0.0/8\n192.168.1.1';
-  prefixes.oninput = () => { editor.form.prefixes = prefixes.value; };
+  prefixes.oninput = () => {
+    editor.form.prefixes = prefixes.value;
+    prefixes.removeAttribute('aria-invalid');
+  };
   prefixesLabel.appendChild(prefixes);
   form.appendChild(prefixesLabel);
 
@@ -4047,13 +4194,11 @@ function renderCustomForm() {
   form.appendChild(off);
 
   const buttons = el('div', 'row-actions');
-  buttons.style.marginTop = '8px';
+  const cancel = el('button', 'small', t('Cancel edit', 'Отменить правку'));
+  cancel.dataset.action = 'cancel-custom';
   const save = el('button', 'primary small', t('Save route', 'Сохранить маршрут'));
   save.dataset.action = 'save-custom';
-  const cancel = el('button', 'small', t('Cancel', 'Отмена'));
-  cancel.dataset.action = 'cancel-custom';
-  buttons.appendChild(save);
-  buttons.appendChild(cancel);
+  buttons.append(cancel, save);
   form.appendChild(buttons);
   return form;
 }
@@ -4085,34 +4230,43 @@ function collectSelection(apply) {
   };
 }
 
-function saveEditor() {
-  if (!editor) return;
-  $('routeApply').disabled = true;
+async function saveEditor() {
+  const dialog = $('routeDialog');
+  if (!editor || editor.editing !== null || !dialog.open || dialog.hasAttribute('data-working') || busy()) return;
+  setWorkDialogBusy(dialog, true);
+  showDialogMessage('routeDialogStatus', t('Applying routes…', 'Применение маршрутов…'));
   uiError = '';
   const body = collectSelection(true);
-  run(async () => {
-    try {
-      const response = await fetch('/api/routes/selection', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(body),
-      });
-      if (response.status === 409 && response.headers.get('X-Kaskad-Cancel') === 'reconnect') {
-        // The user canceled the native reconnect prompt; keep the editor and
-        // its draft open, exactly like the native route dialog.
-        $('routeApply').disabled = false;
-        return;
-      }
-      if (!response.ok) throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
-      apply(await response.json());
-    } catch (err) {
-      $('routeApply').disabled = false;
-      editor.error = err.message;
-      renderEditor();
-      throw err;
+  let succeeded = false;
+  try {
+    const response = await fetch('/api/routes/selection', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body),
+    });
+    if (response.status === 409 && response.headers.get('X-Kaskad-Cancel') === 'reconnect') {
+      showDialogMessage('routeDialogStatus', t('Reconnect canceled. Your edits are still here.',
+        'Переподключение отменено. Правки остались в диалоге.'));
+      return;
     }
-    closeEditor();
-  });
+    if (!response.ok) throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
+    apply(await response.json());
+    succeeded = true;
+  } catch (err) {
+    showDialogMessage('routeDialogStatus', err.message, true);
+  } finally {
+    setWorkDialogBusy(dialog, false);
+    $('routeApply').disabled = busy();
+    if (!succeeded) $('routeApply').focus({preventScroll: true});
+  }
+  if (succeeded) closeEditor();
+}
+
+function finishCustomEdit(index = editor.editing) {
+  editor.editing = null;
+  renderEditor();
+  const edit = $('routeDialogBody').querySelector(`[data-action="edit-custom"][data-index="${index}"]`);
+  (edit || $('routeCustomAdd')).focus();
 }
 
 // ---- Tunnel editor ------------------------------------------------------
@@ -4416,6 +4570,7 @@ const actions = {
     editor.editing = 'new';
     editor.form = {name: '', icon: 'route', prefixes: '', disabled: false, shareApps: false};
     renderEditor();
+    $('routeCustomName').focus();
   },
   'edit-custom': (node) => {
     const index = Number(node.dataset.index);
@@ -4423,25 +4578,30 @@ const actions = {
     editor.editing = index;
     editor.form = {...route};
     renderEditor();
+    $('routeCustomName').focus();
   },
   'delete-custom': (node) => {
-    editor.custom.splice(Number(node.dataset.index), 1);
-    editor.editing = null;
-    renderEditor();
+    const index = Number(node.dataset.index);
+    editor.custom.splice(index, 1);
+    finishCustomEdit(Math.min(index, editor.custom.length - 1));
   },
-  'cancel-custom': () => {
-    editor.editing = null;
-    renderEditor();
-  },
+  'cancel-custom': () => finishCustomEdit(),
   'save-custom': () => {
     const form = editor.form;
-    if (!form.name.trim()) { uiError = t('Enter a name for the route.', 'Введите название маршрута.'); renderBanners(); return; }
-    if (!form.prefixes.trim()) { uiError = t('Enter at least one IP prefix.', 'Введите хотя бы один IP-префикс.'); renderBanners(); return; }
+    if (!form.name.trim() || !form.prefixes.trim()) {
+      const missingName = !form.name.trim();
+      const field = $(missingName ? 'routeCustomName' : 'routeCustomPrefixes');
+      field.setAttribute('aria-invalid', 'true');
+      field.focus();
+      showDialogMessage('routeDialogStatus', missingName
+        ? t('Enter a name for the route.', 'Введите название маршрута.')
+        : t('Enter at least one IP prefix.', 'Введите хотя бы один IP-префикс.'), true);
+      return;
+    }
     const route = {...form};
     if (editor.editing === 'new') editor.custom.push(route);
     else editor.custom[editor.editing] = route;
-    editor.editing = null;
-    renderEditor();
+    finishCustomEdit();
   },
   'toggle-app': (node) => post('/api/apps/toggle', {path: node.dataset.path, enabled: node.dataset.enabled === '1'}),
   'open-app-menu': openAppRowMenu,
@@ -4451,14 +4611,9 @@ const actions = {
     if (index >= 0) return post('/api/apps/edit', {index});
   },
   'add-app': () => openAppsDialog(),
-  'close-apps': () => appsDialog().close(),
-  'browse-apps': () => { appsDialog().close(); run(() => post('/api/apps/add')); },
-  'add-selected-apps': () => {
-    const paths = [...selectedApps];
-    if (!paths.length) return;
-    appsDialog().close();
-    run(() => post('/api/apps/paths', {paths}));
-  },
+  'close-apps': () => $('appsDialog').close(),
+  'browse-apps': () => { $('appsDialog').close(); return post('/api/apps/add'); },
+  'add-selected-apps': () => addSelectedApps(),
   'toggle-app-routing': () => post('/api/apps/routing', {enabled: !state.apps.routingEnabled}),
   'toggle-app-mode': () => post('/api/apps/mode', {vpnOnly: !state.apps.vpnOnly}),
   'apply-apps': () => post('/api/apps/apply'),
@@ -4476,8 +4631,8 @@ const actions = {
   }),
   'save-group': () => saveGroupDialog(),
   'close-group': () => closeGroupDialog(),
-  'group-folder': () => scanAppFolder(),
-  'group-files': () => scanAppFiles(),
+  'group-folder': () => scanGroupApps('folder'),
+  'group-files': () => scanGroupApps('files'),
   'add-folder-apps': () => addFolderApps(),
   'close-folder': () => closeFolderDialog(),
   'toggle-group-expand': (node) => {
@@ -4580,21 +4735,35 @@ $('connectBtn').addEventListener('click', () => {
 });
 $('refreshBtn').addEventListener('click', () => run(() => post('/api/refresh')));
 
-// Escape closes the native dialog without going through closeEditor().
+// Escape closes an idle dialog without going through its buttons.
+for (const dialog of document.querySelectorAll('dialog.work-dialog')) {
+  dialog.addEventListener('cancel', (event) => {
+    if (dialog.hasAttribute('data-working')) event.preventDefault();
+  });
+}
 $('routeDialog').addEventListener('close', () => {
-  if (editor) {
+  if (!$('routeDialog').open) {
     editor = null;
-    render();
+    renderPending();
   }
 });
 
 $('groupName').addEventListener('input', () => {
   if (!groupEditor) return;
   groupEditor.name = $('groupName').value;
-  $('groupSave').disabled = busy() || !groupEditor.name.trim();
+  refreshGroupSave();
 });
-$('groupDialog').addEventListener('close', () => { groupEditor = null; });
-$('folderDialog').addEventListener('close', () => { folderScan = null; });
+$('appsDialog').addEventListener('close', () => {
+  if (!$('appsDialog').open) appsPicker = null;
+});
+$('groupDialog').addEventListener('close', () => {
+  if (!$('groupDialog').open) groupEditor = null;
+});
+$('folderDialog').addEventListener('close', () => {
+  if ($('folderDialog').open) return;
+  folderScan = null;
+  if ($('groupDialog').open) $('groupFolder').focus({preventScroll: true});
+});
 $('signInDialog').addEventListener('cancel', () => {
   if (signInAbort) signInAbort.abort();
 });
