@@ -184,6 +184,7 @@ function showNotes(notes) {
   content.classList.toggle('placeholder', !notes);
   content.textContent = notes || t('No release notes to display.', 'Нет списка изменений для показа.');
   content.scrollTop = 0;
+  content.tabIndex = content.scrollHeight > content.clientHeight ? 0 : -1;
 }
 
 showStatus(t('Check GitHub for a newer version.', 'Проверьте, есть ли новая версия на GitHub.'));

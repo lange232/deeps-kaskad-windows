@@ -1813,7 +1813,7 @@ function startLog() {
   stopLog();
   logLines = [];
   logCursor = 'all';
-  $('logView').textContent = '';
+  $('logView').textContent = t('Waiting for log lines…', 'Ожидание строк журнала…');
   pollLog();
   logTimer = setInterval(pollLog, 1000);
 }
@@ -1837,9 +1837,13 @@ async function pollLog() {
     if (!lines.length) return;
     const node = $('logView');
     const atBottom = node.scrollTop + node.clientHeight >= node.scrollHeight - 24;
+    // Rebuilding the text wipes the selection, which would make copying a
+    // fragment nearly impossible while lines keep arriving.
+    const selected = logSelectionOffsets(node);
     for (const line of lines) logLines.push(line.time + '  ' + line.text);
     if (logLines.length > 800) logLines = logLines.slice(logLines.length - 800);
     node.textContent = logLines.join('\n');
+    restoreLogSelection(node, selected);
     if (atBottom) node.scrollTop = node.scrollHeight;
   } catch (_) {
     // The next poll retries; the dashboard state already reports a dead panel.
@@ -1848,22 +1852,55 @@ async function pollLog() {
   }
 }
 
-function driverCertificateText(token) {
-  switch (token) {
-    case 'installed': return t('Test certificate: installed', 'Тестовый сертификат: установлен');
-    case 'partial': return t('Test certificate: found in only one checked store', 'Тестовый сертификат: найден только в одном из проверенных хранилищ');
-    case 'missing': return t('Test certificate: not installed', 'Тестовый сертификат: не установлен');
-    default: return t('Test certificate: status unavailable', 'Тестовый сертификат: не удалось проверить');
+function logSelectionOffsets(node) {
+  try {
+    const selection = window.getSelection();
+    if (!selection || !selection.rangeCount) return null;
+    const range = selection.getRangeAt(0);
+    if (!node.contains(range.startContainer) || !node.contains(range.endContainer)) return null;
+    const before = range.cloneRange();
+    before.selectNodeContents(node);
+    before.setEnd(range.startContainer, range.startOffset);
+    const after = range.cloneRange();
+    after.selectNodeContents(node);
+    after.setEnd(range.endContainer, range.endOffset);
+    return [before.toString().length, after.toString().length];
+  } catch (_) {
+    return null;
   }
 }
 
-function driverModeText(token) {
+function restoreLogSelection(node, offsets) {
+  if (!offsets || !node.firstChild) return;
+  try {
+    const length = node.textContent.length;
+    const range = document.createRange();
+    range.setStart(node.firstChild, Math.min(offsets[0], length));
+    range.setEnd(node.firstChild, Math.min(offsets[1], length));
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  } catch (_) {
+    // A trimmed buffer can invalidate offsets; the next poll retries.
+  }
+}
+
+function driverCertificateValue(token) {
   switch (token) {
-    case 'willDisable': return t('Windows test mode: will turn off after restart', 'Тестовый режим Windows: выключится после перезагрузки');
-    case 'willEnable': return t('Windows test mode: will turn on after restart', 'Тестовый режим Windows: включится после перезагрузки');
-    case 'active': return t('Windows test mode: active', 'Тестовый режим Windows: включён');
-    case 'off': return t('Windows test mode: off', 'Тестовый режим Windows: выключен');
-    default: return t('Windows test mode: status unavailable', 'Тестовый режим Windows: не удалось проверить');
+    case 'installed': return t('Installed', 'Установлен');
+    case 'partial': return t('Partially installed', 'Установлен частично');
+    case 'missing': return t('Not installed', 'Не установлен');
+    default: return t('Unknown', 'Неизвестно');
+  }
+}
+
+function driverModeValue(token) {
+  switch (token) {
+    case 'willDisable': return t('Will turn off after restart', 'Выключится после перезагрузки');
+    case 'willEnable': return t('Will turn on after restart', 'Включится после перезагрузки');
+    case 'active': return t('On', 'Включён');
+    case 'off': return t('Off', 'Выключен');
+    default: return t('Unknown', 'Неизвестно');
   }
 }
 
@@ -1986,11 +2023,13 @@ function renderAdvanced() {
   const status = advanced.driver || {};
   driver.appendChild(el('div', 'row-name', t('Test driver', 'Тестовый драйвер')));
   driver.appendChild(el('div', 'row-meta', t('Only the retired prototype driver needed this. Use Undo setup to restore Windows.', 'Это требовалось только прежнему опытному драйверу. Нажмите «Отменить настройку», чтобы вернуть Windows в исходное состояние.')));
-  driver.appendChild(el('div', 'row-name', driverCertificateText(status.certificate)));
-  driver.appendChild(el('div', 'row-name', driverModeText(status.testMode)));
-  if (status.secureBoot) {
-    driver.appendChild(el('div', 'row-meta', t('Secure Boot: enabled', 'Secure Boot: включён')));
-  }
+  // Statuses wrap in the grid; single-line rows would cut long translations.
+  const driverGrid = el('dl', 'detail-grid');
+  driverGrid.style.marginTop = '10px';
+  detailRow(driverGrid, t('Certificate', 'Сертификат'), driverCertificateValue(status.certificate));
+  detailRow(driverGrid, t('Test mode', 'Тестовый режим'), driverModeValue(status.testMode));
+  if (status.secureBoot) detailRow(driverGrid, 'Secure Boot', t('Enabled', 'Включён'));
+  driver.appendChild(driverGrid);
   if (status.notice) {
     driver.appendChild(el('div', 'note', status.notice));
   }
