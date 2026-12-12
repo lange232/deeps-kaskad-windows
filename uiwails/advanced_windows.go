@@ -19,7 +19,7 @@ import (
 
 // tunnelDetails builds the Advanced detail card from the stored configuration
 // and the latest cached traffic sample.
-func tunnelDetails(name string, state manager.TunnelState, stored conf.Config, sample manager.TunnelTrafficSample, settings kaskad.Settings, isAdmin bool) *dashboard.TunnelDetails {
+func tunnelDetails(name string, stored conf.Config, sample manager.TunnelTrafficSample, settings kaskad.Settings, isAdmin bool) *dashboard.TunnelDetails {
 	primaryName := settings.MainTunnelName
 	if settings.MainTunnelSource == "panel" ||
 		(settings.MainTunnelSource != "local" && settings.Token != "" && settings.ExpiresAt > time.Now().Unix()) {
@@ -28,13 +28,11 @@ func tunnelDetails(name string, state manager.TunnelState, stored conf.Config, s
 	own := settings.OwnTunnelName != "" && strings.EqualFold(name, settings.OwnTunnelName)
 	primary := strings.EqualFold(name, primaryName)
 	details := &dashboard.TunnelDetails{
-		Name:       name,
-		State:      stateToken(state),
-		Own:        own,
-		Primary:    primary,
-		CanConnect: state == manager.TunnelStarted || state == manager.TunnelStopped,
-		CanDelete:  isAdmin && !own,
-		CanEdit:    isAdmin && !own,
+		Name:      name,
+		Own:       own,
+		Primary:   primary,
+		CanDelete: isAdmin && !own,
+		CanEdit:   isAdmin && !own,
 	}
 	for _, address := range stored.Interface.Addresses {
 		details.Addresses = append(details.Addresses, address.String())

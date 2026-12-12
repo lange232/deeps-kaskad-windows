@@ -1,0 +1,228 @@
+/* Inter and IBM Plex Mono are embedded: the app must not need the network. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("fonts/inter-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("fonts/inter-cyrillic.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/ibm-plex-mono-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/ibm-plex-mono-cyrillic.woff2") format("woff2");
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+/* Tokens: the same scale as the panel (panel/static/theme.css). */
+:root {
+  color-scheme: dark;
+
+  --ui-grey-50: #ffffff;
+  --ui-grey-100: #fafafa;
+  --ui-grey-200: #f2f2f2;
+  --ui-grey-300: #eeeeee;
+  --ui-grey-400: #dbdbdb;
+  --ui-grey-500: #aeaeae;
+  --ui-grey-600: #808080;
+  --ui-grey-700: #5c5c5c;
+  --ui-grey-800: #3a3a3a;
+  --ui-grey-900: #2e2e2e;
+  --ui-grey-1000: #242424;
+  --ui-grey-1100: #161616;
+  --ui-grey-1200: #080808;
+
+  --ui-a-light-0: #ffffff00;
+  --ui-a-light-2: #ffffff05;
+  --ui-a-light-4: #ffffff0a;
+  --ui-a-light-6: #ffffff0f;
+  --ui-a-light-8: #ffffff14;
+  --ui-a-light-10: #ffffff1a;
+  --ui-a-light-12: #ffffff1f;
+  --ui-a-light-16: #ffffff29;
+  --ui-a-light-20: #ffffff33;
+  --ui-a-light-24: #ffffff3d;
+  --ui-a-light-30: #ffffff4d;
+  --ui-a-light-40: #ffffff66;
+  --ui-a-light-50: #ffffff80;
+  --ui-a-light-60: #ffffff99;
+  --ui-a-dark-0: #00000000;
+  --ui-a-dark-6: #0000000f;
+  --ui-a-dark-10: #0000001a;
+  --ui-a-dark-12: #0000001f;
+  --ui-a-dark-20: #00000033;
+  --ui-a-dark-24: #0000003d;
+  --ui-a-dark-30: #0000004d;
+  --ui-a-dark-40: #00000066;
+  --ui-a-dark-60: #00000099;
+
+  --ui-red-500: #f17471;
+  --ui-red-900: #97252b;
+  --ui-red-1200: #461516;
+  --ui-yellow-500: #f2cf76;
+  --ui-yellow-900: #ac8833;
+  --ui-yellow-1200: #4b4025;
+  --ui-green-500: #6bd586;
+  --ui-green-900: #1d783c;
+  --ui-green-1200: #14361d;
+  --ui-blue-300: #c3d4fd;
+  --ui-blue-400: #a2bcff;
+  --ui-blue-500: #7698fd;
+  --ui-blue-600: #3b5cf6;
+  --ui-blue-900: #2c47c8;
+  --ui-blue-1200: #021945;
+
+  --ui-font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ui-font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --ui-fw-regular: 440;
+  --ui-fw-medium: 530;
+  --ui-fw-bold: 670;
+
+  --ui-fs-2xs: 11px;
+  --ui-fs-xs: 12px;
+  --ui-fs-sm: 13px;
+  --ui-fs-md: 14px;
+  --ui-fs-lg: 16px;
+  --ui-fs-xl: 20px;
+
+  --ui-lh-tight: 16px;
+  --ui-lh-compact: 20px;
+  --ui-lh-large: 150%;
+
+  --ui-ls-tight: -0.04px;
+  --ui-ls-wide: 0.05px;
+
+  --ui-radius-xs: 2px;
+  --ui-radius-sm: 4px;
+  --ui-radius-md: 6px;
+  --ui-radius-lg: 8px;
+  --ui-radius-xl: 10px;
+  --ui-radius-full: 9999px;
+
+  --ui-control-sm: 24px;
+  --ui-control-md: 28px;
+  --ui-control-lg: 32px;
+
+  --ui-bg-base: var(--ui-grey-1100);
+  --ui-bg-deep: var(--ui-grey-1200);
+  --ui-bg-layer-1: var(--ui-grey-1000);
+  --ui-bg-layer-2: var(--ui-grey-900);
+  --ui-bg-layer-3: var(--ui-grey-800);
+  --ui-bg-layer-4: var(--ui-grey-700);
+  --ui-bg-contrast: var(--ui-grey-700);
+  --ui-bg-accent: var(--ui-brand-orange);
+  --ui-bg-button-neutral: var(--ui-a-light-6);
+
+  --ui-text-base: var(--ui-grey-100);
+  --ui-text-muted: var(--ui-grey-500);
+  --ui-text-faint: #9c9c9c;
+  --ui-text-inverse: var(--ui-grey-1100);
+  --ui-text-contrast: var(--ui-grey-50);
+  --ui-text-accent: var(--ui-blue-400);
+
+  --ui-icon-base: var(--ui-grey-400);
+  --ui-icon-muted: var(--ui-grey-600);
+
+  --ui-border-muted: var(--ui-a-light-8);
+  --ui-border-base: var(--ui-a-light-10);
+  --ui-border-strong: var(--ui-a-light-20);
+  --ui-border-focus: var(--ui-brand-orange);
+
+  --ui-overlay-hover: var(--ui-a-light-6);
+  --ui-overlay-pressed: var(--ui-a-light-10);
+  --ui-overlay-scrim: var(--ui-a-dark-60);
+
+  --ui-state-success-bg: var(--ui-green-1200);
+  --ui-state-success-fg: var(--ui-green-500);
+  --ui-state-success-border: var(--ui-green-900);
+  --ui-state-offline-fg: #858585;
+  --ui-state-progress-fg: var(--ui-brand-accent);
+  --ui-state-warning-bg: var(--ui-yellow-1200);
+  --ui-state-warning-fg: var(--ui-yellow-500);
+  --ui-state-warning-border: var(--ui-yellow-900);
+  --ui-state-danger-bg: var(--ui-red-1200);
+  --ui-state-danger-fg: var(--ui-red-500);
+  --ui-state-danger-border: var(--ui-red-900);
+  --ui-state-info-bg: var(--ui-blue-1200);
+  --ui-state-info-fg: var(--ui-blue-500);
+  --ui-state-info-border: var(--ui-blue-900);
+
+  --ui-brand-text: #f1f1f1;
+  --ui-brand-orange: #ff913e;
+  --ui-brand-accent: #f5b58d;
+
+  --ui-shadow-elements: 0 0.5px 0.5px 0 var(--ui-a-dark-40);
+  --ui-shadow-floating:
+    0 8px 16px 0 var(--ui-a-dark-30), 0 4px 8px 0 var(--ui-a-dark-30),
+    0 0 0 0.5px var(--ui-a-light-16), 0 -0.5px 0 0 var(--ui-a-light-6);
+  --ui-shadow-overlay:
+    0 16px 32px 0 var(--ui-a-dark-30), 0 8px 16px 0 var(--ui-a-dark-30),
+    0 0 0 0.5px var(--ui-a-light-16), 0 -0.5px 0 0 var(--ui-a-light-6);
+  --ui-shadow-input:
+    0 1px 2px 0 var(--ui-a-dark-0), 0 0 0 0.5px var(--ui-a-light-16),
+    0 -0.5px 0 0 var(--ui-a-light-6);
+  --ui-shadow-button-neutral:
+    0 1px 2px 0 var(--ui-a-dark-40), 0 0 0 0.5px var(--ui-a-light-20),
+    0 -0.5px 0 0 var(--ui-a-light-10);
+}
+
+/* Author display rules must not resurrect elements marked hidden. */
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--ui-border-focus); outline-offset: 2px; }
+
+button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: var(--ui-control-md); padding: 0 11px;
+  border: 0; border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-button-neutral);
+  box-shadow: var(--ui-shadow-button-neutral);
+  color: var(--ui-text-base);
+  font: var(--ui-fw-medium) var(--ui-fs-sm)/var(--ui-lh-compact) var(--ui-font-sans);
+  letter-spacing: var(--ui-ls-tight); font-variant-numeric: tabular-nums;
+  white-space: nowrap; cursor: pointer; user-select: none;
+  transition: background-color 85ms ease-out, color 85ms ease-out;
+}
+button:hover:not(:disabled) { background-image: linear-gradient(var(--ui-overlay-hover), var(--ui-overlay-hover)); }
+button:active:not(:disabled) { background-image: linear-gradient(var(--ui-overlay-pressed), var(--ui-overlay-pressed)); }
+button:disabled, button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+button > * { pointer-events: none; }
+button.primary {
+  background: var(--ui-state-success-border);
+  color: var(--ui-text-contrast);
+  box-shadow: 0 1px 2px 0 var(--ui-a-dark-40), inset 0 0 0 0.5px var(--ui-a-light-20);
+}
+button.primary:hover:not(:disabled) {
+  background-image: linear-gradient(var(--ui-a-light-8), var(--ui-a-light-8));
+}
+button.primary:active:not(:disabled) {
+  background-image: linear-gradient(var(--ui-a-dark-12), var(--ui-a-dark-12));
+}
+button.quiet {
+  background: transparent; box-shadow: none;
+  color: var(--ui-text-muted); padding: 0 7px;
+}
+button.quiet:hover:not(:disabled) { background-image: none; background-color: var(--ui-overlay-hover); color: var(--ui-text-base); }
+button.danger { color: var(--ui-state-danger-fg); }
+button.danger:hover:not(:disabled) {
+  color: var(--ui-state-danger-fg);
+  background: var(--ui-state-danger-bg);
+}

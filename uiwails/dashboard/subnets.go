@@ -1,7 +1,9 @@
 package dashboard
 
 import (
+	"net/netip"
 	"slices"
+	"strings"
 
 	"deepskaskad/windows/kaskad"
 )
@@ -24,6 +26,22 @@ type SubnetPlan struct {
 	Routes  []string
 	Owned   []string
 	Changed bool
+}
+
+// CanonicalRoutes returns the masked, sorted and deduplicated form of values
+// so independently produced route lists compare by set, not by text or order.
+// It reports false when any entry is not a valid prefix.
+func CanonicalRoutes(values []string) ([]string, bool) {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		prefix, err := netip.ParsePrefix(strings.TrimSpace(value))
+		if err != nil {
+			return nil, false
+		}
+		out = append(out, prefix.Masked().String())
+	}
+	slices.Sort(out)
+	return slices.Compact(out), true
 }
 
 // PlanSubnets mirrors the native subnet apply: owned prefixes are removed, the

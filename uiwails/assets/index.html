@@ -12,199 +12,9 @@ if (isTunnelEditorWindow) {
   document.documentElement.lang = editorQuery.get('language') === 'ru' ? 'ru' : 'en';
 }
 </script>
+<link rel="stylesheet" href="theme.css">
 <style>
-  /* Inter and IBM Plex Mono are embedded: the app must not need the network. */
-  @font-face {
-    font-family: "Inter";
-    font-style: normal;
-    font-weight: 400 700;
-    font-display: swap;
-    src: url("fonts/inter-latin.woff2") format("woff2");
-    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-  }
-  @font-face {
-    font-family: "Inter";
-    font-style: normal;
-    font-weight: 400 700;
-    font-display: swap;
-    src: url("fonts/inter-cyrillic.woff2") format("woff2");
-    unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
-  }
-  @font-face {
-    font-family: "IBM Plex Mono";
-    font-style: normal;
-    font-weight: 400;
-    font-display: swap;
-    src: url("fonts/ibm-plex-mono-latin.woff2") format("woff2");
-    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-  }
-  @font-face {
-    font-family: "IBM Plex Mono";
-    font-style: normal;
-    font-weight: 400;
-    font-display: swap;
-    src: url("fonts/ibm-plex-mono-cyrillic.woff2") format("woff2");
-    unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
-  }
-
-  /* Tokens: the same scale as the panel (panel/static/theme.css). */
-  :root {
-    color-scheme: dark;
-
-    --ui-grey-50: #ffffff;
-    --ui-grey-100: #fafafa;
-    --ui-grey-200: #f2f2f2;
-    --ui-grey-300: #eeeeee;
-    --ui-grey-400: #dbdbdb;
-    --ui-grey-500: #aeaeae;
-    --ui-grey-600: #808080;
-    --ui-grey-700: #5c5c5c;
-    --ui-grey-800: #3a3a3a;
-    --ui-grey-900: #2e2e2e;
-    --ui-grey-1000: #242424;
-    --ui-grey-1100: #161616;
-    --ui-grey-1200: #080808;
-
-    --ui-a-light-0: #ffffff00;
-    --ui-a-light-2: #ffffff05;
-    --ui-a-light-4: #ffffff0a;
-    --ui-a-light-6: #ffffff0f;
-    --ui-a-light-8: #ffffff14;
-    --ui-a-light-10: #ffffff1a;
-    --ui-a-light-12: #ffffff1f;
-    --ui-a-light-16: #ffffff29;
-    --ui-a-light-20: #ffffff33;
-    --ui-a-light-24: #ffffff3d;
-    --ui-a-light-30: #ffffff4d;
-    --ui-a-light-40: #ffffff66;
-    --ui-a-light-50: #ffffff80;
-    --ui-a-light-60: #ffffff99;
-    --ui-a-dark-0: #00000000;
-    --ui-a-dark-6: #0000000f;
-    --ui-a-dark-10: #0000001a;
-    --ui-a-dark-12: #0000001f;
-    --ui-a-dark-20: #00000033;
-    --ui-a-dark-24: #0000003d;
-    --ui-a-dark-30: #0000004d;
-    --ui-a-dark-40: #00000066;
-    --ui-a-dark-60: #00000099;
-
-    --ui-red-500: #f17471;
-    --ui-red-900: #97252b;
-    --ui-red-1200: #461516;
-    --ui-yellow-500: #f2cf76;
-    --ui-yellow-900: #ac8833;
-    --ui-yellow-1200: #4b4025;
-    --ui-green-500: #6bd586;
-    --ui-green-900: #1d783c;
-    --ui-green-1200: #14361d;
-    --ui-blue-300: #c3d4fd;
-    --ui-blue-400: #a2bcff;
-    --ui-blue-500: #7698fd;
-    --ui-blue-600: #3b5cf6;
-    --ui-blue-900: #2c47c8;
-    --ui-blue-1200: #021945;
-
-    --ui-font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-    --ui-font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-
-    --ui-fw-regular: 440;
-    --ui-fw-medium: 530;
-    --ui-fw-bold: 670;
-
-    --ui-fs-2xs: 11px;
-    --ui-fs-xs: 12px;
-    --ui-fs-sm: 13px;
-    --ui-fs-md: 14px;
-    --ui-fs-lg: 16px;
-    --ui-fs-xl: 20px;
-
-    --ui-lh-tight: 16px;
-    --ui-lh-compact: 20px;
-    --ui-lh-large: 150%;
-
-    --ui-ls-tight: -0.04px;
-    --ui-ls-wide: 0.05px;
-
-    --ui-radius-xs: 2px;
-    --ui-radius-sm: 4px;
-    --ui-radius-md: 6px;
-    --ui-radius-lg: 8px;
-    --ui-radius-xl: 10px;
-    --ui-radius-full: 9999px;
-
-    --ui-control-sm: 24px;
-    --ui-control-md: 28px;
-    --ui-control-lg: 32px;
-
-    --ui-bg-base: var(--ui-grey-1100);
-    --ui-bg-deep: var(--ui-grey-1200);
-    --ui-bg-layer-1: var(--ui-grey-1000);
-    --ui-bg-layer-2: var(--ui-grey-900);
-    --ui-bg-layer-3: var(--ui-grey-800);
-    --ui-bg-layer-4: var(--ui-grey-700);
-    --ui-bg-contrast: var(--ui-grey-700);
-    --ui-bg-accent: var(--ui-blue-600);
-    --ui-bg-button-neutral: var(--ui-a-light-6);
-
-    --ui-text-base: var(--ui-grey-100);
-    --ui-text-muted: var(--ui-grey-500);
-    --ui-text-faint: var(--ui-grey-600);
-    --ui-text-inverse: var(--ui-grey-1100);
-    --ui-text-contrast: var(--ui-grey-50);
-    --ui-text-accent: var(--ui-blue-400);
-    --ui-text-accent-hover: var(--ui-blue-300);
-
-    --ui-icon-base: var(--ui-grey-400);
-    --ui-icon-muted: var(--ui-grey-600);
-
-    --ui-border-muted: var(--ui-a-light-8);
-    --ui-border-base: var(--ui-a-light-10);
-    --ui-border-strong: var(--ui-a-light-20);
-    --ui-border-focus: var(--ui-blue-500);
-
-    --ui-overlay-hover: var(--ui-a-light-6);
-    --ui-overlay-pressed: var(--ui-a-light-10);
-    --ui-overlay-contrast-hover: var(--ui-a-dark-24);
-    --ui-overlay-contrast-pressed: var(--ui-a-dark-40);
-    --ui-overlay-scrim: var(--ui-a-dark-60);
-
-    --ui-state-success-bg: var(--ui-green-1200);
-    --ui-state-success-fg: var(--ui-green-500);
-    --ui-state-success-border: var(--ui-green-900);
-    --ui-state-warning-bg: var(--ui-yellow-1200);
-    --ui-state-warning-fg: var(--ui-yellow-500);
-    --ui-state-warning-border: var(--ui-yellow-900);
-    --ui-state-danger-bg: var(--ui-red-1200);
-    --ui-state-danger-fg: var(--ui-red-500);
-    --ui-state-danger-border: var(--ui-red-900);
-    --ui-state-info-bg: var(--ui-blue-1200);
-    --ui-state-info-fg: var(--ui-blue-500);
-    --ui-state-info-border: var(--ui-blue-900);
-
-    --ui-brand: #fab283;
-
-    --ui-shadow-elements: 0 0.5px 0.5px 0 var(--ui-a-dark-40);
-    --ui-shadow-floating:
-      0 8px 16px 0 var(--ui-a-dark-30), 0 4px 8px 0 var(--ui-a-dark-30),
-      0 0 0 0.5px var(--ui-a-light-16), 0 -0.5px 0 0 var(--ui-a-light-6);
-    --ui-shadow-overlay:
-      0 16px 32px 0 var(--ui-a-dark-30), 0 8px 16px 0 var(--ui-a-dark-30),
-      0 0 0 0.5px var(--ui-a-light-16), 0 -0.5px 0 0 var(--ui-a-light-6);
-    --ui-shadow-input:
-      0 1px 2px 0 var(--ui-a-dark-0), 0 0 0 0.5px var(--ui-a-light-16),
-      0 -0.5px 0 0 var(--ui-a-light-6);
-    --ui-shadow-button-neutral:
-      0 1px 2px 0 var(--ui-a-dark-40), 0 0 0 0.5px var(--ui-a-light-20),
-      0 -0.5px 0 0 var(--ui-a-light-10);
-    --ui-shadow-button-contrast:
-      0 1px 2px 0 var(--ui-a-dark-40), 0 0 0 0.5px var(--ui-a-light-40),
-      0 -0.5px 0 0 var(--ui-a-light-30);
-  }
-
   *, *::before, *::after { box-sizing: border-box; }
-  /* Author display rules must not resurrect elements marked hidden. */
-  [hidden] { display: none !important; }
   html, body { height: 100%; margin: 0; }
   html { font-size: var(--ui-fs-md); }
   body {
@@ -217,7 +27,6 @@ if (isTunnelEditorWindow) {
     -moz-osx-font-smoothing: grayscale;
     text-rendering: geometricPrecision;
   }
-  :focus-visible { outline: 2px solid var(--ui-border-focus); outline-offset: 2px; }
   ::selection { background: color-mix(in srgb, var(--ui-bg-accent) 35%, transparent); }
   @media (hover: hover) and (pointer: fine) {
     ::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -246,6 +55,7 @@ if (isTunnelEditorWindow) {
     background: var(--ui-bg-base);
     padding-left: 10px; user-select: none;
   }
+  .window-header:not(:has(.nav)) { box-shadow: inset 0 -1px var(--ui-border-muted); }
   .nav { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; }
   .nav::-webkit-scrollbar { display: none; }
   button.nav-item {
@@ -256,13 +66,20 @@ if (isTunnelEditorWindow) {
   button.nav-item.active {
     background: var(--ui-bg-layer-2); color: var(--ui-text-base);
   }
-  /* The tabs are outside this region so they remain clickable. */
+  /* The navigation stays outside the draggable region. */
   .window-drag {
-    flex: 1; min-width: 24px;
+    display: flex; align-items: center; flex: 1; min-width: 24px;
     --wails-non-client-region: caption;
     --wails-draggable: drag;
     app-region: drag;
   }
+  .window-brand {
+    display: flex; align-items: center; gap: 8px; padding-left: 8px;
+    color: var(--ui-brand-text); font-size: 12px; font-weight: var(--ui-fw-medium);
+    letter-spacing: 0.04em; white-space: nowrap; pointer-events: none;
+  }
+  .window-brand img { display: block; width: 20px; height: 20px; }
+  .window-brand-accent { color: var(--ui-brand-orange); }
   .window-controls { display: flex; flex: none; }
   .window-update-slot {
     flex: 0 0 32px;
@@ -271,10 +88,10 @@ if (isTunnelEditorWindow) {
   button.window-update {
     display: grid; place-items: center; width: 100%; height: 100%; padding: 0;
     border: 0; border-radius: 0; box-shadow: none; background: transparent;
-    color: var(--ui-text-accent);
+    color: var(--ui-brand-accent);
     --wails-draggable: no-drag; app-region: no-drag;
   }
-  button.window-update:hover { color: var(--ui-text-accent-hover); background: var(--ui-overlay-hover); }
+  button.window-update:hover { background: var(--ui-overlay-hover); }
   .window-update svg { width: 18px; height: 18px; fill: none; stroke: currentColor; }
   button.window-control {
     display: grid; place-items: center; width: 46px; height: 100%; padding: 0;
@@ -294,14 +111,20 @@ if (isTunnelEditorWindow) {
     background: var(--ui-bg-base);
     border-right: 1px solid var(--ui-border-muted);
     display: flex; flex-direction: column; gap: 2px;
-    padding: 16px 10px; overflow-y: auto;
+    padding: 16px 10px 12px; overflow-y: auto;
+  }
+  .sidebar .nav {
+    flex: none; flex-direction: column; align-items: stretch; overflow: visible;
+    padding-bottom: 10px; border-bottom: 1px solid var(--ui-border-muted);
+  }
+  .sidebar .nav-item {
+    justify-content: flex-start; height: 32px; padding: 0 8px;
   }
   .side-label {
     color: var(--ui-text-faint); font-size: var(--ui-fs-2xs);
     font-weight: var(--ui-fw-medium); letter-spacing: 0.08em;
-    text-transform: uppercase; padding: 0 10px; margin-top: 18px;
+    text-transform: uppercase; padding: 0 8px; margin: 14px 0 4px;
   }
-  .side-value { padding: 0 10px; margin-top: 6px; font-size: var(--ui-fs-sm); word-break: break-word; }
   .side-muted { padding: 0 10px; color: var(--ui-text-faint); font-size: var(--ui-fs-xs); margin-top: 2px; }
   .side-tunnels {
     display: flex; flex-direction: column; gap: 1px; margin-top: 2px;
@@ -309,20 +132,32 @@ if (isTunnelEditorWindow) {
   }
   .narrow-controls-slot { display: none; }
   .side-tunnel {
-    display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px;
+    display: flex; align-items: center; gap: 8px; flex: none; height: 34px; padding: 0 8px;
     border: 0; border-radius: var(--ui-radius-md); background: transparent;
     color: var(--ui-text-muted); font-size: var(--ui-fs-sm);
     text-align: left; box-shadow: none;
   }
   .side-tunnel:hover { background: var(--ui-overlay-hover); color: var(--ui-text-base); }
-  .side-tunnel.active { background: var(--ui-bg-layer-2); color: var(--ui-text-base); }
+  .side-tunnel.active {
+    background: var(--ui-bg-layer-2); color: var(--ui-text-base);
+    box-shadow: inset 2px 0 var(--ui-brand-accent);
+  }
   .side-tunnel .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .side-account {
-    display: flex; flex-direction: column; gap: 2px;
-    margin-top: 12px; padding-top: 12px;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+    flex: none; gap: 2px 6px; margin-top: 12px; padding: 12px 8px 0;
+    border-top: 1px solid var(--ui-border-muted);
   }
-  .account-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 10px; }
-  .account-head .side-label { margin: 0; padding: 0; }
+  #accountEmail, #accountSignedOut {
+    grid-column: 1 / -1; min-width: 0; font-size: var(--ui-fs-sm);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  button#accountEmail { display: block; text-align: left; color: var(--ui-text-base); }
+  #sideSignOut { grid-column: 2; grid-row: 2; }
+  #accountSession { grid-column: 1; grid-row: 2; margin: 0; padding: 0; }
+  #accountSession:empty { display: none; }
+  #sidebarVersion { grid-column: 1 / -1; margin: 0; padding: 0; }
+  #sidebarVersion:empty { display: none; }
   .spacer { flex: 1; }
   button.linklike {
     height: auto; padding: 0; border: 0; border-radius: var(--ui-radius-sm);
@@ -330,7 +165,7 @@ if (isTunnelEditorWindow) {
     color: var(--ui-text-muted); font-size: var(--ui-fs-xs);
   }
   button.linklike:hover:not(:disabled) { color: var(--ui-text-base); background: transparent; }
-  #sideSignIn { align-self: flex-start; padding: 2px 10px; margin-top: 4px; }
+  #sideSignIn { grid-column: 1 / -1; justify-self: start; padding: 2px 0; }
 
   /* ── Content ─────────────────────────────────────────────────────── */
   .content {
@@ -344,22 +179,23 @@ if (isTunnelEditorWindow) {
     width: 100%; max-width: 1040px; margin: 0 auto;
   }
   #dashboardView[hidden], #advancedView[hidden], #devicesView[hidden] { display: none; }
-  #advancedView { flex: 1 1 auto; min-height: 0; }
-  #advancedNotice:empty { display: none; }
+  #advancedView { flex: 1 1 auto; min-height: 0; gap: 8px; }
+  #advancedNotice {
+    flex: none; height: calc(2 * var(--ui-lh-tight) + 8px); margin: 0; padding: 4px 8px;
+    overflow: auto; overflow-wrap: anywhere; scrollbar-gutter: stable; line-height: var(--ui-lh-tight);
+  }
+  #advancedNotice:empty { visibility: hidden; }
   #banners:empty { display: none; }
-  #dashboardView { flex-shrink: 0; gap: 16px; }
-  /* Keep a little scroll range if shrinking the card makes a short tab fit. */
-  #dashboardView:has(.hero.compact) { min-height: calc(100% + 24px); }
-  #dashboardView:has(#appsHeader:not([hidden])) { row-gap: 0; }
+  #dashboardView { flex-shrink: 0; gap: 0; }
   .dashboard-header {
     position: sticky; top: 0; z-index: 5;
     display: grid; gap: 8px; min-width: 0;
     background: var(--ui-bg-base);
   }
   /* Scrolled rows can reach the inset above the sticky header. */
-  .dashboard-header::before {
+  .dashboard-header::before, .devices-head::before {
     content: ""; position: absolute; bottom: 100%; inset-inline: 0;
-    height: var(--content-pad-top); background: inherit; pointer-events: none;
+    height: var(--content-pad-top); background: var(--ui-bg-base); pointer-events: none;
   }
   /* Devices is a single table-like panel: header, rows and a note inside it. */
   #devicesView {
@@ -368,12 +204,21 @@ if (isTunnelEditorWindow) {
     border-radius: var(--ui-radius-lg);
     background: var(--ui-bg-layer-1);
   }
-  #devicesView > .note { margin: 0; padding: 10px 12px; border-top: 1px solid var(--ui-border-muted); }
-  #devicesView > .note:empty { display: none; }
+  .devices-head {
+    position: sticky; top: 0; z-index: 5;
+    border-radius: var(--ui-radius-lg) var(--ui-radius-lg) 0 0;
+    background: var(--ui-bg-layer-1);
+  }
+  .devices-head .section-head { border-bottom: 0; }
+  .devices-head #devicesNote {
+    height: calc(var(--ui-lh-tight) + 6px); padding: 0 12px 5px;
+    border-bottom: 1px solid var(--ui-border-muted);
+  }
 
   .hero {
-    display: flex; justify-content: space-between; align-items: flex-start; gap: 24px;
-    padding: 16px 20px;
+    position: relative;
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+    padding: 10px 12px;
     border: 1px solid var(--ui-border-muted);
     border-radius: var(--ui-radius-lg);
     background: var(--ui-bg-layer-1);
@@ -399,13 +244,27 @@ if (isTunnelEditorWindow) {
   }
   .hero.compact .status { margin: 0; flex: none; }
   .hero.compact .status .dot, .hero.compact .status .status-main { display: none; }
-  .hero.compact .meta, .hero.compact .note { display: none; }
+  .hero.compact .meta { display: none; }
   .hero.compact .hero-traffic { display: none; }
   .hero.compact .hero-actions { min-width: 0; flex-direction: row; align-items: center; }
-  .hero.compact #connectBtn { height: 32px; padding: 0 14px; font-size: var(--ui-fs-sm); }
   h1 { font-size: var(--ui-fs-xl); line-height: 1.2; font-weight: var(--ui-fw-bold); letter-spacing: -0.02em; margin: 0 0 8px; }
+  /* Shared hero elements keep their compact size when expanded. */
+  .hero h1 { margin: 0 0 6px; font-size: var(--ui-fs-md); line-height: var(--ui-lh-compact); }
+  .hero-details .meta:empty { display: none; }
+  .primary-notice {
+    position: absolute; z-index: 6; inset-block-start: calc(100% + 6px); inset-inline-start: 0;
+    display: flex; align-items: flex-start; gap: 8px; max-inline-size: min(100%, 360px);
+    padding: 6px 6px 6px 10px; border: 1px solid var(--ui-border-strong);
+    border-radius: var(--ui-radius-md); background: var(--ui-bg-layer-2);
+    box-shadow: var(--ui-shadow-floating);
+  }
+  .primary-notice-text {
+    min-width: 0; max-height: 96px; padding-block: 4px; overflow: auto;
+    overflow-wrap: anywhere; font-size: var(--ui-fs-sm);
+  }
   .status { display: flex; align-items: center; gap: 8px; }
   .status-main { font-size: var(--ui-fs-sm); font-weight: var(--ui-fw-medium); }
+  #statusText { min-inline-size: 19ch; }
   .meta { color: var(--ui-text-muted); font-size: var(--ui-fs-xs); margin-top: 4px; }
   .note { color: var(--ui-text-accent); font-size: var(--ui-fs-xs); margin-top: 6px; }
   .hero-actions { display: flex; flex-direction: column; gap: 8px; min-width: 200px; }
@@ -418,9 +277,9 @@ if (isTunnelEditorWindow) {
     pointer-events: none;
   }
   .hero-traffic svg { display: block; width: 100%; height: auto; overflow: hidden; }
-  .hero-traffic .traffic-area { fill-opacity: 0.5; }
-  .hero-traffic-area--down { fill: var(--ui-state-info-fg); }
-  .hero-traffic-area--up { fill: var(--ui-state-success-fg); }
+  .traffic-area { fill-opacity: 0.5; }
+  .traffic-area--down { fill: var(--ui-state-info-fg); }
+  .traffic-area--up { fill: var(--ui-state-success-fg); }
   .hero-traffic .traffic-line { stroke-linecap: round; vector-effect: non-scaling-stroke; }
   @media (prefers-reduced-motion: no-preference) {
     .hero-traffic circle { display: none; }
@@ -434,104 +293,55 @@ if (isTunnelEditorWindow) {
   }
   .hero-traffic .rate-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hero-traffic .rate-value { text-align: right; white-space: nowrap; }
-  #connectBtn { height: 40px; padding: 0 20px; font-size: var(--ui-fs-md); }
-  button.connected {
-    background: var(--ui-green-900);
-    background-image: none;
-    color: var(--ui-grey-50);
-    box-shadow: 0 1px 2px 0 var(--ui-a-dark-40), inset 0 0 0 0.5px var(--ui-a-light-20);
-  }
-  button.connected:hover:not(:disabled) {
-    background-image: linear-gradient(var(--ui-a-light-8), var(--ui-a-light-8));
-  }
+  #connectBtn { height: 32px; padding: 0 14px; font-size: var(--ui-fs-sm); }
+  #connectBtn:not(.primary) { background-color: var(--ui-bg-contrast); }
 
   .dot {
     display: inline-block; vertical-align: middle; flex: none;
     width: 6px; height: 6px; border-radius: var(--ui-radius-full);
-    background: var(--ui-text-faint);
+    background: var(--ui-state-offline-fg);
   }
   .dot.on { background: var(--ui-state-success-fg); }
+  .dot.progress { background: var(--ui-state-progress-fg); }
   .dot.warn { background: var(--ui-state-warning-fg); }
   .dot.down { background: var(--ui-state-danger-fg); }
 
   /* ── Buttons ─────────────────────────────────────────────────────── */
-  button {
-    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-    height: var(--ui-control-md); padding: 0 11px;
-    border: 0; border-radius: var(--ui-radius-md);
-    background: var(--ui-bg-button-neutral);
-    box-shadow: var(--ui-shadow-button-neutral);
-    color: var(--ui-text-base);
-    font: var(--ui-fw-medium) var(--ui-fs-sm)/var(--ui-lh-compact) var(--ui-font-sans);
-    letter-spacing: var(--ui-ls-tight); font-variant-numeric: tabular-nums;
-    white-space: nowrap; cursor: pointer; user-select: none;
-    transition: background-color 85ms ease-out, color 85ms ease-out;
-  }
-  button:hover:not(:disabled) { background-image: linear-gradient(var(--ui-overlay-hover), var(--ui-overlay-hover)); }
-  button:active:not(:disabled) { background-image: linear-gradient(var(--ui-overlay-pressed), var(--ui-overlay-pressed)); }
-  button:disabled, button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
-  button > * { pointer-events: none; }
-  button.primary {
-    background-image:
-      linear-gradient(180deg, var(--ui-a-light-20) 0%, var(--ui-a-light-0) 100%),
-      linear-gradient(var(--ui-bg-contrast), var(--ui-bg-contrast));
-    color: var(--ui-text-contrast); font-weight: var(--ui-fw-medium);
-    text-shadow: 0 0.5px 0.5px rgb(0 0 0 / 0.3);
-    box-shadow: var(--ui-shadow-button-contrast);
-  }
-  button.primary:hover:not(:disabled) {
-    background-image:
-      linear-gradient(var(--ui-overlay-contrast-hover), var(--ui-overlay-contrast-hover)),
-      linear-gradient(180deg, var(--ui-a-light-20) 0%, var(--ui-a-light-0) 100%),
-      linear-gradient(var(--ui-bg-contrast), var(--ui-bg-contrast));
-  }
-  button.primary:active:not(:disabled) {
-    background-image:
-      linear-gradient(var(--ui-overlay-contrast-pressed), var(--ui-overlay-contrast-pressed)),
-      linear-gradient(180deg, var(--ui-a-light-20) 0%, var(--ui-a-light-0) 100%),
-      linear-gradient(var(--ui-bg-contrast), var(--ui-bg-contrast));
-  }
-  button.quiet {
-    background: transparent; box-shadow: none;
-    color: var(--ui-text-muted); padding: 0 7px;
-  }
-  button.quiet:hover:not(:disabled) { background-image: none; background-color: var(--ui-overlay-hover); color: var(--ui-text-base); }
   button.small {
     height: var(--ui-control-sm); padding: 0 9px;
     border-radius: var(--ui-radius-sm); font-size: var(--ui-fs-xs);
   }
-  /* Boolean controls use the panel switch: 24x16 track, 12px square thumb. */
   button.toggle {
     position: relative; flex: none;
-    width: 24px; min-width: 24px; height: 16px; padding: 0;
+    width: 32px; height: 18px; padding: 0;
     border-radius: var(--ui-radius-sm);
-    background:
-      linear-gradient(180deg, var(--ui-a-light-0) 0%, var(--ui-a-light-20) 100%),
-      var(--ui-bg-layer-4);
-    box-shadow: inset 0 1px 2px 0 var(--ui-a-light-0), inset 0 0 0 0.5px var(--ui-a-light-16);
-    font-size: 0; color: transparent;
+    background: var(--ui-bg-layer-4);
+    box-shadow: inset 0 0 0 1px var(--ui-border-strong);
   }
   button.toggle::before {
     content: "";
-    position: absolute; left: 2px; top: 2px;
+    position: absolute; left: 3px; top: 3px;
     width: 12px; height: 12px;
-    border-radius: var(--ui-radius-xs);
-    border: 0.5px solid var(--ui-a-light-20);
-    background:
-      linear-gradient(180deg, var(--ui-a-light-20) 0%, var(--ui-a-light-0) 100%),
-      var(--ui-grey-200);
-    box-shadow: var(--ui-shadow-elements);
-    transition: transform 90ms ease-out, background 90ms;
+    border-radius: var(--ui-radius-xs); background: var(--ui-text-contrast);
   }
-  button.toggle.on {
-    background: var(--ui-bg-accent);
-    background-image: none;
-    box-shadow: inset 0 2px 2px 0 var(--ui-a-dark-10), inset 0 0 0 0.5px var(--ui-a-dark-20);
+  button.toggle:is([aria-checked="true"], [aria-pressed="true"]) {
+    background-color: #a65326;
   }
-  button.toggle.on::before { transform: translateX(8px); background: var(--ui-grey-100); }
-  button.toggle.on:hover:not(:disabled) { background-image: none; }
+  button.toggle:is([aria-checked="true"], [aria-pressed="true"])::before {
+    transform: translateX(14px);
+    background: var(--ui-text-contrast);
+  }
+  button.toggle:is([aria-checked="mixed"], [aria-pressed="mixed"]) { background-color: var(--ui-brand-accent); }
+  button.toggle:is([aria-checked="mixed"], [aria-pressed="mixed"])::before { transform: translateX(7px); }
+  @media (prefers-reduced-motion: no-preference) {
+    button.toggle::before { transition: transform 90ms ease-out; }
+  }
   button.toggle::after { content: ""; position: absolute; inset: -6px -4px; }
-  button.toggle:disabled { opacity: 0.4; }
+  .toggle-pending {
+    position: absolute; top: -3px; right: -3px; width: 8px; height: 8px;
+    border: 1px solid var(--ui-bg-layer-1); border-radius: var(--ui-radius-full);
+    background: var(--ui-state-progress-fg);
+  }
 
   /* Icon-only actions keep the compact height and carry a tooltip. */
   button.icon { width: var(--ui-control-sm); min-width: var(--ui-control-sm); padding: 0; }
@@ -540,12 +350,6 @@ if (isTunnelEditorWindow) {
     width: 14px; height: 14px; flex: none;
     fill: none; stroke: currentColor; stroke-width: 1.6;
     stroke-linecap: round; stroke-linejoin: round; pointer-events: none;
-  }
-  button.icon.danger { color: var(--ui-text-muted); }
-  button.icon.danger:hover:not(:disabled) {
-    color: var(--ui-state-danger-fg);
-    background-color: var(--ui-state-danger-bg);
-    background-image: none;
   }
   button.pin.on {
     background: var(--ui-state-info-bg); background-image: none;
@@ -588,22 +392,29 @@ if (isTunnelEditorWindow) {
     background: var(--ui-bg-layer-1);
   }
   .section-head {
-    display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
-    min-height: 44px; padding: 10px 12px;
+    position: relative; display: flex; align-items: center; gap: 8px;
+    min-height: calc(var(--ui-control-md) + 18px); padding: 8px 12px;
     border-bottom: 1px solid var(--ui-border-muted);
   }
-  #appsHeader {
+  .section-head > button { flex: none; }
+  .section-head .hint { position: static; }
+  .section-head .hint::after {
+    top: calc(100% + 4px); inset-inline-end: 12px;
+    max-width: min(320px, calc(100% - 24px));
+  }
+  .dashboard-list-head {
     margin-top: 8px; border: 1px solid var(--ui-border-muted);
     border-radius: var(--ui-radius-lg) var(--ui-radius-lg) 0 0;
     background: var(--ui-bg-layer-1);
   }
-  #appsSection {
+  .dashboard-list {
     border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0;
   }
   .section-title {
-    flex: 1 1 auto; min-width: 0;
-    font-size: var(--ui-fs-2xs); font-weight: var(--ui-fw-medium);
-    letter-spacing: 0.08em; text-transform: uppercase; color: var(--ui-text-faint);
+    flex: 1; min-width: 0; margin: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: var(--ui-fs-sm); font-weight: var(--ui-fw-bold);
+    line-height: var(--ui-lh-compact); color: var(--ui-text-base);
   }
   .section-body { display: flex; flex-direction: column; }
   .row {
@@ -628,6 +439,7 @@ if (isTunnelEditorWindow) {
     font-weight: var(--ui-fw-regular); line-height: var(--ui-lh-tight);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
+  .status-error { color: var(--ui-state-danger-fg); }
   .row-actions { display: flex; align-items: center; gap: 6px; flex: none; }
   .row.dragging { opacity: 0.5; }
   .row.drop-before { box-shadow: inset 0 2px 0 var(--ui-border-focus); }
@@ -650,15 +462,26 @@ if (isTunnelEditorWindow) {
   .app-drop-gap { border: 1.5px dashed var(--ui-border-focus); border-radius: var(--ui-radius-lg); }
   /* Application groups: a header row and indented members. */
   .group-row { background: var(--ui-bg-layer-2); }
-  .group-row .row-name { display: flex; align-items: center; gap: 8px; }
-  .group-row .row-main { cursor: pointer; }
-  .group-chevron svg { transition: transform 120ms ease; }
-  .group-chevron.open svg { transform: rotate(90deg); }
+  .group-row .row-name { display: flex; align-items: center; gap: 6px; }
+  .group-row .row-main[data-action] { cursor: pointer; }
+  .group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .group-count {
-    color: var(--ui-text-muted); font-size: var(--ui-fs-xs);
-    font-weight: var(--ui-fw-regular);
+    flex: none; padding: 0 5px; border-radius: var(--ui-radius-sm);
+    background: var(--ui-bg-base); color: var(--ui-text-muted);
+    font-size: var(--ui-fs-2xs); line-height: var(--ui-lh-tight); font-variant-numeric: tabular-nums;
   }
-  .group-members { display: flex; flex-direction: column; margin-left: 12px; border-left: 1px solid var(--ui-border-muted); }
+  .group-chevron[aria-expanded="true"] { color: var(--ui-brand-accent); }
+  .group-chevron[aria-expanded="true"] svg { transform: rotate(90deg); }
+  @media (prefers-reduced-motion: no-preference) {
+    .group-chevron svg { transition: transform 120ms ease; }
+  }
+  .group-state {
+    flex: none; width: 72px; text-align: right;
+    color: var(--ui-text-muted); font-size: var(--ui-fs-xs); white-space: nowrap;
+  }
+  .group-state.on { color: var(--ui-brand-orange); }
+  .group-state.mixed { color: var(--ui-brand-accent); }
+  .group-members { display: flex; flex-direction: column; margin-left: 12px; border-left: 1px solid var(--ui-border-strong); }
   .group-members > .row { padding-left: 10px; }
   .group-members > .row:last-child { border-bottom: 1px solid var(--ui-border-muted); }
   /* Rare actions stay out of the way until the row is used. The reserved
@@ -679,13 +502,17 @@ if (isTunnelEditorWindow) {
   .app-row-menu > button {
     display: flex; width: 100%; justify-content: flex-start;
   }
-  .app-row-menu > .danger { color: var(--ui-state-danger-fg); }
   /* Devices: the row selects, the actions row belongs to the selection. */
   .device-row {
-    width: 100%; height: auto; justify-content: flex-start; text-align: left;
+    width: 100%; height: auto; min-height: 34px; padding: 6px 12px;
+    justify-content: flex-start; text-align: left;
     border-radius: 0; background: transparent; box-shadow: none;
     color: var(--ui-text-base);
   }
+  .device-row .row-main { display: flex; align-items: baseline; gap: 8px; }
+  .device-row .row-meta { margin: 0; }
+  .device-ip { max-width: 50%; }
+  .device-own { flex: none; }
   .device-row:hover:not(:disabled) {
     background-image: none; background-color: var(--ui-overlay-hover);
   }
@@ -701,17 +528,28 @@ if (isTunnelEditorWindow) {
     justify-content: flex-end; min-height: 40px; padding: 6px 12px;
     background-color: var(--ui-bg-layer-2);
   }
+  .device-status { flex: none; width: 96px; justify-content: center; gap: 5px; }
+  .device-status.online { color: var(--ui-state-success-fg); }
   .device-chart {
     flex-direction: column; align-items: stretch; gap: 0;
     padding: 10px 12px 12px;
     background-color: var(--ui-bg-layer-2);
+    container-type: inline-size;
   }
-  .device-chart .empty { padding: 8px 0; text-align: left; }
+  .device-chart .traffic-wrap {
+    display: grid; place-items: center; height: max(140px, 25.5cqi);
+  }
+  .device-chart .traffic-chart { max-height: 100%; }
+  .device-chart .empty { padding: 8px; overflow-wrap: anywhere; }
+  .device-chart .empty.failed { color: var(--ui-state-danger-fg); }
   .traffic-num { font-variant-numeric: tabular-nums; }
   .traffic-totals {
-    display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px;
-    font-size: var(--ui-fs-sm); margin-bottom: 10px;
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+    height: calc(2 * var(--ui-lh-tight)); font-size: var(--ui-fs-xs); line-height: var(--ui-lh-tight);
   }
+  .traffic-stat { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 4px; }
+  .traffic-stat .traffic-num { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .traffic-key--peak { background: var(--ui-text-faint); }
   .traffic-key { width: 8px; height: 8px; border-radius: 2px; align-self: center; }
   .traffic-key--down { background: var(--ui-state-info-fg); }
   .traffic-key--up { background: var(--ui-state-success-fg); }
@@ -780,9 +618,9 @@ if (isTunnelEditorWindow) {
     font: var(--ui-fw-regular) var(--ui-fs-sm)/var(--ui-lh-compact) var(--ui-font-sans);
     letter-spacing: var(--ui-ls-tight);
   }
-  select:focus-visible, input[type=text]:focus-visible, input[type=password]:focus-visible,
-  input[type=email]:focus-visible, input[type=url]:focus-visible, input[type=search]:focus-visible,
-  textarea:focus-visible {
+  select:focus, input[type=text]:focus, input[type=password]:focus,
+  input[type=email]:focus, input[type=url]:focus, input[type=search]:focus,
+  textarea:focus {
     outline: 1px solid var(--ui-border-focus); outline-offset: -1px; box-shadow: none;
   }
   select {
@@ -839,35 +677,70 @@ if (isTunnelEditorWindow) {
     padding: 12px 16px; border-top: 1px solid var(--ui-border-muted);
   }
   #deviceExitsTitle { overflow-wrap: anywhere; }
-  .device-exits-message { height: 3.75em; margin: 0 0 6px; overflow: auto; }
-  .device-exits-message.failed { color: var(--ui-state-danger-fg); }
-  .device-exits-list { height: min(42vh, 360px); overflow: auto; }
-  .signin-status { height: 2.8em; margin: 0 0 6px; overflow: auto; overflow-wrap: anywhere; }
-  .signin-status.failed { color: var(--ui-state-danger-fg); }
+  #deviceExitsList { overflow: auto; }
 
-  .subhead {
-    margin: 16px 0 6px; color: var(--ui-text-faint);
-    font-size: var(--ui-fs-2xs); font-weight: var(--ui-fw-medium);
-    letter-spacing: 0.08em; text-transform: uppercase;
+  .work-dialog {
+    width: min(680px, calc(100vw - 24px)); height: min(560px, calc(100vh - 24px));
+    max-height: none; border: 1px solid var(--ui-border-strong);
   }
-  .compact-row {
-    display: flex; align-items: center; gap: 8px; padding: 6px 0;
-    border-bottom: 1px solid var(--ui-border-muted);
+  .work-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+  .account-dialog { height: min(400px, calc(100vh - 24px)); }
+  .device-edit-dialog { height: min(238px, calc(100vh - 24px)); }
+  #accountForm .field { gap: 4px; margin-bottom: 8px; }
+  .account-help { margin: 0 0 8px; color: var(--ui-text-muted); }
+  .account-details { margin: 8px 0 0; }
+  .account-action { display: grid; min-width: 96px; }
+  .account-action > button { grid-area: 1 / 1; }
+  #deviceEditDescription { margin: 0; overflow-wrap: anywhere; }
+  .work-dialog .dialog-head { padding: 8px 16px; border-bottom: 1px solid var(--ui-border-muted); }
+  .work-dialog .dialog-title {
+    margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: var(--ui-fs-md); font-weight: var(--ui-fw-bold);
   }
-  .compact-row:last-child { border-bottom: 0; }
-  .compact-main { flex: 1; min-width: 0; }
+  .work-dialog .dialog-close { font-size: 19px; }
+  .work-dialog .dialog-body {
+    min-width: 0; min-height: 0; max-height: none; padding: 12px 16px;
+    scrollbar-gutter: stable;
+  }
+  .work-dialog .dialog-foot {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center; padding: 8px 16px;
+  }
+  .work-dialog input[type=checkbox] { flex: none; }
+  .dialog-message {
+    height: calc(2 * var(--ui-lh-tight)); margin: 0;
+    overflow: auto; overflow-wrap: anywhere; scrollbar-gutter: stable;
+    color: var(--ui-text-muted); font-size: var(--ui-fs-xs); line-height: var(--ui-lh-tight);
+  }
+  .dialog-message.failed { color: var(--ui-state-danger-fg); }
+  .work-dialog .picker-body {
+    display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px;
+    overflow: hidden; scrollbar-gutter: auto;
+  }
+  .picker-body .app-list { min-height: 0; max-height: none; margin: 0; }
+  .picker-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .picker-search input { width: 100%; }
+  .picker-tools .field { margin: 0 0 4px; gap: 4px; }
+  .picker-tools .row-actions { justify-content: flex-end; }
+  .route-editor-section { margin-top: 12px; background: var(--ui-bg-base); }
+  .route-editor-section .section-head { min-height: 38px; padding: 6px 10px; }
+  .route-editor-section .row { padding: 6px 10px; }
+  .route-help { margin: 0; padding: 6px 10px; color: var(--ui-text-muted); font-size: var(--ui-fs-xs); }
+  .route-preset { cursor: pointer; }
+  .route-preset .row-name, .route-preset .row-meta { display: block; }
+
   .route-form {
     margin-top: 10px; padding: 12px;
     border-radius: var(--ui-radius-md);
     background: var(--ui-bg-layer-2);
     box-shadow: inset 0 0 0 1px var(--ui-border-muted);
   }
+  .route-form .row-actions { justify-content: flex-end; margin-top: 8px; }
   .icon-pick { display: flex; gap: 6px; flex-wrap: wrap; }
-  .icon-pick button { min-width: 34px; padding: 0 8px; }
-  .icon-pick button.sel {
-    background: var(--ui-state-info-bg); background-image: none;
-    color: var(--ui-state-info-fg);
-    box-shadow: inset 0 0 0 1px var(--ui-state-info-border);
+  .icon-pick button { width: 34px; padding: 0 8px; }
+  .icon-pick button[aria-pressed="true"] {
+    color: var(--ui-brand-accent);
+    box-shadow: inset 0 0 0 1px var(--ui-brand-accent);
   }
 
   /* ── Section tabs ────────────────────────────────────────────────── */
@@ -895,11 +768,13 @@ if (isTunnelEditorWindow) {
   .advanced-toolbar { display: flex; align-items: center; flex-shrink: 0; gap: 8px; }
   .advanced-toolbar > .subtabs { flex: 1; min-width: 0; }
   .advanced-toolbar .subtab { flex: none; white-space: nowrap; }
+  #setupBtn[inert] { display: none; }
   .adv-details { padding: 12px 14px; min-width: 0; }
   .detail-grid { display: grid; grid-template-columns: 104px 1fr; gap: 6px 10px; font-size: var(--ui-fs-sm); }
   .detail-grid dt { color: var(--ui-text-muted); }
   .detail-grid dd { margin: 0; overflow-wrap: anywhere; }
   .detail-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 14px; }
+  .detail-actions [data-action="advanced-connect"] { min-inline-size: 18ch; }
   #advDriverBody { padding: 12px; gap: 4px; }
   #advDriverBody .detail-actions { margin-top: 10px; }
   #advLog {
@@ -918,9 +793,44 @@ if (isTunnelEditorWindow) {
 
   /* ── Config editor ───────────────────────────────────────────────── */
   .tunnel-editor-page .window-header, .tunnel-editor-page .shell { display: none; }
-  .tunnel-editor-window { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-  .tunnel-editor-window .dialog-body { flex: 1; min-height: 0; max-height: none; padding-top: 12px; }
-  .tunnel-editor-status { height: 2.8em; margin: 0 0 8px; overflow: auto; overflow-wrap: anywhere; }
+  .tunnel-editor-window {
+    display: grid; grid-template-rows: minmax(0, 1fr) auto; flex: 1; min-height: 0;
+  }
+  .tunnel-editor-fields {
+    display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 10px;
+    min-width: 0; padding: 14px 16px 16px;
+  }
+  .tunnel-editor-identity {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 12px;
+  }
+  .tunnel-editor-identity .field { min-width: 0; gap: 6px; margin: 0; }
+  .tunnel-editor-identity input { min-width: 0; width: 100%; }
+  #tunnelEditorPublicKey { font-family: var(--ui-font-mono); font-size: var(--ui-fs-xs); }
+  @media (max-width: 540px) {
+    .tunnel-editor-identity { grid-template-columns: minmax(0, 96px) minmax(0, 1fr); }
+  }
+  #tunnelEditorTabs .subtab:focus-visible { outline-offset: -2px; }
+  .tunnel-editor-panels { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+  .tunnel-editor-panel { grid-area: 1 / 1; min-width: 0; min-height: 0; }
+  /* Keep the inactive panel laid out so its scroll position survives a tab switch. */
+  .tunnel-editor-panel[inert] { visibility: hidden; }
+  .tunnel-editor-routing { padding: 0 4px 4px 2px; overflow: auto; scrollbar-gutter: stable; }
+  .tunnel-editor-routing .check input { flex: none; }
+  .tunnel-editor-routing .app-list { max-height: none; overflow: visible; }
+  .tunnel-editor-routing .editor-routing-note { margin: 2px 0; white-space: normal; }
+  #tunnelEditorAddApp { margin: 6px 0 4px; }
+  .tunnel-editor-apps-title {
+    margin: 10px 0 2px; font-size: var(--ui-fs-sm); font-weight: var(--ui-fw-medium);
+  }
+  .tunnel-editor-window .dialog-foot {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center; background: var(--ui-bg-layer-1);
+  }
+  .tunnel-editor-status {
+    height: calc(2 * var(--ui-lh-tight)); margin: 0 4px 0 0; overflow: auto;
+    overflow-wrap: anywhere; scrollbar-gutter: stable;
+    font-size: var(--ui-fs-xs); line-height: var(--ui-lh-tight);
+  }
   .tunnel-editor-status.failed { color: var(--ui-state-danger-fg); }
   .editor-wrap {
     position: relative;
@@ -936,13 +846,13 @@ if (isTunnelEditorWindow) {
     color: var(--ui-text-base);
   }
   .editor-wrap textarea {
-    display: block; position: relative; padding: 8px; min-height: 200px;
-    height: max(240px, calc(100vh - 270px)); white-space: pre; overflow-wrap: normal;
+    display: block; position: relative; padding: 8px; min-height: 0;
+    height: 100%; resize: none; white-space: pre; overflow-wrap: normal; scrollbar-gutter: stable;
     background: transparent; color: transparent; caret-color: var(--ui-text-base);
     font-family: var(--ui-font-mono); font-size: 12px; line-height: 1.45;
     tab-size: 4; box-shadow: none; border-radius: 0;
   }
-  .editor-wrap textarea:focus-visible { outline: none; }
+  .editor-wrap textarea:focus { outline: none; }
   .editor-wrap textarea::selection { background: color-mix(in srgb, var(--ui-bg-accent) 35%, transparent); }
   .hl-comment { color: var(--ui-text-faint); }
   .hl-section { color: var(--ui-text-accent); font-weight: 400; }
@@ -964,15 +874,8 @@ if (isTunnelEditorWindow) {
   }
   .app-item:last-child { border-bottom: 0; }
   .app-item:hover { background: var(--ui-overlay-hover); }
-  .app-item.selected { background: var(--ui-bg-layer-2); }
-  .app-item .app-name {
-    flex: none; width: 220px;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  }
-  .app-item .app-path {
-    flex: 1; min-width: 0; color: var(--ui-text-faint); font-size: var(--ui-fs-xs);
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  }
+  .app-item.selected { background: var(--ui-bg-layer-2); box-shadow: inset 2px 0 var(--ui-brand-accent); }
+  .app-item .row-name, .app-item .row-meta { display: block; }
   .app-empty { padding: 12px; color: var(--ui-text-faint); }
   .route-icon { width: 20px; height: 20px; object-fit: contain; flex: none; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
@@ -1006,8 +909,10 @@ if (isTunnelEditorWindow) {
   .accent { color: var(--ui-text-accent); }
 
   /* ── Narrow window: move the sidebar controls into the current view ── */
-  @media (max-width: 860px) {
-    .sidebar { display: none; }
+  @media (max-width: 720px) {
+    /* Let the focused tab move to the title bar before hiding its old parent. */
+    .sidebar:not(:has(.nav)) { display: none; }
+    .window-brand { display: none; }
     .narrow-controls-slot { display: block; min-width: 0; }
     /* The devices header keeps the account button; switching tunnels lives
        on the dashboard and in Advanced. */
@@ -1029,10 +934,8 @@ if (isTunnelEditorWindow) {
     .hero.compact .hero-details { display: none; }
     #connectBtn { grid-area: connect; }
     .hero-traffic { grid-area: traffic; width: 100%; }
-    #heroControls #tunnelSelect, #heroControls #panelAccountButton { height: 40px; }
-    #heroControls #panelAccountButton { width: 40px; }
-    .hero.compact #heroControls #tunnelSelect, .hero.compact #heroControls #panelAccountButton { height: 32px; }
-    .hero.compact #heroControls #panelAccountButton { width: 32px; }
+    #heroControls #tunnelSelect, #heroControls #panelAccountButton { height: 32px; }
+    #heroControls #panelAccountButton { width: 32px; }
     .content { --content-pad-top: 16px; padding: var(--content-pad-top) 16px 16px; gap: 16px; }
   }
   @media (max-width: 520px) {
@@ -1052,10 +955,15 @@ if (isTunnelEditorWindow) {
     <button class="nav-item" data-action="show-devices" id="navDevices">Devices</button>
     <button class="nav-item" data-action="show-advanced" id="navAdvanced">Advanced</button>
   </nav>
-  <div class="window-drag" id="windowDrag" aria-hidden="true"></div>
+  <div class="window-drag" id="windowDrag">
+    <div class="window-brand">
+      <img src="brand-mark.png" alt="">
+      <span>DEEPS <span class="window-brand-accent">KASKAD</span></span>
+    </div>
+  </div>
   <div class="window-update-slot" id="windowUpdateSlot">
     <button class="window-update" id="windowUpdate" hidden>
-      <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M9 3.5v7.75M5.75 8 9 11.25 12.25 8M4.5 14.5h9" fill="none" stroke="#F5B58D" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M9 3.5v7.75M5.75 8 9 11.25 12.25 8M4.5 14.5h9" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
   </div>
   <div class="window-controls" id="windowControls" hidden>
@@ -1077,13 +985,12 @@ if (isTunnelEditorWindow) {
     <div class="side-tunnels" id="sidebarTunnels"></div>
     <div class="spacer"></div>
     <div class="side-account" id="accountBlock">
-      <div class="account-head">
-        <div class="side-label" id="accountLabel">ACCOUNT</div>
-        <button class="linklike" data-action="panel-signout" id="sideSignOut" hidden>—</button>
-      </div>
-      <div class="side-value" id="accountEmail">—</div>
+      <button class="linklike" id="accountEmail" data-action="open-signin" hidden>—</button>
+      <div id="accountSignedOut">—</div>
+      <button class="linklike" data-action="panel-signout" id="sideSignOut" hidden>—</button>
       <div class="side-muted" id="accountSession"></div>
       <button class="linklike" data-action="open-signin" id="sideSignIn">—</button>
+      <div class="side-muted" id="sidebarVersion"></div>
     </div>
   </aside>
 
@@ -1103,21 +1010,20 @@ if (isTunnelEditorWindow) {
           </div>
         </div>
         <div class="hero-details">
-          <div class="status"><span class="dot" id="statusDot"></span><span class="status-main" id="statusText">—</span><button class="icon quiet" id="refreshBtn" aria-label="Refresh">—</button></div>
+          <div class="status"><span class="dot" id="statusDot" aria-hidden="true"></span><span class="status-main" id="statusText" role="status">—</span><button class="icon quiet" id="refreshBtn" aria-label="Refresh">—</button></div>
           <div class="meta" id="exitSummary"></div>
           <div class="meta" id="handshake"></div>
-          <div class="note" id="primaryNote"></div>
         </div>
       </div>
       <div class="hero-actions">
-        <button class="primary" id="connectBtn">—</button>
+        <button id="connectBtn">—</button>
         <div class="hero-traffic" id="heroTraffic" hidden>
           <div class="row-meta" id="heroTrafficNotice" hidden></div>
           <div id="heroTrafficPlot" hidden>
             <svg viewBox="0 0 200 56" aria-hidden="true">
               <g id="heroTrafficSeries">
-                <path class="traffic-area hero-traffic-area--down" id="heroTrafficFillDown"/>
-                <path class="traffic-area hero-traffic-area--up" id="heroTrafficFillUp"/>
+                <path class="traffic-area traffic-area--down" id="heroTrafficFillDown"/>
+                <path class="traffic-area traffic-area--up" id="heroTrafficFillUp"/>
                 <path class="traffic-line traffic-line--down" id="heroTrafficDown"/>
                 <path class="traffic-line traffic-line--up" id="heroTrafficUp"/>
                 <circle class="traffic-dot traffic-dot--down" id="heroTrafficDotDown" r="1.5"/>
@@ -1132,6 +1038,10 @@ if (isTunnelEditorWindow) {
           <div class="hero-traffic-busy" id="busyLabel" role="status" hidden></div>
         </div>
       </div>
+      <div class="primary-notice" id="primaryNotice" hidden>
+        <div class="primary-notice-text" id="primaryNote" role="status"></div>
+        <button class="icon quiet" type="button" id="primaryNoticeClose" data-action="dismiss-primary-notice" aria-label="Close notice">×</button>
+      </div>
     </section>
 
     <div class="subtabs" id="dashboardTabs" role="tablist" aria-label="Dashboard sections" hidden>
@@ -1140,8 +1050,24 @@ if (isTunnelEditorWindow) {
       <button class="subtab" id="tabRoutes" role="tab" aria-controls="routesSection">Routes</button>
       <button class="subtab" id="tabApps" role="tab" aria-controls="appsSection">Applications</button>
     </div>
-    <div class="section-head" id="appsHeader" hidden>
-      <div class="section-title" id="appsTitle">APPLICATIONS</div>
+    <div class="section-head dashboard-list-head" id="exitsHeader" hidden>
+      <h2 class="section-title" id="exitsTitle">Internet exits</h2>
+      <span class="hint" id="exitsHint" tabindex="0" role="img" aria-label="?">?</span>
+      <button class="icon md" data-action="apply-exits" id="exitsApply">—</button>
+    </div>
+    <div class="section-head dashboard-list-head" id="subnetsHeader" hidden>
+      <h2 class="section-title" id="subnetsTitle">Subnets</h2>
+      <span class="hint" id="subnetsHint" tabindex="0" role="img" aria-label="?">?</span>
+      <button class="icon md" data-action="apply-subnets" id="subnetsApply">—</button>
+    </div>
+    <div class="section-head dashboard-list-head" id="routesHeader" hidden>
+      <h2 class="section-title" id="routesTitle">Routes through VPN</h2>
+      <span class="hint" id="routesHint" tabindex="0" role="img" aria-label="?">?</span>
+      <button class="icon md" data-action="edit-routes" id="routesEdit">—</button>
+      <button class="icon md" data-action="apply-routes" id="routesApply">—</button>
+    </div>
+    <div class="section-head dashboard-list-head" id="appsHeader" hidden>
+      <h2 class="section-title" id="appsTitle">Applications</h2>
       <span class="hint" id="appsHint" tabindex="0" role="img" aria-label="?">?</span>
       <button class="icon md" data-action="new-group" id="appsGroupAdd">—</button>
       <button class="icon md" data-action="add-app" id="appsAdd">—</button>
@@ -1149,48 +1075,34 @@ if (isTunnelEditorWindow) {
     </div>
     </div>
 
-    <section class="section" id="exitsSection" role="tabpanel" aria-labelledby="tabExits" tabindex="0" hidden>
-      <div class="section-head">
-        <div class="section-title" id="exitsTitle">INTERNET EXITS</div>
-        <span class="hint" id="exitsHint" tabindex="0" role="img" aria-label="?">?</span>
-        <button class="icon md" data-action="apply-exits" id="exitsApply">—</button>
-      </div>
+    <section class="section dashboard-list" id="exitsSection" role="tabpanel" aria-labelledby="tabExits" tabindex="0" hidden>
       <div class="section-body" id="exitsBody"></div>
     </section>
 
-    <section class="section" id="subnetsSection" role="tabpanel" aria-labelledby="tabSubnets" tabindex="0" hidden>
-      <div class="section-head">
-        <div class="section-title" id="subnetsTitle">SUBNETS</div>
-        <span class="hint" id="subnetsHint" tabindex="0" role="img" aria-label="?">?</span>
-        <button class="icon md" data-action="apply-subnets" id="subnetsApply">—</button>
-      </div>
+    <section class="section dashboard-list" id="subnetsSection" role="tabpanel" aria-labelledby="tabSubnets" tabindex="0" hidden>
       <div class="section-body" id="subnetsBody"></div>
     </section>
 
-    <section class="section" id="routesSection" role="tabpanel" aria-labelledby="tabRoutes" tabindex="0" hidden>
-      <div class="section-head">
-        <div class="section-title" id="routesTitle">ROUTES THROUGH VPN</div>
-        <span class="hint" id="routesHint" tabindex="0" role="img" aria-label="?">?</span>
-        <button class="icon md" data-action="edit-routes" id="routesEdit">—</button>
-        <button class="icon md" data-action="apply-routes" id="routesApply">—</button>
-      </div>
+    <section class="section dashboard-list" id="routesSection" role="tabpanel" aria-labelledby="tabRoutes" tabindex="0" hidden>
       <div class="section-body" id="routesBody"></div>
     </section>
 
-    <section class="section" id="appsSection" role="tabpanel" aria-labelledby="tabApps" tabindex="0" hidden>
+    <section class="section dashboard-list" id="appsSection" role="tabpanel" aria-labelledby="tabApps" tabindex="0" hidden>
       <div class="section-body" id="appsBody"></div>
     </section>
     </div>
 
     <div id="devicesView" hidden>
-      <div class="section-head">
-        <div class="section-title" id="devicesTitle">DEVICES</div>
-        <span class="hint" id="devicesHint" tabindex="0" role="img" aria-label="?">?</span>
-        <div class="narrow-controls-slot secondary-controls-slot" id="devicesControls"></div>
-        <button class="icon md" data-action="add-device" id="deviceAdd">—</button>
+      <div class="devices-head">
+        <div class="section-head">
+          <h2 class="section-title" id="devicesTitle">Devices</h2>
+          <span class="hint" id="devicesHint" tabindex="0" role="img" aria-label="?">?</span>
+          <div class="narrow-controls-slot" id="devicesControls"></div>
+          <button class="icon md" data-action="add-device" id="deviceAdd">—</button>
+        </div>
+        <p class="dialog-message" id="devicesNote" role="status"></p>
       </div>
       <div class="section-body" id="devicesBody"></div>
-      <div class="note" id="devicesNote"></div>
     </div>
     <div id="advancedView" hidden>
       <div class="advanced-toolbar">
@@ -1201,13 +1113,13 @@ if (isTunnelEditorWindow) {
         </div>
         <div class="narrow-controls-slot secondary-controls-slot" id="advancedControls"></div>
       </div>
-      <div id="advancedNotice"></div>
+      <div class="notice" id="advancedNotice" role="status"></div>
 
       <section class="section" id="advTunnels">
         <div class="section-head">
-          <div class="section-title" id="advTunnelsTitle">TUNNELS</div>
+          <h2 class="section-title" id="advTunnelsTitle">Tunnels</h2>
           <span class="hint" id="advTunnelsHint" tabindex="0" role="img" aria-label="?">?</span>
-          <button data-action="panel-setup" id="setupBtn" hidden>—</button>
+          <button class="primary" data-action="panel-setup" id="setupBtn" inert>—</button>
           <button class="icon md" data-action="add-tunnel" id="advAdd">—</button>
           <button class="icon md" data-action="advanced-import" id="advImport">—</button>
           <button class="icon md" data-action="advanced-export" id="advExport">—</button>
@@ -1217,8 +1129,7 @@ if (isTunnelEditorWindow) {
 
       <section class="section" id="advLog" hidden>
         <div class="section-head">
-          <div class="section-title" id="advLogTitle">LOG</div>
-          <span class="muted" id="advLogStatus"></span>
+          <h2 class="section-title" id="advLogTitle">Log</h2>
           <button class="icon md" data-action="advanced-log-copy" id="logCopy">—</button>
           <button class="icon md" data-action="advanced-log-save" id="logSave">—</button>
         </div>
@@ -1227,7 +1138,7 @@ if (isTunnelEditorWindow) {
 
       <section class="section" id="advDriver" hidden>
         <div class="section-head">
-          <div class="section-title" id="advDriverTitle">TEST DRIVER</div>
+          <h2 class="section-title" id="advDriverTitle">Test driver</h2>
         </div>
         <div class="section-body" id="advDriverBody"></div>
       </section>
@@ -1240,100 +1151,184 @@ if (isTunnelEditorWindow) {
   <button class="quiet danger" id="appRowRemove" type="button" role="menuitem" tabindex="-1">Remove</button>
 </div>
 
-<dialog id="deviceExitsDialog" aria-labelledby="deviceExitsTitle">
+<dialog class="work-dialog" id="deviceExitsDialog" aria-labelledby="deviceExitsTitle">
   <div class="dialog-head">
-    <div class="dialog-title" id="deviceExitsTitle"></div>
-    <button class="quiet" id="deviceExitsClose" data-action="close-device-exits">×</button>
+    <h2 class="dialog-title" id="deviceExitsTitle"></h2>
+    <button class="icon md quiet dialog-close" id="deviceExitsClose" data-action="close-device-exits">×</button>
   </div>
-  <div class="dialog-body">
-    <p class="device-exits-message muted" id="deviceExitsMessage" role="status"></p>
-    <div class="device-exits-list" id="deviceExitsList"></div>
-  </div>
+  <div class="dialog-body" id="deviceExitsList"></div>
   <div class="dialog-foot">
+    <p class="dialog-message" id="deviceExitsMessage" role="status"></p>
     <button id="deviceExitsCancel" data-action="close-device-exits"></button>
     <button class="primary" id="deviceExitsApply" data-action="apply-device-exits"></button>
   </div>
 </dialog>
 
-<dialog id="signInDialog">
+<dialog class="work-dialog account-dialog" id="signInDialog" aria-labelledby="accountTitle">
   <div class="dialog-head">
-    <div class="dialog-title" id="accountTitle">PANEL ACCOUNT</div>
-    <button class="quiet" id="signInClose" data-action="close-signin">×</button>
+    <h2 class="dialog-title" id="accountTitle">Panel account</h2>
+    <button class="icon md quiet dialog-close" data-action="close-signin">×</button>
   </div>
-  <div class="dialog-body" id="accountBody"></div>
+  <div class="dialog-body">
+    <form id="accountForm">
+      <p class="account-help" id="accountHelp"></p>
+      <label class="field"><span id="signInServerLabel">Panel address</span><input id="signInServer" type="text" inputmode="url" placeholder="https://panel.example.org"></label>
+      <label class="field"><span id="signInEmailLabel">Email</span><input id="signInEmail" type="text" inputmode="email" autocomplete="username"></label>
+      <label class="field"><span id="signInPasswordLabel">Password</span><input id="signInPassword" type="password" autocomplete="current-password"></label>
+      <button type="button" class="quiet" data-action="panel-local" id="signInLocal"></button>
+    </form>
+    <div id="accountDetails" hidden>
+      <span class="tag green" id="accountSignedIn">Signed in</span>
+      <dl class="detail-grid account-details">
+        <dt id="accountDetailsEmailLabel">Email</dt><dd id="accountDetailsEmail"></dd>
+        <dt id="accountDetailsServerLabel">Panel address</dt><dd id="accountDetailsServer"></dd>
+        <dt id="accountDetailsSessionLabel">Session</dt><dd id="accountDetailsSession"></dd>
+      </dl>
+    </div>
+  </div>
   <div class="dialog-foot">
-    <button data-action="panel-signout" id="signOutBtn" hidden>—</button>
+    <p class="dialog-message" id="signInStatus" role="status"></p>
     <button data-action="close-signin" id="signInCancel">—</button>
+    <div class="account-action">
+      <button class="primary" type="submit" form="accountForm" id="signInSubmit" disabled>—</button>
+      <button class="danger" data-action="panel-signout" id="signOutBtn" hidden>—</button>
+    </div>
   </div>
 </dialog>
 
-<dialog id="routeDialog">
+<dialog class="work-dialog device-edit-dialog" id="deviceEditDialog" aria-labelledby="deviceEditTitle">
   <div class="dialog-head">
-    <div class="dialog-title" id="routeDialogTitle">—</div>
-    <button class="quiet" data-action="close-routes">×</button>
+    <h2 class="dialog-title" id="deviceEditTitle"></h2>
+    <button class="icon md quiet dialog-close" data-action="close-device-edit">×</button>
+  </div>
+  <div class="dialog-body">
+    <form id="deviceEditForm">
+      <label class="field" id="deviceNameField"><span id="deviceNameLabel">Name</span><input id="deviceName" type="text"></label>
+      <p id="deviceEditDescription" hidden></p>
+    </form>
+  </div>
+  <div class="dialog-foot">
+    <p class="dialog-message" id="deviceEditStatus" role="status"></p>
+    <button id="deviceEditCancel" data-action="close-device-edit">—</button>
+    <button id="deviceEditSubmit" type="submit" form="deviceEditForm">—</button>
+  </div>
+</dialog>
+
+<dialog class="work-dialog" id="routeDialog" aria-labelledby="routeDialogTitle">
+  <div class="dialog-head">
+    <h2 class="dialog-title" id="routeDialogTitle">—</h2>
+    <button class="icon md quiet dialog-close" data-action="close-routes">×</button>
   </div>
   <div class="dialog-body" id="routeDialogBody"></div>
   <div class="dialog-foot">
+    <p class="dialog-message" id="routeDialogStatus" role="status"></p>
     <button data-action="close-routes" id="routeCancel">—</button>
     <button class="primary" data-action="save-routes" id="routeApply">—</button>
   </div>
 </dialog>
 
 
-<dialog id="appsDialog">
+<dialog class="work-dialog" id="appsDialog" aria-labelledby="appsDialogTitle">
   <div class="dialog-head">
-    <div class="dialog-title" id="appsDialogTitle">—</div>
-    <button class="quiet" data-action="close-apps">×</button>
+    <h2 class="dialog-title" id="appsDialogTitle">—</h2>
+    <button class="icon md quiet dialog-close" data-action="close-apps">×</button>
   </div>
-  <div class="dialog-body">
-    <input id="appsDialogSearch" type="search" placeholder="">
+  <div class="dialog-body picker-body">
+    <div class="picker-search">
+      <input id="appsDialogSearch" type="search" autofocus>
+      <button class="quiet" data-action="browse-apps" id="appsDialogBrowse">—</button>
+    </div>
     <div id="appsDialogList" class="app-list"></div>
   </div>
   <div class="dialog-foot">
-    <button data-action="browse-apps" id="appsDialogBrowse">—</button>
+    <p class="dialog-message" id="appsDialogStatus" role="status"></p>
     <button data-action="close-apps" id="appsDialogCancel">—</button>
     <button class="primary" data-action="add-selected-apps" id="appsDialogAdd">—</button>
   </div>
 </dialog>
 
-<dialog id="groupDialog">
+<dialog class="work-dialog" id="groupDialog" aria-labelledby="groupDialogTitle">
   <div class="dialog-head">
-    <div class="dialog-title" id="groupDialogTitle">—</div>
-    <button class="quiet" data-action="close-group">×</button>
+    <h2 class="dialog-title" id="groupDialogTitle">—</h2>
+    <button class="icon md quiet dialog-close" data-action="close-group">×</button>
   </div>
-  <div class="dialog-body">
-    <label class="field"><span id="groupNameLabel">—</span><input id="groupName" type="text" maxlength="40"></label>
-    <div id="groupAppList" class="app-list" hidden></div>
+  <div class="dialog-body picker-body">
+    <div class="picker-tools">
+      <label class="field"><span id="groupNameLabel">—</span><input id="groupName" type="text" maxlength="40" autofocus></label>
+      <div class="row-actions">
+        <button class="quiet" data-action="group-files" id="groupFiles">—</button>
+        <button class="quiet" data-action="group-folder" id="groupFolder">—</button>
+      </div>
+    </div>
+    <div id="groupAppList" class="app-list"></div>
   </div>
   <div class="dialog-foot">
-    <button data-action="group-files" id="groupFiles">—</button>
-    <button data-action="group-folder" id="groupFolder">—</button>
+    <p class="dialog-message" id="groupDialogStatus" role="status"></p>
     <button data-action="close-group" id="groupCancel">—</button>
     <button class="primary" data-action="save-group" id="groupSave">—</button>
   </div>
 </dialog>
 
-<dialog id="folderDialog">
+<dialog class="work-dialog" id="folderDialog" aria-labelledby="folderDialogTitle">
   <div class="dialog-head">
-    <div class="dialog-title" id="folderDialogTitle">—</div>
-    <button class="quiet" data-action="close-folder">×</button>
+    <h2 class="dialog-title" id="folderDialogTitle">—</h2>
+    <button class="icon md quiet dialog-close" data-action="close-folder">×</button>
   </div>
-  <div class="dialog-body">
-    <div class="row-meta" id="folderDialogNote"></div>
+  <div class="dialog-body picker-body">
+    <p class="dialog-message" id="folderDialogNote"></p>
     <div id="folderDialogList" class="app-list"></div>
   </div>
   <div class="dialog-foot">
-    <button data-action="close-folder" id="folderCancel">—</button>
+    <p class="dialog-message" id="folderDialogStatus" role="status"></p>
+    <button data-action="close-folder" id="folderCancel" autofocus>—</button>
     <button class="primary" data-action="add-folder-apps" id="folderAdd">—</button>
   </div>
 </dialog>
 
 <section class="tunnel-editor-window" id="tunnelEditorWindow" hidden>
-  <div class="dialog-body">
-    <p class="muted tunnel-editor-status" id="tunnelEditorStatus" role="status"></p>
-    <div id="tunnelEditorFields"></div>
+  <div class="tunnel-editor-fields" id="tunnelEditorFields" inert>
+    <div class="tunnel-editor-identity">
+      <label class="field">
+        <span id="tunnelEditorNameLabel">Name</span>
+        <input id="tunnelEditorName" type="text">
+      </label>
+      <label class="field">
+        <span id="tunnelEditorPublicKeyLabel">Public key</span>
+        <input id="tunnelEditorPublicKey" type="text" readonly>
+      </label>
+    </div>
+    <div class="subtabs" id="tunnelEditorTabs" role="tablist" aria-label="Tunnel editor">
+      <button class="subtab active" id="tunnelConfigTab" role="tab" aria-selected="true" aria-controls="tunnelConfigPanel">Configuration</button>
+      <button class="subtab" id="tunnelRoutingTab" role="tab" aria-selected="false" aria-controls="tunnelRoutingPanel" tabindex="-1">Routing</button>
+    </div>
+    <div class="tunnel-editor-panels">
+      <div class="editor-wrap tunnel-editor-panel" id="tunnelConfigPanel" role="tabpanel" aria-labelledby="tunnelConfigTab">
+        <pre class="highlight" id="tunnelEditorHighlight" aria-hidden="true"></pre>
+        <textarea id="tunnelEditorConfig" aria-labelledby="tunnelConfigTab" spellcheck="false" wrap="off"></textarea>
+      </div>
+      <div class="tunnel-editor-routing tunnel-editor-panel" id="tunnelRoutingPanel" role="tabpanel" aria-labelledby="tunnelRoutingTab" inert>
+        <label class="check" id="tunnelEditorBlockField" hidden>
+          <input id="tunnelEditorBlock" type="checkbox">
+          <span id="tunnelEditorBlockLabel">Block untunneled traffic (kill-switch)</span>
+        </label>
+        <h2 class="tunnel-editor-apps-title" id="tunnelEditorAppsTitle">Application routing</h2>
+        <label class="check">
+          <input id="tunnelEditorAppRouting" type="checkbox">
+          <span id="tunnelEditorAppRoutingLabel">Enable app routing</span>
+        </label>
+        <label class="check">
+          <input id="tunnelEditorVPNOnly" type="checkbox">
+          <span id="tunnelEditorVPNOnlyLabel">Selected apps only</span>
+        </label>
+        <div class="app-list" id="tunnelEditorApps"></div>
+        <button class="icon small" id="tunnelEditorAddApp"></button>
+        <p class="row-meta editor-routing-note" id="tunnelEditorAppSummary"></p>
+        <p class="row-meta editor-routing-note" id="tunnelEditorRoutingNote"></p>
+      </div>
+    </div>
   </div>
   <div class="dialog-foot">
+    <p class="muted tunnel-editor-status" id="tunnelEditorStatus" role="status"></p>
     <button data-action="close-tunnel-editor" id="tunnelCancel">—</button>
     <button class="primary" data-action="save-tunnel" id="tunnelSave" disabled>—</button>
   </div>
@@ -1346,6 +1341,10 @@ const $ = (id) => document.getElementById(id);
 let state = null;
 let selectedDevice = 0;
 let devicesCache = null;
+let devicesRequest = null;
+let devicesError = '';
+let deviceTask = null;
+let deviceEdit = null;
 let deviceTraffic = null;
 let deviceExitEditor = null;
 let trafficLoadToken = 0;
@@ -1366,7 +1365,7 @@ try {
 let logCursor = 'all';
 let logLines = [];
 let logTimer = 0;
-let logLoading = false;
+let logRequest = null;
 let driverOpened = false;
 let navSignature = '';
 let advancedSignature = '';
@@ -1375,16 +1374,15 @@ let tunnelEditor = null;
 let groupEditor = null; // {original, name, apps:Set, pending:Map}
 let folderScan = null; // {folder, apps, selected:Set}
 const expandedGroups = new Set();
-let signInForm = {server: '', email: '', touched: false};
-let signInPending = false;
+let signInTouched = false;
 let signInAbort = null;
+let signOutPending = false;
 
 function closeSignIn() {
-  if (signInAbort) {
-    signInAbort.abort();
-    signInAbort = null;
-  }
-  signInPending = false;
+  const controller = signInAbort;
+  signInAbort = null;
+  controller?.abort();
+  $('signInPassword').value = '';
   $('signInDialog').close();
 }
 
@@ -1444,6 +1442,32 @@ function iconButton(name, label, classes) {
   return paintIcon(button, name, label);
 }
 
+function toggleStateText(value) {
+  if (value === 'mixed') return t('Mixed', 'Частично');
+  return value ? t('On', 'Вкл.') : t('Off', 'Выкл.');
+}
+
+function toggleButton(action, label, value, {disabled = false, group = false, pending = false} = {}) {
+  const button = el('button', 'toggle');
+  button.type = 'button';
+  button.dataset.action = action;
+  button.disabled = disabled;
+  // A group is a pressed button: the switch role has no mixed state.
+  if (!group) button.setAttribute('role', 'switch');
+  button.setAttribute(group ? 'aria-pressed' : 'aria-checked', value === 'mixed' ? value : String(!!value));
+  button.setAttribute('aria-label', label);
+  button.title = label + ' · ' + toggleStateText(value);
+  if (pending) {
+    const change = t('Pending change', 'Будет изменено');
+    const marker = el('span', 'toggle-pending');
+    marker.setAttribute('aria-hidden', 'true');
+    button.appendChild(marker);
+    button.title += ' · ' + change;
+    button.setAttribute('aria-description', change);
+  }
+  return button;
+}
+
 function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
 
 async function post(path, body, options = {}) {
@@ -1458,7 +1482,9 @@ async function post(path, body, options = {}) {
   if (!response.ok) {
     throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
   }
-  apply(await response.json());
+  const next = await response.json();
+  if (!options.signal?.aborted) apply(next);
+  return next;
 }
 
 function run(action) {
@@ -1478,11 +1504,12 @@ function run(action) {
 
 function statusText(token) {
   switch (token) {
-    case 'connected': return t('VPN connected', 'VPN подключён');
+    case 'connected': return t('Connected', 'Подключено');
     case 'connecting': return t('Connecting…', 'Подключение…');
     case 'disconnecting': return t('Disconnecting…', 'Отключение…');
-    case 'disconnected': return t('VPN disconnected', 'VPN отключён');
-    default: return t('VPN status unavailable', 'Статус VPN недоступен');
+    case 'disconnected': return t('Disconnected', 'Отключено');
+    case 'error': return t('Connection error', 'Ошибка соединения');
+    default: return t('Status unavailable', 'Статус недоступен');
   }
 }
 
@@ -1528,8 +1555,13 @@ function busy() { return !!state.busy; }
 
 function stateDotClass(token) {
   if (token === 'connected') return 'on';
-  if (token === 'connecting' || token === 'disconnecting') return 'warn';
+  if (token === 'connecting' || token === 'disconnecting') return 'progress';
+  if (token === 'error') return 'down';
   return '';
+}
+
+function tunnelDisplayState(tunnel) {
+  return tunnel.failed ? 'error' : tunnel.state;
 }
 
 function renderNav() {
@@ -1559,8 +1591,10 @@ function renderNav() {
     button.dataset.action = 'sidebar-tunnel';
     button.dataset.name = tunnel.name;
     button.dataset.own = tunnel.own ? '1' : '0';
-    button.title = tunnel.name;
-    button.appendChild(el('span', 'dot ' + stateDotClass(tunnel.state)));
+    const token = tunnelDisplayState(tunnel);
+    button.title = tunnel.name + ' · ' + statusText(token);
+    button.setAttribute('aria-label', button.title);
+    button.appendChild(el('span', 'dot ' + stateDotClass(token)));
     button.appendChild(el('span', 'name', tunnel.name));
     host.appendChild(button);
   }
@@ -1596,16 +1630,21 @@ let heroCompact = false;
 function syncHeroCompact() {
   const y = contentScroller.scrollTop;
   const collapseAt = 24;
+  // Short tabs never collapse the card: there is nothing to make room for.
+  // The length gate applies only when entering compact mode; while compact,
+  // shrinking the card itself would shrink the measured overflow and flap.
+  const longEnough = !heroCompact &&
+    contentScroller.scrollHeight - contentScroller.clientHeight > 300;
   const next = view === 'dashboard' && (heroCompact
     ? y >= 12
-    : y > 0 && (y >= collapseAt || y + contentScroller.clientHeight >= contentScroller.scrollHeight - 1));
+    : longEnough && y > 0 && (y >= collapseAt || y + contentScroller.clientHeight >= contentScroller.scrollHeight - 1));
   if (next === heroCompact) return;
   const hero = document.querySelector('.hero');
   heroCompact = next;
   hero.classList.toggle('compact', next);
   if (next && y < collapseAt) contentScroller.scrollTop = collapseAt;
   if (!next && view === 'dashboard' && heroMotion.matches) {
-    for (const detail of hero.querySelectorAll('.status .dot, .status-main, .meta, .note, .hero-traffic:not([hidden])')) {
+    for (const detail of hero.querySelectorAll('.status .dot, .status-main, .meta, .hero-traffic:not([hidden])')) {
       detail.animate([{opacity: 0}, {opacity: 1}], {duration: 180, easing: 'ease-out'});
     }
   }
@@ -1625,16 +1664,16 @@ function renderDashboardTabs() {
   const active = available.find(({key}) => key === dashboardTab) || available[0];
   const tablist = $('dashboardTabs');
   tablist.hidden = !active;
-  $('appsHeader').hidden = active?.key !== 'apps';
   tablist.setAttribute('aria-label', t('Dashboard sections', 'Разделы панели'));
   for (const tab of dashboardTabs) {
-    const {button, en, ru} = tab;
+    const {key, button, en, ru} = tab;
     const selected = tab === active;
     button.textContent = t(en, ru);
     button.hidden = !available.includes(tab);
     button.classList.toggle('active', selected);
     button.setAttribute('aria-selected', String(selected));
     button.tabIndex = selected ? 0 : -1;
+    $(key + 'Header').hidden = !selected;
     $(button.getAttribute('aria-controls')).hidden = !selected;
   }
 }
@@ -1766,9 +1805,9 @@ function setView(next) {
   } else {
     stopLog();
   }
-  if (next === 'devices') refreshDevices();
   applyView();
   if (state) renderPreserving();
+  if (next === 'devices') refreshDevices();
 }
 
 function setAdvancedTab(tab) {
@@ -1781,7 +1820,7 @@ function startLog() {
   stopLog();
   logLines = [];
   logCursor = 'all';
-  $('logView').textContent = '';
+  $('logView').textContent = t('Waiting for log lines…', 'Ожидание строк журнала…');
   pollLog();
   logTimer = setInterval(pollLog, 1000);
 }
@@ -1791,47 +1830,92 @@ function stopLog() {
     clearInterval(logTimer);
     logTimer = 0;
   }
+  logRequest?.abort();
+  logRequest = null;
 }
 
 async function pollLog() {
-  if (logLoading) return;
-  logLoading = true;
+  if (logRequest) return;
+  const request = new AbortController();
+  logRequest = request;
   try {
-    const response = await fetch('/api/log?cursor=' + encodeURIComponent(logCursor), {cache: 'no-store'});
+    const response = await fetch('/api/log?cursor=' + encodeURIComponent(logCursor),
+      {cache: 'no-store', signal: request.signal});
     if (!response.ok) return;
     const batch = await response.json();
+    if (logRequest !== request) return;
     logCursor = String(batch.cursor);
     const lines = batch.lines || [];
     if (!lines.length) return;
     const node = $('logView');
     const atBottom = node.scrollTop + node.clientHeight >= node.scrollHeight - 24;
+    // Rebuilding the text wipes the selection, which would make copying a
+    // fragment nearly impossible while lines keep arriving.
+    const selected = logLines.length ? logSelectionOffsets(node) : null;
     for (const line of lines) logLines.push(line.time + '  ' + line.text);
-    if (logLines.length > 800) logLines = logLines.slice(logLines.length - 800);
+    const trimmed = logLines.splice(0, Math.max(0, logLines.length - 800));
+    const removed = selected ? trimmed.reduce((length, line) => length + line.length + 1, 0) : 0;
     node.textContent = logLines.join('\n');
+    restoreLogSelection(node, selected, removed);
     if (atBottom) node.scrollTop = node.scrollHeight;
   } catch (_) {
     // The next poll retries; the dashboard state already reports a dead panel.
   } finally {
-    logLoading = false;
+    if (logRequest === request) logRequest = null;
   }
 }
 
-function driverCertificateText(token) {
-  switch (token) {
-    case 'installed': return t('Test certificate: installed', 'Тестовый сертификат: установлен');
-    case 'partial': return t('Test certificate: found in only one checked store', 'Тестовый сертификат: найден только в одном из проверенных хранилищ');
-    case 'missing': return t('Test certificate: not installed', 'Тестовый сертификат: не установлен');
-    default: return t('Test certificate: status unavailable', 'Тестовый сертификат: не удалось проверить');
+function logSelectionOffsets(node) {
+  try {
+    const selection = window.getSelection();
+    if (!selection || !selection.rangeCount || selection.isCollapsed) return null;
+    const range = selection.getRangeAt(0);
+    if (!node.contains(range.startContainer) || !node.contains(range.endContainer)) return null;
+    const before = range.cloneRange();
+    before.selectNodeContents(node);
+    before.setEnd(range.startContainer, range.startOffset);
+    const after = range.cloneRange();
+    after.selectNodeContents(node);
+    after.setEnd(range.endContainer, range.endOffset);
+    return {
+      start: before.toString().length,
+      end: after.toString().length,
+      backward: selection.anchorNode !== range.startContainer || selection.anchorOffset !== range.startOffset,
+    };
+  } catch (_) {
+    return null;
   }
 }
 
-function driverModeText(token) {
+function restoreLogSelection(node, offsets, removed) {
+  if (!offsets || !node.firstChild) return;
+  const selection = window.getSelection();
+  if (offsets.end <= removed) {
+    selection.removeAllRanges();
+    return;
+  }
+  const start = Math.max(0, offsets.start - removed);
+  const end = offsets.end - removed;
+  selection.setBaseAndExtent(node.firstChild, offsets.backward ? end : start,
+    node.firstChild, offsets.backward ? start : end);
+}
+
+function driverCertificateValue(token) {
   switch (token) {
-    case 'willDisable': return t('Windows test mode: will turn off after restart', 'Тестовый режим Windows: выключится после перезагрузки');
-    case 'willEnable': return t('Windows test mode: will turn on after restart', 'Тестовый режим Windows: включится после перезагрузки');
-    case 'active': return t('Windows test mode: active', 'Тестовый режим Windows: включён');
-    case 'off': return t('Windows test mode: off', 'Тестовый режим Windows: выключен');
-    default: return t('Windows test mode: status unavailable', 'Тестовый режим Windows: не удалось проверить');
+    case 'installed': return t('Installed', 'Установлен');
+    case 'partial': return t('Partially installed', 'Установлен частично');
+    case 'missing': return t('Not installed', 'Не установлен');
+    default: return t('Unknown', 'Неизвестно');
+  }
+}
+
+function driverModeValue(token) {
+  switch (token) {
+    case 'willDisable': return t('Will turn off after restart', 'Выключится после перезагрузки');
+    case 'willEnable': return t('Will turn on after restart', 'Включится после перезагрузки');
+    case 'active': return t('On', 'Включён');
+    case 'off': return t('Off', 'Выключен');
+    default: return t('Unknown', 'Неизвестно');
   }
 }
 
@@ -1858,7 +1942,7 @@ function renderAdvanced() {
     state.language, state.busy, state.isAdmin, state.primary.loading,
     advanced.notice, advanced.driver,
     current0 ? {
-      name: current0.name, state: current0.state, own: current0.own, primary: current0.primary,
+      name: current0.name, state: current0.state, failed: current0.failed, own: current0.own, primary: current0.primary,
       endpoint: current0.endpoint, addresses: current0.addresses, dns: current0.dns,
       allowedIps: current0.allowedIps, canConnect: current0.canConnect,
       canDelete: current0.canDelete,
@@ -1875,10 +1959,10 @@ function renderAdvanced() {
   $('tabTunnels').textContent = t('Tunnels', 'Туннели');
   $('tabLog').textContent = t('Log', 'Журнал');
   $('tabDriver').textContent = t('Test driver', 'Тестовый драйвер');
-  $('advLogTitle').textContent = t('LOG', 'ЖУРНАЛ');
+  $('advLogTitle').textContent = t('Log', 'Журнал');
   paintIcon($('logCopy'), 'copy', t('Copy', 'Копировать'));
   paintIcon($('logSave'), 'save', t('Save…', 'Сохранить…'));
-  $('advTunnelsTitle').textContent = t('TUNNELS', 'ТУННЕЛИ');
+  $('advTunnelsTitle').textContent = t('Tunnels', 'Туннели');
   setHint('advTunnelsHint', t('All local profiles.', 'Все локальные профили.'));
   paintIcon($('advAdd'), 'plus', t('Add empty tunnel', 'Добавить пустой туннель'));
   $('advAdd').disabled = !state.isAdmin || busy();
@@ -1888,10 +1972,14 @@ function renderAdvanced() {
   $('advExport').disabled = !state.isAdmin || busy() || !(state.tunnels || []).length;
 
   const notice = $('advancedNotice');
-  clear(notice);
-  if (advanced.notice) {
-    notice.appendChild(el('div', 'notice ' + (advanced.notice.kind === 'warning' ? 'warning' : 'info'), advanced.notice.message));
+  const message = advanced.notice?.message || '';
+  notice.classList.toggle('warning', !!message && advanced.notice.kind === 'warning');
+  notice.classList.toggle('info', !!message && advanced.notice.kind !== 'warning');
+  if (notice.textContent !== message) {
+    notice.textContent = message;
+    notice.scrollTop = 0;
   }
+  notice.tabIndex = notice.scrollHeight > notice.clientHeight ? 0 : -1;
 
   const details = $('advTunnelDetails');
   clear(details);
@@ -1901,11 +1989,12 @@ function renderAdvanced() {
       : t('No primary tunnel.', 'Основной туннель не выбран.');
     details.appendChild(el('div', 'empty', text));
   } else {
+    const token = tunnelDisplayState(current);
     const header = el('div', 'status');
-    header.appendChild(el('span', 'dot ' + stateDotClass(current.state)));
+    header.appendChild(el('span', 'dot ' + stateDotClass(token)));
     header.appendChild(el('span', 'status-main', current.name));
     details.appendChild(header);
-    details.appendChild(el('div', 'row-meta', statusText(current.state)));
+    details.appendChild(el('div', 'row-meta' + (token === 'error' ? ' status-error' : ''), statusText(token)));
 
     const grid = el('dl', 'detail-grid');
     grid.style.marginTop = '12px';
@@ -1918,8 +2007,10 @@ function renderAdvanced() {
     details.appendChild(grid);
 
     const actions = el('div', 'detail-actions');
-    const running = current.state === 'connected' || current.state === 'connecting';
-    const connect = el('button', 'primary small', running ? t('Disconnect', 'Отключить') : t('Connect', 'Подключить'));
+    const running = current.state === 'connected';
+    const changing = current.state === 'connecting' || current.state === 'disconnecting';
+    const label = changing ? statusText(current.state) : running ? t('Disconnect', 'Отключить') : t('Connect', 'Подключить');
+    const connect = el('button', running ? 'primary small' : 'small', label);
     connect.dataset.action = 'advanced-connect';
     connect.dataset.name = current.name;
     connect.dataset.start = running ? '0' : '1';
@@ -1942,16 +2033,18 @@ function renderAdvanced() {
   }
 
   const driver = $('advDriverBody');
-  $('advDriverTitle').textContent = t('TEST DRIVER', 'ТЕСТОВЫЙ ДРАЙВЕР');
+  $('advDriverTitle').textContent = t('Test driver', 'Тестовый драйвер');
   clear(driver);
   const status = advanced.driver || {};
   driver.appendChild(el('div', 'row-name', t('Test driver', 'Тестовый драйвер')));
   driver.appendChild(el('div', 'row-meta', t('Only the retired prototype driver needed this. Use Undo setup to restore Windows.', 'Это требовалось только прежнему опытному драйверу. Нажмите «Отменить настройку», чтобы вернуть Windows в исходное состояние.')));
-  driver.appendChild(el('div', 'row-name', driverCertificateText(status.certificate)));
-  driver.appendChild(el('div', 'row-name', driverModeText(status.testMode)));
-  if (status.secureBoot) {
-    driver.appendChild(el('div', 'row-meta', t('Secure Boot: enabled', 'Secure Boot: включён')));
-  }
+  // Statuses wrap in the grid; single-line rows would cut long translations.
+  const driverGrid = el('dl', 'detail-grid');
+  driverGrid.style.marginTop = '10px';
+  detailRow(driverGrid, t('Certificate', 'Сертификат'), driverCertificateValue(status.certificate));
+  detailRow(driverGrid, t('Test mode', 'Тестовый режим'), driverModeValue(status.testMode));
+  if (status.secureBoot) detailRow(driverGrid, 'Secure Boot', t('Enabled', 'Включён'));
+  driver.appendChild(driverGrid);
   if (status.notice) {
     driver.appendChild(el('div', 'note', status.notice));
   }
@@ -1963,36 +2056,57 @@ function renderAdvanced() {
   driver.appendChild(driverActions);
 }
 
+function dismissPrimaryNotice() {
+  const notice = $('primaryNotice');
+  const hadFocus = notice.contains(document.activeElement);
+  notice.hidden = true;
+  if (hadFocus && view === 'dashboard') {
+    ($('dashboardTabs').querySelector('[aria-selected="true"]') || $('navDashboard')).focus({preventScroll: true});
+  }
+}
+
+function renderPrimaryNotice(primary) {
+  const notice = $('primaryNotice');
+  const message = primary.note || '';
+  const key = message ? JSON.stringify([state.mode, primary.selected, primary.name, primary.profileKey, message]) : '';
+  if (notice.dataset.key === key) return;
+  notice.dataset.key = key;
+  if (message) {
+    const close = $('primaryNoticeClose');
+    close.title = t('Close notice', 'Закрыть уведомление');
+    close.setAttribute('aria-label', close.title);
+    notice.hidden = false;
+  } else {
+    dismissPrimaryNotice();
+  }
+  showDialogMessage('primaryNote', message);
+}
+
 function render() {
   if (!state) return;
   applyView();
   document.documentElement.lang = state.language === 'ru' ? 'ru' : 'en';
-  $('accountLabel').textContent = t('ACCOUNT', 'АККАУНТ');
-  $('accountEmail').textContent = state.signedIn ? (state.email || '—') : t('Not signed in', 'Вход не выполнен');
-  $('accountSession').textContent = sessionText();
-
   const primary = state.primary;
   $('tunnelTitle').textContent = primary.name || primary.selected || t('No tunnel selected', 'Туннель не выбран');
-  $('statusText').textContent = primary.loading ? t('Loading tunnel…', 'Загрузка туннеля…') : statusText(primary.state);
+  const token = tunnelDisplayState(primary);
+  const status = $('statusText');
+  const label = primary.loading ? t('Loading tunnel…', 'Загрузка туннеля…') : statusText(token);
+  if (status.textContent !== label) status.textContent = label;
+  status.classList.toggle('status-error', token === 'error');
   const dot = $('statusDot');
-  dot.className = 'dot';
-  if (primary.state === 'connected') dot.classList.add('on');
-  if (primary.state === 'connecting' || primary.state === 'disconnecting') dot.classList.add('warn');
+  dot.className = 'dot ' + stateDotClass(token);
   const exitSummary = $('exitSummary');
   exitSummary.hidden = state.mode !== 'panel' || !state.exits.available;
   exitSummary.textContent = exitSummary.hidden ? '' : primary.exitSummary
     ? t('Current exit: ', 'Текущий выход: ') + primary.exitSummary
     : t('No active exit', 'Нет активного выхода');
   $('handshake').textContent = primary.available && state.mode === 'panel' ? handshakeText() : '';
-  $('primaryNote').textContent = primary.note || '';
 
   const connect = $('connectBtn');
   const connected = primary.state === 'connected';
-  const changing = primary.state === 'connecting' || primary.state === 'disconnecting';
-  connect.classList.toggle('primary', !connected);
-  connect.classList.toggle('connected', connected);
-  connect.disabled = busy() || !primary.available || changing || (state.mode === 'panel' && !state.signedIn) ||
-    (state.mode === 'panel' && !primary.enabled && primary.state !== 'connected');
+  connect.classList.toggle('primary', connected);
+  connect.disabled = busy() || !primary.available || (!connected && primary.state !== 'disconnected') ||
+    (state.mode === 'panel' && (!state.signedIn || !primary.enabled && !connected));
   updateConnectLabel();
   if (connected) connect.setAttribute('aria-label', t('Disconnect', 'Отключить'));
   else connect.removeAttribute('aria-label');
@@ -2003,10 +2117,11 @@ function render() {
   // account exists but this PC has no panel profile yet.
   const setup = $('setupBtn');
   setup.textContent = t('Set up this PC', 'Настроить этот ПК');
-  setup.hidden = !(state.signedIn && state.isAdmin && !state.primary.available);
+  setup.inert = !(state.signedIn && state.isAdmin && !state.primary.available);
   setup.disabled = busy();
 
   renderDashboardTabs();
+  renderPrimaryNotice(primary);
   renderNav();
   renderTunnelPicker();
   renderAccount();
@@ -2015,6 +2130,7 @@ function render() {
   renderRoutes();
   renderApps();
   renderAdvanced();
+  if (view === 'devices') renderDevices();
   renderBanners();
 }
 
@@ -2119,242 +2235,301 @@ function sectionShell(body, section, emptyText) {
 }
 
 function renderAccount() {
-  $('accountTitle').textContent = t('PANEL ACCOUNT', 'АККАУНТ ПАНЕЛИ');
-  paintIcon($('panelAccountButton'), 'user', t('Panel account', 'Аккаунт панели'));
-  $('accountEmail').textContent = state.signedIn ? (state.email || '—') : t('Not signed in', 'Вход не выполнен');
+  const title = t('Panel account', 'Аккаунт панели');
+  $('accountTitle').textContent = title;
+  paintIcon($('panelAccountButton'), 'user', title);
+  const accountEmail = $('accountEmail');
+  const signedInEmail = state.signedIn ? state.email || '' : '';
+  accountEmail.hidden = !state.signedIn;
+  accountEmail.textContent = signedInEmail || title;
+  accountEmail.title = signedInEmail;
+  $('accountSignedOut').hidden = state.signedIn;
+  $('accountSignedOut').textContent = t('Not signed in', 'Вход не выполнен');
   $('accountSession').textContent = state.signedIn ? sessionText() : '';
+  $('sidebarVersion').textContent = state.version ? t('Version ', 'Версия ') + state.version : '';
   const sideIn = $('sideSignIn');
   sideIn.textContent = t('Sign in to the panel', 'Войти в панель');
   sideIn.hidden = state.signedIn;
   const sideOut = $('sideSignOut');
   sideOut.textContent = t('Sign out', 'Выйти');
   sideOut.hidden = !state.signedIn;
-  sideOut.disabled = busy();
-
-  const signOut = $('signOutBtn');
-  signOut.hidden = !state.signedIn;
-  signOut.textContent = t('Sign out', 'Выйти');
-  signOut.disabled = busy();
-  $('signInCancel').textContent = t('Cancel', 'Отмена');
-  $('signInClose').setAttribute('aria-label', t('Close', 'Закрыть'));
-
-  const dialog = $('signInDialog');
-  if (dialog.open) return;
-  const body = $('accountBody');
-  clear(body);
-  if (state.signedIn) {
-    const row = el('div', 'row');
-    const main = el('div', 'row-main');
-    main.appendChild(el('div', 'row-name', t('Signed in as ', 'Вы вошли как ') + (state.email || '—')));
-    main.appendChild(el('div', 'row-meta', sessionText()));
-    row.appendChild(main);
-    body.appendChild(row);
-    return;
-  }
-
-  if (!signInForm.touched) {
-    // Settings may arrive after the first poll; keep the form prefilled with
-    // the saved account until the user starts typing.
-    if (state.server) signInForm.server = state.server;
-    if (state.email) signInForm.email = state.email;
-  }
-  const wrap = el('form');
-  wrap.style.padding = '12px 14px';
-  wrap.appendChild(el('div', 'row-meta', t(
+  $('signOutBtn').textContent = sideOut.textContent;
+  $('signOutBtn').hidden = !state.signedIn;
+  $('signInSubmit').hidden = state.signedIn;
+  $('signInSubmit').textContent = t('Sign in', 'Войти');
+  $('signInCancel').textContent = t('Close', 'Закрыть');
+  $('signInLocal').textContent = t('Use without the panel', 'Работать без панели');
+  $('accountHelp').textContent = t(
     'Sign in to the Kaskad panel to manage this PC’s profile, exits and subnets.',
-    'Войдите в панель Kaskad, чтобы управлять профилем этого ПК, выходами и подсетями.')));
+    'Войдите в панель Kaskad, чтобы управлять профилем этого ПК, выходами и подсетями.');
+  $('signInServerLabel').textContent = $('accountDetailsServerLabel').textContent = t('Panel address', 'Адрес панели');
+  $('signInEmailLabel').textContent = $('accountDetailsEmailLabel').textContent = t('Email', 'Электронная почта');
+  $('signInPasswordLabel').textContent = t('Password', 'Пароль');
+  $('accountDetailsSessionLabel').textContent = t('Session', 'Сеанс');
+  $('accountSignedIn').textContent = t('Signed in', 'Вход выполнен');
 
-  const serverField = el('label', 'field');
-  serverField.appendChild(el('span', null, t('Panel address', 'Адрес панели')));
-  const server = document.createElement('input');
-  server.type = 'text';
-  server.value = signInForm.server;
-  server.placeholder = 'https://panel.example.org';
-  server.oninput = () => { signInForm.server = server.value; signInForm.touched = true; refreshSignIn(); };
-  serverField.appendChild(server);
-  wrap.appendChild(serverField);
-
-  const emailField = el('label', 'field');
-  emailField.appendChild(el('span', null, t('Email', 'Электронная почта')));
-  const email = document.createElement('input');
-  email.type = 'text';
-  email.value = signInForm.email;
-  email.autocomplete = 'username';
-  email.oninput = () => { signInForm.email = email.value; signInForm.touched = true; refreshSignIn(); };
-  emailField.appendChild(email);
-  wrap.appendChild(emailField);
-
-  const passwordField = el('label', 'field');
-  passwordField.appendChild(el('span', null, t('Password', 'Пароль')));
-  const password = document.createElement('input');
-  password.type = 'password';
-  password.autocomplete = 'current-password';
-  password.oninput = () => refreshSignIn();
-  passwordField.appendChild(password);
-  wrap.appendChild(passwordField);
-
-  const status = el('p', 'muted signin-status');
-  status.setAttribute('role', 'status');
-  wrap.appendChild(status);
-
-  const buttons = el('div', 'detail-actions');
-  const signIn = el('button', 'primary small', t('Sign in', 'Войти'));
-  signIn.type = 'submit';
-  const local = el('button', 'small', t('Use without the panel', 'Работать без панели'));
-  local.type = 'button';
-  local.dataset.action = 'panel-local';
-  const refreshSignIn = () => {
-    signIn.disabled = signInPending || !server.value.trim() || !email.value.trim() || !password.value;
-    local.disabled = signInPending || busy();
-    server.disabled = email.disabled = password.disabled = signInPending;
-  };
-  wrap.onsubmit = async (event) => {
-    event.preventDefault();
-    if (signIn.disabled || signInPending) return;
-    signInForm.server = server.value;
-    signInForm.email = email.value;
-    signInForm.touched = true;
-    const controller = new AbortController();
-    signInAbort = controller;
-    signInPending = true;
-    refreshSignIn();
-    status.classList.remove('failed');
-    status.textContent = t('Signing in…', 'Выполняется вход…');
-    try {
-      await post('/api/panel/signin',
-        {server: server.value, email: email.value, password: password.value},
-        {signal: controller.signal});
-      if (!state.signedIn) throw new Error(t('Sign-in was not confirmed.', 'Панель не подтвердила вход.'));
-      signInAbort = null;
-      password.value = '';
-      dialog.close();
-    } catch (err) {
-      if (err.name !== 'AbortError') {
-        status.classList.add('failed');
-        status.textContent = err.message;
-      }
-    } finally {
-      if (signInAbort === controller) signInAbort = null;
-      signInPending = false;
-      refreshSignIn();
-      if (dialog.open) password.focus({preventScroll: true});
-      else renderPending();
-    }
-  };
-  refreshSignIn();
-  buttons.appendChild(signIn);
-  buttons.appendChild(local);
-  wrap.appendChild(buttons);
-  body.appendChild(wrap);
+  const form = $('accountForm');
+  const changed = form.hidden !== state.signedIn;
+  form.hidden = state.signedIn;
+  $('accountDetails').hidden = !state.signedIn;
+  $('accountDetailsEmail').textContent = signedInEmail || '—';
+  $('accountDetailsServer').textContent = state.server || '—';
+  $('accountDetailsSession').textContent = state.signedIn ? sessionText() : '';
+  if (!signInTouched) {
+    $('signInServer').value = state.server || '';
+    $('signInEmail').value = state.email || '';
+  }
+  if (changed) showDialogMessage('signInStatus', '');
+  if (state.busy === 'signout') showDialogMessage('signInStatus', t('Signing out…', 'Выполняется выход…'));
+  refreshAccountControls();
+  if (changed && $('signInDialog').open && !state.signedIn) focusAccountForm();
 }
 
-let installedApps = [];
-const selectedApps = new Set();
+function refreshAccountControls() {
+  const pending = !!signInAbort;
+  const server = $('signInServer'), email = $('signInEmail'), password = $('signInPassword');
+  server.disabled = email.disabled = password.disabled = pending;
+  $('signInSubmit').disabled = pending || busy() || !server.value.trim() || !email.value.trim() || !password.value;
+  $('signInLocal').disabled = pending || busy();
+  $('signOutBtn').disabled = $('sideSignOut').disabled = signOutPending || busy();
+}
 
-function appsDialog() { return $('appsDialog'); }
+function focusAccountForm() {
+  const field = ['signInServer', 'signInEmail', 'signInPassword'].map($).find(node => !node.value.trim());
+  (field || $('signInPassword')).focus();
+}
+
+function openAccountDialog() {
+  const dialog = $('signInDialog');
+  if (!state || dialog.open) return;
+  showDialogMessage('signInStatus', '');
+  renderAccount();
+  showWorkDialog(dialog);
+  if (state.signedIn) $('signInCancel').focus();
+  else focusAccountForm();
+}
+
+async function submitAccount(event) {
+  event.preventDefault();
+  if ($('signInSubmit').disabled || state.signedIn || signInAbort) return;
+  const controller = new AbortController();
+  const password = $('signInPassword');
+  signInAbort = controller;
+  refreshAccountControls();
+  showDialogMessage('signInStatus', t('Signing in…', 'Выполняется вход…'));
+  try {
+    await post('/api/panel/signin', {server: $('signInServer').value, email: $('signInEmail').value, password: password.value},
+      {signal: controller.signal});
+    if (signInAbort !== controller) return;
+    if (!state.signedIn) throw new Error(t('Sign-in was not confirmed.', 'Панель не подтвердила вход.'));
+    signInTouched = false;
+    closeSignIn();
+  } catch (err) {
+    if (signInAbort === controller) showDialogMessage('signInStatus', err.message, true);
+  } finally {
+    if (signInAbort === controller) {
+      signInAbort = null;
+      refreshAccountControls();
+      if ($('signInDialog').open) password.focus({preventScroll: true});
+    }
+  }
+}
+
+async function signOutAccount() {
+  if (!state.signedIn || busy() || signOutPending) return;
+  signOutPending = true;
+  refreshAccountControls();
+  showDialogMessage('signInStatus', t('Signing out…', 'Выполняется выход…'));
+  try {
+    await post('/api/panel/signout');
+    if (state.busy !== 'signout') showDialogMessage('signInStatus', '');
+  } catch (err) {
+    if (!$('signInDialog').open) throw err;
+    showDialogMessage('signInStatus', err.message, true);
+  } finally {
+    signOutPending = false;
+    refreshAccountControls();
+  }
+}
+
+function showWorkDialog(dialog) {
+  const close = dialog.querySelector('.dialog-close');
+  close.title = t('Close', 'Закрыть');
+  close.setAttribute('aria-label', close.title);
+  dialog.showModal();
+}
+
+function setWorkDialogBusy(dialog, pending) {
+  dialog.toggleAttribute('data-working', pending);
+  dialog.querySelector('.dialog-body').inert = pending;
+  for (const button of dialog.querySelectorAll('.dialog-close, .dialog-foot > button')) button.disabled = pending;
+}
+
+function showDialogMessage(id, message, failed = false) {
+  const status = $(id);
+  status.classList.toggle('failed', failed);
+  if (status.textContent !== message) {
+    status.textContent = message;
+    status.scrollTop = 0;
+  }
+  status.tabIndex = status.scrollHeight > status.clientHeight ? 0 : -1;
+}
+
+function selectionCount(size) {
+  return t(`Selected: ${size}`, `Выбрано: ${size}`);
+}
+
+function appChoice(app, key, selection, onChange, withIcon = true) {
+  const item = el('label', 'app-item');
+  const box = el('input');
+  const name = app.name || app.path;
+  box.type = 'checkbox';
+  box.setAttribute('aria-label', name);
+  box.checked = selection.has(key);
+  item.classList.toggle('selected', box.checked);
+  box.onchange = () => {
+    if (box.checked) selection.add(key); else selection.delete(key);
+    item.classList.toggle('selected', box.checked);
+    onChange();
+  };
+  item.appendChild(box);
+  if (withIcon) item.appendChild(appIcon(app.path, 20));
+  const text = el('span', 'row-main');
+  text.append(el('span', 'row-name', name), el('span', 'row-meta', app.path));
+  item.appendChild(text);
+  item.title = app.path;
+  return item;
+}
+
+let appsPicker = null;
 
 async function openAppsDialog() {
-  const dialog = appsDialog();
-  selectedApps.clear();
+  const dialog = $('appsDialog');
+  if (dialog.open) return;
+  const picker = {apps: null, selected: new Set(), loadError: ''};
+  appsPicker = picker;
   $('appsDialogTitle').textContent = t('Add applications', 'Добавить приложения');
   $('appsDialogSearch').placeholder = t('Search by name or path', 'Поиск по имени или пути');
+  $('appsDialogSearch').setAttribute('aria-label', $('appsDialogSearch').placeholder);
   $('appsDialogBrowse').textContent = t('Browse…', 'Обзор…');
   $('appsDialogCancel').textContent = t('Cancel', 'Отмена');
   $('appsDialogAdd').textContent = t('Add selected', 'Добавить выбранные');
   $('appsDialogSearch').value = '';
   $('appsDialogSearch').oninput = () => renderInstalledApps();
-  $('appsDialogList').textContent = t('Loading…', 'Загрузка…');
-  dialog.showModal();
+  showWorkDialog(dialog);
+  renderInstalledApps();
   try {
     const response = await fetch('/api/apps/installed', {cache: 'no-store'});
+    if (!response.ok) throw new Error((await response.text()).trim() || 'HTTP ' + response.status);
     const payload = await response.json();
-    installedApps = payload.apps || [];
+    picker.apps = payload.apps || [];
   } catch (err) {
-    installedApps = [];
-    uiError = err.message;
-    renderBanners();
+    picker.apps = [];
+    picker.loadError = err.message;
   }
-  renderInstalledApps();
+  if (dialog.open && appsPicker === picker) renderInstalledApps();
 }
 
 function renderInstalledApps() {
+  if (!appsPicker) return;
+  const {apps, selected, loadError} = appsPicker;
   const query = $('appsDialogSearch').value.trim().toLowerCase();
   const list = $('appsDialogList');
-  const matches = installedApps.filter((app) => {
-    if (!query) return true;
-    return app.name.toLowerCase().includes(query) || app.path.toLowerCase().includes(query);
-  });
-  if (!matches.length) {
-    list.innerHTML = '<div class="app-empty">' + t('No applications found. Use Browse…', 'Приложения не найдены. Используйте «Обзор…»') + '</div>';
-    refreshAppsAdd();
-    return;
+  const matches = (apps || []).filter(app =>
+    !query || (app.name || '').toLowerCase().includes(query) || app.path.toLowerCase().includes(query));
+  if (matches.length > 0) {
+    list.replaceChildren(...matches.map(app => appChoice(app, app.path, selected, refreshAppsAdd)));
+  } else {
+    let text = t('No applications found. Use Browse…', 'Приложения не найдены. Используйте «Обзор…»');
+    if (apps === null) text = t('Loading…', 'Загрузка…');
+    else if (loadError) text = t('Could not load applications. Use Browse…', 'Не удалось загрузить приложения. Используйте «Обзор…»');
+    list.replaceChildren(el('div', 'app-empty', text));
   }
-  list.replaceChildren(...matches.map((app) => {
-    const item = el('label', 'app-item' + (selectedApps.has(app.path) ? ' selected' : ''));
-    const box = el('input');
-    box.type = 'checkbox';
-    box.checked = selectedApps.has(app.path);
-    box.addEventListener('change', () => {
-      if (box.checked) selectedApps.add(app.path); else selectedApps.delete(app.path);
-      item.classList.toggle('selected', box.checked);
-      refreshAppsAdd();
-    });
-    item.appendChild(box);
-    item.appendChild(appIcon(app.path, 20));
-    item.appendChild(el('span', 'app-name', app.name));
-    item.appendChild(el('span', 'app-path', app.path));
-    return item;
-  }));
+  list.scrollTop = 0;
   refreshAppsAdd();
+  if (loadError) showDialogMessage('appsDialogStatus', loadError, true);
 }
 
 function refreshAppsAdd() {
-  $('appsDialogAdd').disabled = selectedApps.size === 0;
+  const size = appsPicker?.selected.size || 0;
+  $('appsDialogAdd').disabled = size === 0 || busy();
+  showDialogMessage('appsDialogStatus', selectionCount(size));
 }
 
-async function loadDevices() {
+async function addSelectedApps() {
+  const dialog = $('appsDialog');
+  if (!dialog.open || dialog.hasAttribute('data-working') || !appsPicker?.selected.size || busy()) return;
+  setWorkDialogBusy(dialog, true);
+  showDialogMessage('appsDialogStatus', t('Adding applications…', 'Добавление приложений…'));
+  let error;
   try {
-    const response = await fetch('/api/devices', {cache: 'no-store'});
-    return await response.json();
+    const next = await post('/api/apps/paths', {paths: [...appsPicker.selected]});
+    error = next?.apps?.error?.message;
   } catch (err) {
-    return {signedIn: false, devices: [], error: err.message};
+    error = err.message;
+  } finally {
+    setWorkDialogBusy(dialog, false);
+  }
+  if (error) {
+    refreshAppsAdd();
+    showDialogMessage('appsDialogStatus', error, true);
+    $('appsDialogAdd').focus({preventScroll: true});
+  } else {
+    dialog.close();
   }
 }
 
-async function deviceCommand(path, body) {
-  try {
-    const response = await fetch(path, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(body),
-    });
-    renderDevices(await response.json());
-  } catch (err) {
-    uiError = err.message;
-    renderBanners();
-  }
-}
-
-async function loadDeviceExits(id) {
-  const response = await fetch('/api/devices/exits', {
+async function deviceRequest(path, body) {
+  const response = await fetch(path, body ? {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({id}),
-  });
+    body: JSON.stringify(body),
+  } : {cache: 'no-store'});
   if (!response.ok) throw new Error((await response.text()).trim() || 'HTTP ' + response.status);
   return response.json();
 }
 
+function deviceActionsDisabled() {
+  return !state?.signedIn || devicesCache?.signedIn === false || !!deviceTask || busy();
+}
+
+async function deviceCommand(path, body) {
+  if (deviceActionsDisabled()) return null;
+  const focus = $('devicesView').contains(document.activeElement) ? captureFocus() : null;
+  const task = {};
+  deviceTask = task;
+  devicesRequest = null;
+  devicesError = '';
+  renderDevices();
+  try {
+    const data = await deviceRequest(path, body);
+    if (deviceTask !== task) return null;
+    devicesCache = data;
+    devicesError = data.error || '';
+    return data;
+  } catch (err) {
+    if (deviceTask !== task) return null;
+    devicesError = err.message;
+    return {error: devicesError};
+  } finally {
+    if (deviceTask === task) {
+      deviceTask = null;
+      renderDevices();
+      if (view === 'devices' && document.activeElement === document.body) restoreFocus(focus);
+    }
+  }
+}
+
 async function openDeviceExits(id) {
-  if ($('deviceExitsDialog').open) return;
+  if ($('deviceExitsDialog').open || deviceActionsDisabled()) return;
   const device = devicesCache?.devices?.find(device => device.id === id);
   if (!device) return;
   const draft = {id, name: device.name, rows: [], original: [], loading: true, saving: false, error: ''};
   deviceExitEditor = draft;
-  $('deviceExitsDialog').showModal();
   renderDeviceExits();
+  showWorkDialog($('deviceExitsDialog'));
   try {
-    draft.rows = await loadDeviceExits(id);
+    draft.rows = await deviceRequest('/api/devices/exits', {id});
     draft.original = draft.rows.map(row => row.id);
   } catch (err) {
     draft.error = err.message;
@@ -2366,21 +2541,21 @@ async function openDeviceExits(id) {
 
 function renderDeviceExits() {
   const draft = deviceExitEditor;
-  $('deviceExitsTitle').textContent = t('Internet exits', 'Интернет-выходы') + ' — ' + draft.name;
+  const title = $('deviceExitsTitle');
+  title.textContent = t('Internet exits', 'Интернет-выходы') + ' — ' + draft.name;
+  title.title = title.textContent;
   const close = t('Close', 'Закрыть');
-  $('deviceExitsClose').setAttribute('aria-label', close);
   $('deviceExitsCancel').textContent = close;
   $('deviceExitsClose').disabled = $('deviceExitsCancel').disabled = draft.saving;
   const applyButton = $('deviceExitsApply');
   applyButton.textContent = t('Apply', 'Применить');
   applyButton.disabled = draft.loading || draft.saving || draft.rows.every((row, index) => row.id === draft.original[index]);
 
-  const message = $('deviceExitsMessage');
-  message.classList.toggle('failed', !!draft.error && !draft.saving);
-  message.textContent = draft.loading ? t('Loading exits…', 'Загрузка выходов…')
+  const message = draft.loading ? t('Loading exits…', 'Загрузка выходов…')
     : draft.saving ? t('Saving order…', 'Сохранение порядка…')
     : draft.error || (draft.rows.length ? t('Earlier exits have higher priority.', 'Выходы в начале списка имеют более высокий приоритет.')
       : t('No exits are available for this device.', 'Для этого устройства нет доступных выходов.'));
+  showDialogMessage('deviceExitsMessage', message, !!draft.error && !draft.saving);
 
   const list = $('deviceExitsList');
   const scroll = list.scrollTop;
@@ -2393,7 +2568,7 @@ function renderDeviceExits() {
     item.appendChild(main);
     const actions = el('div', 'row-actions');
     for (const [delta, symbol, label] of [[-1, '↑', t('Move up', 'Выше')], [1, '↓', t('Move down', 'Ниже')]]) {
-      const button = el('button', 'small row-action', symbol);
+      const button = el('button', 'small', symbol);
       Object.assign(button.dataset, {action: 'move-device-exit', id: String(row.id), delta: String(delta)});
       button.title = label;
       button.setAttribute('aria-label', label + ': ' + row.name);
@@ -2436,7 +2611,7 @@ async function applyDeviceExitOrder() {
     await post('/api/devices/exits/order', {
       id: draft.id, original: draft.original, order: draft.rows.map(row => row.id),
     });
-    closeDeviceExits();
+    if (deviceExitEditor === draft) closeDeviceExits();
   } catch (err) {
     draft.error = err.message;
   } finally {
@@ -2445,27 +2620,74 @@ async function applyDeviceExitOrder() {
   }
 }
 
-async function addDevice() {
-  const name = window.prompt(t('New device name', 'Имя нового устройства'), 'windows');
-  if (!name) return;
-  await deviceCommand('/api/devices/add', {name});
+function openDeviceEdit(id = 0) {
+  const dialog = $('deviceEditDialog');
+  if (dialog.open || deviceActionsDisabled()) return;
+  const device = id ? devicesCache?.devices?.find(row => row.id === id) : null;
+  if (id && (!device || device.own)) return;
+  deviceEdit = {id};
+  $('deviceEditTitle').textContent = id ? t('Delete device', 'Удалить устройство') : t('Add device', 'Добавить устройство');
+  $('deviceNameLabel').textContent = t('Device name', 'Имя устройства');
+  $('deviceNameField').hidden = !!id;
+  $('deviceName').value = id ? '' : 'windows';
+  const description = $('deviceEditDescription');
+  description.hidden = !id;
+  description.textContent = device
+    ? t(`Delete “${device.name}” and its keys?`, `Удалить устройство «${device.name}» и его ключи?`) : '';
+  $('deviceEditCancel').textContent = t('Cancel', 'Отмена');
+  const submit = $('deviceEditSubmit');
+  submit.className = id ? 'danger' : 'primary';
+  submit.textContent = id ? t('Delete', 'Удалить') : t('Add', 'Добавить');
+  submit.disabled = false;
+  showDialogMessage('deviceEditStatus', '');
+  showWorkDialog(dialog);
+  if (id) $('deviceEditCancel').focus();
+  else {
+    $('deviceName').focus();
+    $('deviceName').select();
+  }
 }
 
-function deleteDevice(id) {
-  if (!id) return;
-  if (!window.confirm(t('Delete this device and its keys?', 'Удалить устройство и его ключи?'))) return;
-  deviceCommand('/api/devices/delete', {id});
+function closeDeviceEdit() {
+  const dialog = $('deviceEditDialog');
+  if (!dialog.open || dialog.hasAttribute('data-working')) return;
+  dialog.close();
+  if (view === 'devices' && document.activeElement === document.body) {
+    const id = deviceEdit?.id;
+    const remove = id ? $('devicesBody').querySelector(`[data-action="delete-device"][data-id="${id}"]`) : null;
+    (remove || $('deviceAdd')).focus({preventScroll: true});
+  }
+}
+
+async function submitDeviceEdit(event) {
+  event.preventDefault();
+  const dialog = $('deviceEditDialog');
+  const draft = deviceEdit;
+  if (!draft || !dialog.open || dialog.hasAttribute('data-working') || deviceActionsDisabled()) return;
+  const name = $('deviceName').value.trim();
+  if (!draft.id && !name) return;
+  setWorkDialogBusy(dialog, true);
+  showDialogMessage('deviceEditStatus', draft.id ? t('Deleting device…', 'Удаление устройства…') : t('Adding device…', 'Добавление устройства…'));
+  const result = await (draft.id ? deviceCommand('/api/devices/delete', {id: draft.id}) : deviceCommand('/api/devices/add', {name}));
+  if (deviceEdit !== draft) return;
+  setWorkDialogBusy(dialog, false);
+  if (result?.error && !result.changed) {
+    showDialogMessage('deviceEditStatus', result.error, true);
+    $('deviceEditSubmit').focus({preventScroll: true});
+  } else {
+    closeDeviceEdit();
+  }
 }
 
 function deviceStatus(device) {
   if (!device.enabled) {
-    return {className: 'off', label: t('disabled', 'отключено')};
+    return {className: 'off', label: t('Disabled', 'Отключено')};
   }
   const handshake = Number(device.handshake || 0);
   const online = handshake > 0 && (Date.now() / 1000 - handshake) < 180;
   return online
-    ? {className: 'on', label: t('online', 'в сети')}
-    : {className: 'down', label: t('offline', 'не в сети')};
+    ? {className: 'on', label: t('Online', 'В сети')}
+    : {className: 'off', label: t('Offline', 'Не в сети')};
 }
 
 // The connection chart uses local tunnel counters, not the panel's device history.
@@ -2833,8 +3055,8 @@ function trafficSVG(model) {
     '<line class="traffic-grid" x1="' + model.gutter + '" x2="' + model.width + '" y1="' + row.y +
     '" y2="' + row.y + '"/><text x="0" y="' + row.textY + '">' + row.label + '</text>').join('');
   const paths = model.paths.map((path) =>
-    (path.area ? '<path class="traffic-area" d="' + path.area + '" fill="url(#device-traffic-down)"/>' : '') +
-    (path.areaUp ? '<path class="traffic-area" d="' + path.areaUp + '" fill="url(#device-traffic-up)"/>' : '') +
+    (path.area ? '<path class="traffic-area traffic-area--down" d="' + path.area + '"/>' : '') +
+    (path.areaUp ? '<path class="traffic-area traffic-area--up" d="' + path.areaUp + '"/>' : '') +
     '<path class="traffic-line traffic-line--down" d="' + path.down + '"/>' +
     '<path class="traffic-line traffic-line--up" d="' + path.up + '"/>').join('');
   const dots = (model.singles || []).map((point) =>
@@ -2842,16 +3064,7 @@ function trafficSVG(model) {
     '<circle class="traffic-dot traffic-dot--up" cx="' + point.x + '" cy="' + point.up + '" r="2.5"/>').join('');
   return '<svg class="traffic-chart" viewBox="0 0 ' + model.width + ' ' + model.height +
     '" role="img" aria-label="' + t('Traffic chart', 'График трафика') + '">' +
-    '<defs>' +
-    '<linearGradient id="device-traffic-down" x1="0" y1="0" x2="0" y2="1">' +
-    '<stop stop-color="var(--ui-state-info-fg)" stop-opacity="0.12"/>' +
-    '<stop offset="1" stop-color="var(--ui-state-info-fg)" stop-opacity="0"/>' +
-    '</linearGradient>' +
-    '<linearGradient id="device-traffic-up" x1="0" y1="0" x2="0" y2="1">' +
-    '<stop stop-color="var(--ui-state-success-fg)" stop-opacity="0.12"/>' +
-    '<stop offset="1" stop-color="var(--ui-state-success-fg)" stop-opacity="0"/>' +
-    '</linearGradient>' +
-    '</defs>' + grid + paths + dots +
+    grid + paths + dots +
     '<line class="traffic-guide" x1="0" x2="0" y1="' + model.top + '" y2="' + model.bottom + '" visibility="hidden"/>' +
     '<circle class="traffic-dot traffic-dot--down traffic-cursor traffic-cursor--down" r="3.5" visibility="hidden"/>' +
     '<circle class="traffic-dot traffic-dot--up traffic-cursor traffic-cursor--up" r="3.5" visibility="hidden"/>' +
@@ -2915,12 +3128,7 @@ function bindTrafficChart(wrap, model) {
 async function loadDeviceTraffic(id) {
   const token = ++trafficLoadToken;
   try {
-    const response = await fetch('/api/devices/traffic', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({id}),
-    });
-    const data = await response.json();
+    const data = await deviceRequest('/api/devices/traffic', {id});
     if (data.error) throw new Error(data.error);
     if (token !== trafficLoadToken || selectedDevice !== id) return;
     deviceTraffic = {id, error: '', data};
@@ -2928,14 +3136,47 @@ async function loadDeviceTraffic(id) {
     if (token !== trafficLoadToken || selectedDevice !== id) return;
     deviceTraffic = {id, error: err.message, data: null};
   }
-  if (devicesCache) renderDevices(devicesCache);
+  if (devicesCache && view === 'devices') renderDevices();
 }
 
-function renderDevices(data) {
-  devicesCache = data;
-  $('devicesTitle').textContent = t('DEVICES', 'УСТРОЙСТВА');
+function renderDeviceChart(chart, id, width) {
+  const traffic = deviceTraffic?.id === id ? deviceTraffic : null;
+  const model = buildTrafficChart(traffic?.data, width);
+  const totals = el('div', 'traffic-totals');
+  const wrap = el('div', 'traffic-wrap');
+  const axis = el('div', 'traffic-axis');
+  if (model) {
+    for (const [kind, label, value] of [
+      ['down', t('Downloaded', 'Скачано'), trafficSize(model.totalTx)],
+      ['up', t('Uploaded', 'Отправлено'), trafficSize(model.totalRx)],
+      ['peak', t('Peak', 'Пик'), trafficRate(model.peak)],
+    ]) {
+      const stat = el('div', 'traffic-stat');
+      stat.append(el('span', 'traffic-key traffic-key--' + kind), el('span', 'muted', label), el('span', 'traffic-num', value));
+      totals.appendChild(stat);
+    }
+    wrap.innerHTML = trafficSVG(model);
+    const tip = el('div', 'traffic-tooltip');
+    tip.setAttribute('role', 'status');
+    tip.hidden = true;
+    wrap.appendChild(tip);
+    axis.append(el('span', null, trafficClock(model.now)), el('span', null, trafficClock(model.since)));
+    bindTrafficChart(wrap, model);
+  } else {
+    const message = !traffic ? t('Loading traffic…', 'Загрузка трафика…')
+      : traffic.error || t('No traffic recorded yet.', 'Трафик ещё не записан.');
+    const empty = el('div', 'empty' + (traffic?.error ? ' failed' : ''), message);
+    empty.setAttribute('role', 'status');
+    wrap.appendChild(empty);
+  }
+  chart.append(totals, wrap, axis);
+}
+
+function renderDevices() {
+  $('devicesTitle').textContent = t('Devices', 'Устройства');
   setHint('devicesHint', t('Devices of the panel account', 'Устройства аккаунта панели'));
-  paintIcon($('deviceAdd'), 'plus', t('Add device', 'Добавить устройство'));
+  const disabled = deviceActionsDisabled();
+  paintIcon($('deviceAdd'), 'plus', t('Add device', 'Добавить устройство')).disabled = disabled;
   const body = $('devicesBody');
   const active = document.activeElement;
   const focusAction = active && body.contains(active) && active.dataset ? (active.dataset.action || '') : '';
@@ -2945,13 +3186,29 @@ function renderDevices(data) {
   const scroller = body.closest('.content');
   const scrollTop = scroller ? scroller.scrollTop : 0;
   clear(body);
-  $('devicesNote').textContent = data.error || '';
-  if (!data.signedIn) {
+  if (!state?.signedIn || devicesCache?.signedIn === false) {
     selectedDevice = 0;
-    body.appendChild(el('div', 'row', t('Sign in to the panel to manage devices.', 'Войдите в панель, чтобы управлять устройствами.')));
+    showDialogMessage('devicesNote', '');
+    const row = el('div', 'row');
+    row.appendChild(el('span', 'row-main', t('Sign in to the panel to manage devices.', 'Войдите в панель, чтобы управлять устройствами.')));
+    const signIn = el('button', 'primary small', t('Sign in', 'Войти'));
+    signIn.dataset.action = 'open-signin';
+    row.appendChild(signIn);
+    body.appendChild(row);
     return;
   }
-  const devices = data.devices || [];
+  if (!devicesCache) {
+    showDialogMessage('devicesNote', devicesError, !!devicesError);
+    body.appendChild(el('div', 'empty', devicesError ? t('Could not load devices.', 'Не удалось загрузить устройства.')
+      : t('Loading devices…', 'Загрузка устройств…')));
+    return;
+  }
+  const devices = devicesCache.devices || [];
+  const title = $('devicesTitle');
+  title.textContent = t('Devices', 'Устройства') + ' · ' + devices.length;
+  title.title = title.textContent;
+  const note = deviceTask ? t('Updating devices…', 'Обновление устройств…') : devicesError;
+  showDialogMessage('devicesNote', note || '', !deviceTask && !!devicesError);
   if (!devices.some((device) => device.id === selectedDevice)) selectedDevice = 0;
   if (!devices.length) {
     body.appendChild(el('div', 'row', t('No devices yet.', 'Устройств пока нет.')));
@@ -2963,15 +3220,15 @@ function renderDevices(data) {
     item.type = 'button';
     item.dataset.action = 'select-device';
     item.dataset.id = String(device.id);
+    item.title = device.ip ? `${device.name} · ${device.ip}` : device.name;
     item.setAttribute('aria-expanded', selected ? 'true' : 'false');
-    const main = el('div', 'row-main');
-    const nameLine = el('div', 'row-name');
+    const main = el('span', 'row-main');
+    main.append(el('span', 'row-name', device.name), el('span', 'row-meta device-ip', device.ip || '—'));
+    if (device.own) main.appendChild(el('span', 'row-meta device-own', t('This PC', 'Этот ПК')));
     const status = deviceStatus(device);
-    nameLine.appendChild(el('span', 'dot ' + status.className));
-    nameLine.appendChild(document.createTextNode(' ' + device.name + (device.own ? t(' · this PC', ' · этот ПК') : '')));
-    main.appendChild(nameLine);
-    main.appendChild(el('div', 'row-meta', (device.ip || '—') + ' · ' + status.label));
-    item.appendChild(main);
+    const badge = el('span', 'tag device-status' + (status.className === 'on' ? ' online' : ''));
+    badge.append(el('span', 'dot ' + status.className), document.createTextNode(status.label));
+    item.append(main, badge);
     const chevron = el('span', 'chevron');
     chevron.innerHTML = icons.chevron;
     chevron.setAttribute('aria-hidden', 'true');
@@ -2981,27 +3238,24 @@ function renderDevices(data) {
 
     // Actions live in their own row and appear for the chosen device only.
     const actions = el('div', 'row device-actions');
-    const toggle = el('button', 'small toggle' + (device.enabled ? ' on' : ''),
-      device.enabled ? t('On', 'Вкл.') : t('Off', 'Выкл.'));
-    toggle.dataset.action = 'toggle-device';
+    const toggle = toggleButton('toggle-device', t('Device: ', 'Устройство: ') + device.name, device.enabled, {disabled});
     toggle.dataset.id = String(device.id);
-    toggle.title = device.enabled ? t('Turn off the device', 'Выключить устройство')
-      : t('Turn on the device', 'Включить устройство');
-    toggle.setAttribute('aria-label', toggle.title);
-    toggle.setAttribute('aria-pressed', device.enabled ? 'true' : 'false');
     const exits = el('button', 'small', t('Internet exits…', 'Интернет-выходы…'));
     exits.dataset.action = 'device-exits';
     exits.dataset.id = String(device.id);
+    exits.disabled = disabled;
     actions.appendChild(exits);
     actions.appendChild(toggle);
     const save = iconButton('export', t('Export configuration', 'Экспортировать конфигурацию'), 'small');
     save.dataset.action = 'device-export';
     save.dataset.id = String(device.id);
+    save.disabled = disabled;
     actions.appendChild(save);
     if (!device.own) {
       const remove = iconButton('trash', t('Delete', 'Удалить'), 'small danger');
       remove.dataset.action = 'delete-device';
       remove.dataset.id = String(device.id);
+      remove.disabled = disabled;
       actions.appendChild(remove);
     }
     body.appendChild(actions);
@@ -3009,42 +3263,7 @@ function renderDevices(data) {
     // The 24-hour chart sits under the actions, like the panel's traffic card.
     const chart = el('div', 'row device-chart');
     body.appendChild(chart);
-    if (!deviceTraffic || deviceTraffic.id !== device.id) {
-      chart.appendChild(el('div', 'empty', t('Loading traffic…', 'Загрузка трафика…')));
-    } else if (deviceTraffic.error) {
-      chart.appendChild(el('div', 'empty', deviceTraffic.error));
-    } else {
-      const width = Math.max(320, (body.clientWidth || 720) - 24);
-      const model = buildTrafficChart(deviceTraffic.data, width);
-      if (!model) {
-        chart.appendChild(el('div', 'empty', t('No traffic recorded yet.', 'Трафик ещё не записан.')));
-      } else {
-        const totals = el('div', 'traffic-totals');
-        totals.innerHTML =
-          '<span class="traffic-key traffic-key--down"></span>' +
-          '<span class="muted">' + t('downloaded', 'скачано') + '</span>' +
-          '<span class="traffic-num">' + trafficSize(model.totalTx) + '</span>' +
-          '<span class="traffic-key traffic-key--up"></span>' +
-          '<span class="muted">' + t('uploaded', 'отправлено') + '</span>' +
-          '<span class="traffic-num">' + trafficSize(model.totalRx) + '</span>' +
-          '<span class="muted" style="margin-left:auto">' + t('peak', 'пик') + ' ' +
-          trafficRate(model.peak) + '</span>';
-        chart.appendChild(totals);
-        const wrap = el('div', 'traffic-wrap');
-        wrap.innerHTML = trafficSVG(model);
-        const tip = el('div', 'traffic-tooltip');
-        tip.setAttribute('role', 'status');
-        tip.setAttribute('aria-live', 'polite');
-        tip.hidden = true;
-        wrap.appendChild(tip);
-        chart.appendChild(wrap);
-        const axis = el('div', 'traffic-axis');
-        axis.appendChild(el('span', null, trafficClock(model.now)));
-        axis.appendChild(el('span', null, trafficClock(model.since)));
-        chart.appendChild(axis);
-        bindTrafficChart(wrap, model);
-      }
-    }
+    renderDeviceChart(chart, device.id, Math.max(320, (body.clientWidth || 720) - 24));
   }
   if (focusAction) {
     const selector = '[data-action="' + focusAction + '"]' + (focusId ? '[data-id="' + focusId + '"]' : '');
@@ -3060,9 +3279,35 @@ function renderDevices(data) {
   if (scroller && scroller.scrollTop !== scrollTop) scroller.scrollTop = scrollTop;
 }
 
-function refreshDevices() {
-  if (view !== 'devices') return;
-  loadDevices().then(renderDevices);
+async function refreshDevices() {
+  if (view !== 'devices' || !state?.signedIn || devicesRequest || deviceTask) return;
+  const request = {};
+  devicesRequest = request;
+  try {
+    const data = await deviceRequest('/api/devices');
+    if (devicesRequest !== request) return;
+    devicesCache = data;
+    devicesError = data.error || '';
+  } catch (err) {
+    if (devicesRequest === request) devicesError = err.message;
+  } finally {
+    if (devicesRequest === request) {
+      devicesRequest = null;
+      if (view === 'devices') renderDevices();
+    }
+  }
+}
+
+function resetDeviceSession() {
+  devicesRequest = deviceTask = devicesCache = deviceTraffic = deviceEdit = null;
+  trafficLoadToken++;
+  selectedDevice = 0;
+  devicesError = '';
+  if ($('deviceExitsDialog').open) closeDeviceExits();
+  if ($('deviceEditDialog').open) {
+    setWorkDialogBusy($('deviceEditDialog'), false);
+    closeDeviceEdit();
+  }
 }
 
 const exitsBody = $('exitsBody');
@@ -3386,13 +3631,18 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
+function renderListApply(id, canApply) {
+  const button = paintIcon($(id), 'check', t('Apply', 'Применить'));
+  button.disabled = !canApply || busy();
+  button.classList.toggle('primary', !button.disabled);
+}
+
 function renderExits() {
   clearExitDrag();
-  $('exitsTitle').textContent = t('INTERNET EXITS', 'ИНТЕРНЕТ-ВЫХОДЫ');
+  $('exitsTitle').textContent = t('Internet exits', 'Интернет-выходы');
   setHint('exitsHint', t('Drag a row or use ↑ · Pin selects',
     'Перетащите строку или ↑ · «Закрепить» — выбор'));
-  paintIcon($('exitsApply'), 'check', t('Apply', 'Применить'));
-  $('exitsApply').disabled = !state.exits.canApply || busy();
+  renderListApply('exitsApply', state.exits.canApply);
   const body = exitsBody;
   if (!sectionShell(body, state.exits, t('No exits are available.', 'Выходы недоступны.'))) return;
   state.exits.rows.forEach((row, index) => {
@@ -3428,10 +3678,9 @@ function renderExits() {
 }
 
 function renderSubnets() {
-  $('subnetsTitle').textContent = t('SUBNETS', 'ПОДСЕТИ');
+  $('subnetsTitle').textContent = t('Subnets', 'Подсети');
   setHint('subnetsHint', t('Apply saves subnets and updates local VPN routes.', '«Применить» сохраняет подсети и обновляет локальные маршруты VPN.'));
-  paintIcon($('subnetsApply'), 'check', t('Apply', 'Применить'));
-  $('subnetsApply').disabled = !state.subnets.canApply || busy();
+  renderListApply('subnetsApply', state.subnets.canApply);
   const body = $('subnetsBody');
   if (!sectionShell(body, state.subnets, t('No subnets are granted.', 'Подсети не выданы.'))) return;
   for (const row of state.subnets.rows) {
@@ -3440,23 +3689,22 @@ function renderSubnets() {
     main.appendChild(el('div', 'row-name', row.name));
     main.appendChild(el('div', 'row-meta', row.routes));
     item.appendChild(main);
-    if (row.changed) item.appendChild(el('span', 'tag warn', t('Pending', 'Будет изменено')));
-    const toggle = el('button', 'small toggle' + (row.enabled ? ' on' : ''), row.enabled ? t('On', 'Вкл.') : t('Off', 'Выкл.'));
-    toggle.dataset.action = 'toggle-subnet';
+    const toggle = toggleButton('toggle-subnet', row.name || row.routes || t('Subnet', 'Подсеть'), row.enabled, {
+      disabled: busy() || !state.subnets.editable,
+      pending: row.changed,
+    });
     toggle.dataset.id = String(row.id);
-    toggle.disabled = busy() || !state.subnets.editable;
     item.appendChild(toggle);
     body.appendChild(item);
   }
 }
 
 function renderRoutes() {
-  $('routesTitle').textContent = t('ROUTES THROUGH VPN', 'МАРШРУТЫ ЧЕРЕЗ VPN');
+  $('routesTitle').textContent = t('Routes through VPN', 'Маршруты через VPN');
   setHint('routesHint', t('Changes take effect after Apply.', 'Изменения вступят в силу после «Применить».'));
   paintIcon($('routesEdit'), 'pencil', t('Edit…', 'Изменить…'));
   $('routesEdit').disabled = !state.routes.editable || busy();
-  paintIcon($('routesApply'), 'check', t('Apply', 'Применить'));
-  $('routesApply').disabled = !state.routes.canApply || busy();
+  renderListApply('routesApply', state.routes.canApply);
   const body = $('routesBody');
   if (!sectionShell(body, state.routes, t('No routes are configured.', 'Маршруты не настроены.'))) return;
   for (const row of state.routes.rows) {
@@ -3470,16 +3718,16 @@ function renderRoutes() {
       item.appendChild(image);
     }
     const main = el('div', 'row-main');
-    main.appendChild(el('div', 'row-name', routeName(row)));
+    const name = routeName(row);
+    main.appendChild(el('div', 'row-name', name));
     main.appendChild(el('div', 'row-meta', routeMeta(row)));
     item.appendChild(main);
     if (row.shareApps) item.appendChild(el('span', 'tag blue', t('All apps', 'Все приложения')));
     if (row.unavailable) item.appendChild(el('span', 'tag warn', t('Unavailable', 'Недоступен')));
-    const toggle = el('button', 'small toggle' + (row.enabled ? ' on' : ''), row.enabled ? t('On', 'Вкл.') : t('Off', 'Выкл.'));
-    toggle.dataset.action = row.kind === 'full' ? 'toggle-split' : row.kind === 'preset' ? 'toggle-preset' : 'toggle-custom';
+    const action = row.kind === 'full' ? 'toggle-split' : row.kind === 'preset' ? 'toggle-preset' : 'toggle-custom';
+    const toggle = toggleButton(action, name, row.enabled, {disabled: busy() || !state.routes.editable});
     if (row.kind === 'preset') toggle.dataset.id = row.presetId;
     if (row.kind === 'custom') toggle.dataset.index = String(row.index);
-    toggle.disabled = busy() || !state.routes.editable;
     item.appendChild(toggle);
     body.appendChild(item);
   }
@@ -3520,7 +3768,7 @@ function appIcon(path, size) {
 function renderApps() {
   closeAppRowMenu();
   clearAppDrag();
-  $('appsTitle').textContent = t('APPLICATIONS', 'ПРИЛОЖЕНИЯ');
+  $('appsTitle').textContent = t('Applications', 'Приложения');
   setHint('appsHint', state.apps.canApplyLive
     ? t('Apply updates the list without reconnecting. Child processes of selected apps may connect directly, and open connections may drop. Drag rows to reorder.',
         '«Применить» обновит список без переподключения. Дочерние процессы выбранных приложений могут выйти в интернет напрямую, а открытые соединения — оборваться. Строки можно перетаскивать для смены порядка.')
@@ -3529,8 +3777,7 @@ function renderApps() {
   $('appsGroupAdd').disabled = busy() || !state.apps.editable;
   paintIcon($('appsAdd'), 'plus', t('Add apps…', 'Добавить приложения…'));
   $('appsAdd').disabled = !state.apps.canAdd || busy();
-  paintIcon($('appsApply'), 'check', t('Apply', 'Применить'));
-  $('appsApply').disabled = !state.apps.canApply || busy();
+  renderListApply('appsApply', state.apps.canApply);
   const body = $('appsBody');
   const active = document.activeElement;
   const inBody = !!(active && body.contains(active) && active.dataset && active.dataset.action);
@@ -3544,25 +3791,25 @@ function renderApps() {
 
   const controls = el('div', 'row');
   const routing = el('div', 'row-main');
-  routing.appendChild(el('div', 'row-name', t('Enable app routing', 'Маршрутизация приложений')));
+  const routingLabel = t('Enable app routing', 'Маршрутизация приложений');
+  routing.appendChild(el('div', 'row-name', routingLabel));
   controls.appendChild(routing);
-  const routingToggle = el('button', 'small toggle' + (state.apps.routingEnabled ? ' on' : ''), state.apps.routingEnabled ? t('On', 'Вкл.') : t('Off', 'Выкл.'));
-  routingToggle.dataset.action = 'toggle-app-routing';
-  routingToggle.disabled = busy() || !state.apps.editable;
-  controls.appendChild(routingToggle);
+  controls.appendChild(toggleButton('toggle-app-routing', routingLabel, state.apps.routingEnabled, {
+    disabled: busy() || !state.apps.editable,
+  }));
   body.appendChild(controls);
 
   const mode = el('div', 'row');
   const modeMain = el('div', 'row-main');
-  modeMain.appendChild(el('div', 'row-name', t('Selected apps only', 'Только выбранные приложения')));
+  const modeLabel = t('Selected apps only', 'Только выбранные приложения');
+  modeMain.appendChild(el('div', 'row-name', modeLabel));
   if (!state.apps.vpnOnlyAvailable && !state.apps.vpnOnly) {
     modeMain.appendChild(el('div', 'row-meta', t('The experimental driver is not available.', 'Экспериментальный драйвер недоступен.')));
   }
   mode.appendChild(modeMain);
-  const modeToggle = el('button', 'small toggle' + (state.apps.vpnOnly ? ' on' : ''), state.apps.vpnOnly ? t('On', 'Вкл.') : t('Off', 'Выкл.'));
-  modeToggle.dataset.action = 'toggle-app-mode';
-  modeToggle.disabled = busy() || !state.apps.editable || (!state.apps.vpnOnlyAvailable && !state.apps.vpnOnly);
-  mode.appendChild(modeToggle);
+  mode.appendChild(toggleButton('toggle-app-mode', modeLabel, state.apps.vpnOnly, {
+    disabled: busy() || !state.apps.editable || (!state.apps.vpnOnlyAvailable && !state.apps.vpnOnly),
+  }));
   body.appendChild(mode);
 
   if (!state.apps.loaded) return;
@@ -3578,12 +3825,13 @@ function renderApps() {
     if (row.group && members.has(row.group)) members.get(row.group).push(row);
     else loose.push(row);
   }
-  for (const group of groups) {
+  for (const [index, group] of groups.entries()) {
     const list = members.get(group.name);
-    const expanded = expandedGroups.has(group.name);
-    body.appendChild(renderAppGroup(group, list, expanded));
-    if (expanded && list.length > 0) {
+    const membersID = list.length && expandedGroups.has(group.name) ? 'appGroupMembers-' + index : '';
+    body.appendChild(renderAppGroup(group, list, membersID));
+    if (membersID) {
       const wrap = el('div', 'group-members');
+      wrap.id = membersID;
       for (const row of list) appendAppRow(wrap, row);
       body.appendChild(wrap);
     }
@@ -3606,14 +3854,15 @@ function renderApps() {
 // renderAppGroup draws the master row of one group: its name, the number of
 // member applications and one switch for all of them. The chevron expands the
 // members; groups start collapsed.
-function renderAppGroup(group, members, expanded) {
+function renderAppGroup(group, members, membersID) {
   const item = el('div', 'row group-row');
-  const chevron = iconButton('chevron', expanded
-    ? t('Collapse group', 'Свернуть группу') : t('Expand group', 'Развернуть группу'),
-    'small group-chevron' + (expanded ? ' open' : ''));
+  const expandLabel = membersID ? t('Collapse group: ', 'Свернуть группу: ') : t('Expand group: ', 'Развернуть группу: ');
+  const chevron = iconButton('chevron', expandLabel + group.name, 'small group-chevron');
   chevron.dataset.action = 'toggle-group-expand';
   chevron.dataset.name = group.name;
   chevron.disabled = members.length === 0;
+  chevron.setAttribute('aria-expanded', String(!!membersID));
+  if (membersID) chevron.setAttribute('aria-controls', membersID);
   item.appendChild(chevron);
 
   const main = el('div', 'row-main');
@@ -3622,7 +3871,9 @@ function renderAppGroup(group, members, expanded) {
     main.dataset.name = group.name;
   }
   const name = el('div', 'row-name');
-  name.appendChild(document.createTextNode(group.name));
+  const groupName = el('span', 'group-name', group.name);
+  groupName.title = group.name;
+  name.appendChild(groupName);
   name.appendChild(el('span', 'group-count', String(members.length)));
   main.appendChild(name);
   const on = members.filter((row) => row.enabled).length;
@@ -3633,13 +3884,19 @@ function renderAppGroup(group, members, expanded) {
 
   const actions = el('div', 'row-actions');
   const allOn = members.length > 0 && on === members.length;
-  const toggle = el('button', 'small toggle' + (allOn ? ' on' : ''),
-    allOn ? t('On', 'Вкл.') : on > 0 ? t('Mixed', 'Частично') : t('Off', 'Выкл.'));
-  toggle.dataset.action = 'toggle-group';
+  const value = on > 0 && !allOn ? 'mixed' : allOn;
+  const status = el('span', 'group-state', toggleStateText(value));
+  status.classList.toggle('on', allOn);
+  status.classList.toggle('mixed', value === 'mixed');
+  status.setAttribute('aria-hidden', 'true');
+  const toggle = toggleButton('toggle-group', t('App group: ', 'Группа приложений: ') + group.name, value, {
+    disabled: busy() || !state.apps.editable || members.length === 0,
+    group: true,
+    pending: members.some(row => row.changed),
+  });
   toggle.dataset.name = group.name;
   toggle.dataset.enabled = allOn ? '0' : '1';
-  toggle.disabled = busy() || !state.apps.editable || members.length === 0;
-  actions.append(appRowMenuButton(group.name, {name: group.name}), toggle);
+  actions.append(status, appRowMenuButton(group.name, {name: group.name}), toggle);
   item.appendChild(actions);
   return item;
 }
@@ -3656,13 +3913,13 @@ function appendAppRow(container, row) {
   main.appendChild(el('div', 'row-name', row.name));
   main.appendChild(el('div', 'row-meta', row.path));
   item.appendChild(main);
-  if (row.changed) item.appendChild(el('span', 'tag warn', t('Pending', 'Будет изменено')));
   const actions = el('div', 'row-actions');
-  const toggle = el('button', 'small toggle' + (row.enabled ? ' on' : ''), row.enabled ? t('On', 'Вкл.') : t('Off', 'Выкл.'));
-  toggle.dataset.action = 'toggle-app';
+  const toggle = toggleButton('toggle-app', row.name, row.enabled, {
+    disabled: busy() || !state.apps.editable,
+    pending: row.changed,
+  });
   toggle.dataset.path = row.path;
   toggle.dataset.enabled = row.enabled ? '0' : '1';
-  toggle.disabled = busy() || !state.apps.editable;
   actions.append(appRowMenuButton(row.name, {path: row.path}), toggle);
   item.appendChild(actions);
   // Keep this inside the WebView; composition hosting may not deliver HTML drag events.
@@ -3767,6 +4024,8 @@ window.addEventListener('resize', () => closeAppRowMenu());
 function appKey(path) { return String(path || '').toLowerCase(); }
 
 function openGroupDialog(name) {
+  const dialog = $('groupDialog');
+  if (dialog.open) return;
   const existing = (state.apps.groups || []).find((group) => group.name === name);
   groupEditor = {
     original: existing ? existing.name : '',
@@ -3780,14 +4039,13 @@ function openGroupDialog(name) {
     }
   }
   $('groupName').value = groupEditor.name;
-  $('groupDialog').showModal();
   renderGroupDialog();
+  showWorkDialog(dialog);
 }
 
 function closeGroupDialog() {
-  groupEditor = null;
   const dialog = $('groupDialog');
-  if (dialog.open) dialog.close();
+  if (dialog.open && !dialog.hasAttribute('data-working')) dialog.close();
 }
 
 function groupDialogRows() {
@@ -3810,35 +4068,29 @@ function renderGroupDialog() {
   $('groupFiles').textContent = t('Add files…', 'Добавить файлы…');
   $('groupCancel').textContent = t('Cancel', 'Отмена');
   $('groupSave').textContent = t('Save', 'Сохранить');
-  $('groupSave').disabled = busy() || !groupEditor.name.trim();
 
   const list = $('groupAppList');
+  const scroll = list.scrollTop;
   const rows = groupDialogRows();
-  list.hidden = rows.length === 0;
-  if (rows.length === 0) {
-    list.replaceChildren();
-    return;
+  if (rows.length > 0) {
+    list.replaceChildren(...rows.map(app => appChoice(app, appKey(app.path), groupEditor.apps, refreshGroupSave)));
+  } else {
+    list.replaceChildren(el('div', 'app-empty', t(
+      'No applications yet. Add files or a folder.', 'Приложений пока нет. Добавьте файлы или папку.')));
   }
-  list.replaceChildren(...rows.map((row) => {
-    const key = appKey(row.path);
-    const item = el('label', 'app-item' + (groupEditor.apps.has(key) ? ' selected' : ''));
-    const box = el('input');
-    box.type = 'checkbox';
-    box.checked = groupEditor.apps.has(key);
-    box.addEventListener('change', () => {
-      if (box.checked) groupEditor.apps.add(key); else groupEditor.apps.delete(key);
-      item.classList.toggle('selected', box.checked);
-    });
-    item.appendChild(box);
-    item.appendChild(appIcon(row.path, 20));
-    item.appendChild(el('span', 'app-name', row.name));
-    item.appendChild(el('span', 'app-path', row.path));
-    return item;
-  }));
+  list.scrollTop = scroll;
+  refreshGroupSave();
+}
+
+function refreshGroupSave() {
+  if (!groupEditor) return;
+  $('groupSave').disabled = busy() || !groupEditor.name.trim();
+  showDialogMessage('groupDialogStatus', selectionCount(groupEditor.apps.size));
 }
 
 async function saveGroupDialog() {
-  if (!groupEditor) return;
+  const dialog = $('groupDialog');
+  if (!dialog.open || dialog.hasAttribute('data-working') || !groupEditor || busy()) return;
   const name = groupEditor.name.trim();
   if (!name) return;
   const apps = groupDialogRows()
@@ -3850,48 +4102,61 @@ async function saveGroupDialog() {
     newName: name,
     apps,
   };
-  closeGroupDialog();
-  return post('/api/apps/group', body);
-}
-
-async function scanAppFolder() {
+  setWorkDialogBusy(dialog, true);
+  showDialogMessage('groupDialogStatus', t('Saving group…', 'Сохранение группы…'));
+  let error;
   try {
-    const response = await fetch('/api/apps/folder', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: '{}',
-    });
-    if (!response.ok) throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
-    const payload = await response.json();
-    const apps = payload.apps || [];
-    folderScan = {
-      folder: payload.folder || '',
-      apps,
-      selected: new Set(apps.map((app) => appKey(app.path))),
-    };
-    $('folderDialog').showModal();
-    renderFolderDialog();
+    const next = await post('/api/apps/group', body);
+    error = next?.apps?.error?.message;
   } catch (err) {
-    uiError = err.message;
-    renderBanners();
+    error = err.message;
+  } finally {
+    setWorkDialogBusy(dialog, false);
+  }
+  if (error) {
+    refreshGroupSave();
+    showDialogMessage('groupDialogStatus', error, true);
+    $('groupSave').focus({preventScroll: true});
+  } else {
+    closeGroupDialog();
   }
 }
 
-async function scanAppFiles() {
-  if (!groupEditor) return;
+async function scanGroupApps(source) {
+  const dialog = $('groupDialog');
+  if (!dialog.open || dialog.hasAttribute('data-working') || !groupEditor) return;
+  const fromFolder = source === 'folder';
+  setWorkDialogBusy(dialog, true);
+  showDialogMessage('groupDialogStatus', fromFolder ? t('Choose a folder…', 'Выберите папку…') : t('Choose files…', 'Выберите файлы…'));
+  let result, error;
   try {
-    const response = await fetch('/api/apps/files', {
+    const response = await fetch('/api/apps/' + source, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: '{}',
     });
     if (!response.ok) throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
-    const payload = await response.json();
-    for (const app of payload.apps || []) addPendingApp(app);
-    renderGroupDialog();
+    result = await response.json();
   } catch (err) {
-    uiError = err.message;
-    renderBanners();
+    error = err.message;
+  } finally {
+    setWorkDialogBusy(dialog, false);
+    refreshGroupSave();
+    $(fromFolder ? 'groupFolder' : 'groupFiles').focus({preventScroll: true});
+  }
+  if (error) {
+    showDialogMessage('groupDialogStatus', error, true);
+    return;
+  }
+  const apps = result.apps || [];
+  if (fromFolder) {
+    if (!result.folder) return; // Windows file dialog was canceled.
+    folderScan = {folder: result.folder, apps, selected: new Set(apps.map(app => appKey(app.path)))};
+    renderFolderDialog();
+    showWorkDialog($('folderDialog'));
+  } else {
+    for (const app of apps) addPendingApp(app);
+    renderGroupDialog();
   }
 }
 
@@ -3913,27 +4178,25 @@ function renderFolderDialog() {
   $('folderDialogTitle').textContent = t('Add from folder', 'Добавить из папки');
   $('folderCancel').textContent = t('Cancel', 'Отмена');
   $('folderAdd').textContent = t('Add selected', 'Добавить выбранные');
-  $('folderDialogNote').textContent = folderScan.apps.length === 0
-    ? t('No applications were found in this folder.', 'В этой папке приложений не найдено.')
-    : t(`Found ${folderScan.apps.length} in ${folderScan.folder}`, `Найдено: ${folderScan.apps.length} — ${folderScan.folder}`);
+  const found = t(`Found: ${folderScan.apps.length} · `, `Найдено: ${folderScan.apps.length} · `) + folderScan.folder;
+  showDialogMessage('folderDialogNote', found);
+  $('folderDialogNote').title = found;
   const list = $('folderDialogList');
-  list.replaceChildren(...folderScan.apps.map((app) => {
-    const key = appKey(app.path);
-    const item = el('label', 'app-item' + (folderScan.selected.has(key) ? ' selected' : ''));
-    const box = el('input');
-    box.type = 'checkbox';
-    box.checked = folderScan.selected.has(key);
-    box.addEventListener('change', () => {
-      if (box.checked) folderScan.selected.add(key); else folderScan.selected.delete(key);
-      item.classList.toggle('selected', box.checked);
-      $('folderAdd').disabled = folderScan.selected.size === 0;
-    });
-    item.appendChild(box);
-    item.appendChild(el('span', 'app-name', app.name));
-    item.appendChild(el('span', 'app-path', app.path));
-    return item;
-  }));
-  $('folderAdd').disabled = folderScan.selected.size === 0;
+  if (folderScan.apps.length > 0) {
+    list.replaceChildren(...folderScan.apps.map(app =>
+      appChoice(app, appKey(app.path), folderScan.selected, refreshFolderAdd, false)));
+  } else {
+    list.replaceChildren(el('div', 'app-empty', t(
+      'No applications were found in this folder.', 'В этой папке приложений не найдено.')));
+  }
+  list.scrollTop = 0;
+  refreshFolderAdd();
+}
+
+function refreshFolderAdd() {
+  const size = folderScan.selected.size;
+  $('folderAdd').disabled = size === 0;
+  showDialogMessage('folderDialogStatus', selectionCount(size));
 }
 
 function addFolderApps() {
@@ -3963,102 +4226,128 @@ function openEditor() {
       shareApps: route.shareApps,
     })),
     editing: null, // index or 'new'
-    error: '',
     form: {name:'', icon:'route', prefixes:'', disabled:false, shareApps:false},
   };
-  $('routeDialog').showModal();
-  renderEditor(true);
-}
-
-function closeEditor() {
-  editor = null;
-  $('routeDialog').close();
-  render();
-}
-
-function renderEditor(force) {
-  const dialog = $('routeDialog');
-  if (!editor || !dialog.open) return;
   $('routeDialogTitle').textContent = t('Routes through VPN', 'Маршруты через VPN');
   $('routeCancel').textContent = t('Cancel', 'Отмена');
   $('routeApply').textContent = t('Apply', 'Применить');
-  $('routeApply').disabled = busy();
+  showWorkDialog($('routeDialog'));
+  renderEditor();
+  $('routeDialogBody').scrollTop = 0;
+  $('routeMode').focus({preventScroll: true});
+}
+
+function closeEditor() {
+  const dialog = $('routeDialog');
+  if (!dialog.open || dialog.hasAttribute('data-working')) return;
+  editor = null;
+  dialog.close();
+  renderPending();
+}
+
+function renderEditor() {
+  const dialog = $('routeDialog');
+  if (!editor || !dialog.open) return;
+  const editing = editor.editing !== null;
+  $('routeApply').disabled = busy() || editing;
+  showDialogMessage('routeDialogStatus', editing
+    ? t('Save or cancel this route first.', 'Сначала сохраните или отмените правку маршрута.') : '');
 
   const body = $('routeDialogBody');
+  const scroll = body.scrollTop;
   clear(body);
-  if (editor.error) {
-    body.appendChild(el('div', 'error', editor.error));
-  }
 
   const fullLabel = el('label', 'check');
   const full = document.createElement('input');
   full.type = 'checkbox';
+  full.id = 'routeMode';
   full.checked = !editor.split;
-  full.onchange = () => { editor.split = !full.checked; renderEditor(); };
+  const modeNote = el('p', 'dialog-message');
+  modeNote.id = 'routeModeNote';
+  const updateModeNote = () => {
+    modeNote.textContent = editor.split
+      ? t('Only the selected prefixes go through the VPN. Other traffic goes directly.',
+        'Через VPN идут только выбранные префиксы. Остальной трафик идёт напрямую.')
+      : t('All traffic goes through the VPN.', 'Весь трафик идёт через VPN.');
+  };
+  full.setAttribute('aria-describedby', modeNote.id);
+  full.onchange = () => { editor.split = !full.checked; updateModeNote(); };
   fullLabel.appendChild(full);
   fullLabel.appendChild(document.createTextNode(t('Send all traffic through the VPN (full tunnel)', 'Весь трафик через VPN (полный туннель)')));
   body.appendChild(fullLabel);
-  body.appendChild(el('div', 'muted', t('Only the selected prefixes are sent through the VPN. Everything else goes directly.', 'Через VPN идут только выбранные префиксы. Остальной трафик идёт напрямую.')));
+  body.appendChild(modeNote);
+  updateModeNote();
 
-  body.appendChild(el('div', 'subhead', t('PRESETS', 'ПРЕСЕТЫ')));
-  body.appendChild(el('div', 'muted', t('Checked presets are shown on the main screen. Unchecking hides and disables a preset but keeps it in the profile.',
+  const presetsSection = el('section', 'section route-editor-section');
+  const presetsHead = el('div', 'section-head');
+  presetsHead.appendChild(el('h3', 'section-title', t('Presets', 'Пресеты')));
+  presetsSection.appendChild(presetsHead);
+  presetsSection.appendChild(el('p', 'route-help', t('Checked presets are shown on the main screen. Unchecking hides and disables a preset but keeps it in the profile.',
     'Отмеченные пресеты показываются на главном экране. Снятая отметка скрывает и выключает пресет, но сохраняет его в профиле.')));
   const presets = (state.routes.catalog && state.routes.catalog.presets) || [];
   if (presets.length === 0) {
-    body.appendChild(el('div', 'empty', t('No presets are available.', 'Доступных пресетов нет.')));
+    presetsSection.appendChild(el('div', 'empty', t('No presets are available.', 'Доступных пресетов нет.')));
   }
   for (const preset of presets) {
-    const row = el('label', 'check');
+    const row = el('label', 'row route-preset');
     const image = document.createElement('img');
     image.className = 'route-icon';
     image.alt = '';
     image.src = '/api/routes/icon?id=' + encodeURIComponent(preset.id);
     image.onerror = () => { image.style.visibility = 'hidden'; };
-    row.appendChild(image);
     const box = document.createElement('input');
     box.type = 'checkbox';
     box.checked = editor.presets.has(preset.id);
     box.onchange = () => {
       if (box.checked) editor.presets.add(preset.id); else editor.presets.delete(preset.id);
     };
-    row.appendChild(box);
-    const text = el('span');
-    text.appendChild(document.createTextNode(preset.name || preset.id));
-    text.appendChild(el('span', 'muted', ' · ' + prefixCount(preset.prefixCount || 0) + (preset.available ? '' : ' · ' + t('unavailable', 'недоступен'))));
-    if (preset.description) text.appendChild(el('div', 'row-meta', preset.description));
+    row.append(box, image);
+    const text = el('span', 'row-main');
+    text.appendChild(el('span', 'row-name', preset.name || preset.id));
+    const count = prefixCount(preset.prefixCount || 0) + (preset.available ? '' : ' · ' + t('unavailable', 'недоступен'));
+    text.appendChild(el('span', 'row-meta', count));
+    if (preset.description) {
+      text.appendChild(el('span', 'row-meta', preset.description));
+      row.title = preset.description;
+    }
     row.appendChild(text);
-    body.appendChild(row);
+    presetsSection.appendChild(row);
   }
+  body.appendChild(presetsSection);
 
-  body.appendChild(el('div', 'subhead', t('CUSTOM ROUTES', 'СВОИ МАРШРУТЫ')));
+  const customSection = el('section', 'section route-editor-section');
+  const customHead = el('div', 'section-head');
+  customHead.appendChild(el('h3', 'section-title', t('Custom routes', 'Свои маршруты')));
+  const add = el('button', 'quiet', t('Add route…', 'Добавить маршрут…'));
+  add.id = 'routeCustomAdd';
+  add.dataset.action = 'new-custom';
+  add.disabled = editing;
+  customHead.appendChild(add);
+  customSection.appendChild(customHead);
   if (editor.custom.length === 0) {
-    body.appendChild(el('div', 'empty', t('No custom routes yet.', 'Своих маршрутов пока нет.')));
+    customSection.appendChild(el('div', 'empty', t('No custom routes yet.', 'Своих маршрутов пока нет.')));
   }
   editor.custom.forEach((route, index) => {
-    const row = el('div', 'compact-row');
-    const main = el('div', 'compact-main');
+    const row = el('div', 'row');
+    const main = el('div', 'row-main');
     main.appendChild(el('div', 'row-name', (route.name || '—') + (route.disabled ? ' · ' + t('off', 'выкл.') : '')));
     main.appendChild(el('div', 'row-meta', (route.prefixes || '').split('\n').filter(Boolean).join(', ') + (route.shareApps ? ' · ' + t('All apps', 'Все приложения') : '')));
     row.appendChild(main);
     const edit = iconButton('pencil', t('Edit', 'Изменить'), 'small');
     edit.dataset.action = 'edit-custom';
     edit.dataset.index = String(index);
+    edit.disabled = editing;
     const remove = iconButton('trash', t('Remove', 'Удалить'), 'small danger');
     remove.dataset.action = 'delete-custom';
     remove.dataset.index = String(index);
-    row.appendChild(edit);
-    row.appendChild(remove);
-    body.appendChild(row);
+    remove.disabled = editing;
+    row.append(edit, remove);
+    customSection.appendChild(row);
   });
 
-  if (editor.editing === null) {
-    const add = iconButton('plus', t('Add custom route', 'Добавить свой маршрут'), 'small');
-    add.dataset.action = 'new-custom';
-    add.style.marginTop = '8px';
-    body.appendChild(add);
-  } else {
-    body.appendChild(renderCustomForm());
-  }
+  body.appendChild(customSection);
+  if (editing) body.appendChild(renderCustomForm());
+  body.scrollTop = scroll;
 }
 
 function renderCustomForm() {
@@ -4067,31 +4356,50 @@ function renderCustomForm() {
   nameLabel.appendChild(el('span', null, t('Name', 'Название')));
   const name = document.createElement('input');
   name.type = 'text';
+  name.id = 'routeCustomName';
   name.value = editor.form.name;
   name.placeholder = t('e.g. Home office', 'например, Домашний офис');
-  name.oninput = () => { editor.form.name = name.value; };
+  name.oninput = () => {
+    editor.form.name = name.value;
+    name.removeAttribute('aria-invalid');
+  };
   nameLabel.appendChild(name);
   form.appendChild(nameLabel);
 
   const iconLabel = el('div', 'field');
-  iconLabel.appendChild(el('span', null, t('Icon', 'Иконка')));
-  const icons = el('div', 'icon-pick');
-  for (const id of ['globe', 'shield', 'cloud', 'chat', 'lock', 'route']) {
-    const button = el('button', 'small' + (editor.form.icon === id ? ' sel' : ''), iconGlyph(id));
+  const iconText = t('Icon', 'Иконка');
+  iconLabel.appendChild(el('span', null, iconText));
+  const iconChoices = el('div', 'icon-pick');
+  iconChoices.setAttribute('role', 'group');
+  iconChoices.setAttribute('aria-label', iconText);
+  for (const [id, en, ru] of [
+    ['globe', 'Globe', 'Глобус'], ['shield', 'Shield', 'Щит'], ['cloud', 'Cloud', 'Облако'],
+    ['chat', 'Chat', 'Чат'], ['lock', 'Lock', 'Замок'], ['route', 'Route', 'Маршрут'],
+  ]) {
+    const button = el('button', 'small', iconGlyph(id));
     button.type = 'button';
-    button.title = id;
-    button.onclick = () => { editor.form.icon = id; renderEditor(); };
-    icons.appendChild(button);
+    button.title = t(en, ru);
+    button.setAttribute('aria-label', button.title);
+    button.setAttribute('aria-pressed', String(editor.form.icon === id));
+    button.onclick = () => {
+      editor.form.icon = id;
+      for (const choice of iconChoices.children) choice.setAttribute('aria-pressed', String(choice === button));
+    };
+    iconChoices.appendChild(button);
   }
-  iconLabel.appendChild(icons);
+  iconLabel.appendChild(iconChoices);
   form.appendChild(iconLabel);
 
   const prefixesLabel = el('label', 'field');
   prefixesLabel.appendChild(el('span', null, t('IP prefixes', 'IP-префиксы')));
   const prefixes = document.createElement('textarea');
+  prefixes.id = 'routeCustomPrefixes';
   prefixes.value = editor.form.prefixes;
   prefixes.placeholder = '10.0.0.0/8\n192.168.1.1';
-  prefixes.oninput = () => { editor.form.prefixes = prefixes.value; };
+  prefixes.oninput = () => {
+    editor.form.prefixes = prefixes.value;
+    prefixes.removeAttribute('aria-invalid');
+  };
   prefixesLabel.appendChild(prefixes);
   form.appendChild(prefixesLabel);
 
@@ -4114,13 +4422,11 @@ function renderCustomForm() {
   form.appendChild(off);
 
   const buttons = el('div', 'row-actions');
-  buttons.style.marginTop = '8px';
+  const cancel = el('button', 'small', t('Cancel edit', 'Отменить правку'));
+  cancel.dataset.action = 'cancel-custom';
   const save = el('button', 'primary small', t('Save route', 'Сохранить маршрут'));
   save.dataset.action = 'save-custom';
-  const cancel = el('button', 'small', t('Cancel', 'Отмена'));
-  cancel.dataset.action = 'cancel-custom';
-  buttons.appendChild(save);
-  buttons.appendChild(cancel);
+  buttons.append(cancel, save);
   form.appendChild(buttons);
   return form;
 }
@@ -4152,34 +4458,45 @@ function collectSelection(apply) {
   };
 }
 
-function saveEditor() {
-  if (!editor) return;
-  $('routeApply').disabled = true;
+async function saveEditor() {
+  const dialog = $('routeDialog');
+  if (!editor || editor.editing !== null || !dialog.open || dialog.hasAttribute('data-working') || busy()) return;
+  setWorkDialogBusy(dialog, true);
+  showDialogMessage('routeDialogStatus', t('Applying routes…', 'Применение маршрутов…'));
   uiError = '';
   const body = collectSelection(true);
-  run(async () => {
-    try {
-      const response = await fetch('/api/routes/selection', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(body),
-      });
-      if (response.status === 409 && response.headers.get('X-Kaskad-Cancel') === 'reconnect') {
-        // The user canceled the native reconnect prompt; keep the editor and
-        // its draft open, exactly like the native route dialog.
-        $('routeApply').disabled = false;
-        return;
-      }
-      if (!response.ok) throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
-      apply(await response.json());
-    } catch (err) {
-      $('routeApply').disabled = false;
-      editor.error = err.message;
-      renderEditor();
-      throw err;
+  let succeeded = false;
+  try {
+    const response = await fetch('/api/routes/selection', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body),
+    });
+    if (response.status === 409 && response.headers.get('X-Kaskad-Cancel') === 'reconnect') {
+      await load();
+      showDialogMessage('routeDialogStatus', t('Reconnect canceled. Your edits are still here.',
+        'Переподключение отменено. Правки остались в диалоге.'));
+      return;
     }
-    closeEditor();
-  });
+    if (!response.ok) throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
+    apply(await response.json());
+    succeeded = true;
+  } catch (err) {
+    await load();
+    showDialogMessage('routeDialogStatus', err.message, true);
+  } finally {
+    setWorkDialogBusy(dialog, false);
+    $('routeApply').disabled = busy();
+    if (!succeeded) $('routeApply').focus({preventScroll: true});
+  }
+  if (succeeded) closeEditor();
+}
+
+function finishCustomEdit(index = editor.editing) {
+  editor.editing = null;
+  renderEditor();
+  const edit = $('routeDialogBody').querySelector(`[data-action="edit-custom"][data-index="${index}"]`);
+  (edit || $('routeCustomAdd')).focus();
 }
 
 // ---- Tunnel editor ------------------------------------------------------
@@ -4192,10 +4509,24 @@ function showTunnelEditorStatus(message, failed = false) {
   const status = $('tunnelEditorStatus');
   status.textContent = message;
   status.classList.toggle('failed', failed);
+  status.scrollTop = 0;
+  status.tabIndex = status.scrollHeight > status.clientHeight ? 0 : -1;
 }
 
 async function loadTunnelEditor(name) {
   $('tunnelEditorWindow').hidden = false;
+  $('tunnelEditorNameLabel').textContent = t('Name', 'Название');
+  $('tunnelEditorPublicKeyLabel').textContent = t('Public key', 'Открытый ключ');
+  $('tunnelEditorTabs').setAttribute('aria-label', t('Tunnel editor', 'Редактор туннеля'));
+  $('tunnelConfigTab').textContent = t('Configuration', 'Конфигурация');
+  $('tunnelRoutingTab').textContent = t('Routing', 'Маршрутизация');
+  $('tunnelEditorBlockLabel').textContent = t('Block untunneled traffic (kill-switch)', 'Блокировать трафик вне туннеля (kill-switch)');
+  $('tunnelEditorAppsTitle').textContent = t('Application routing', 'Маршрутизация приложений');
+  $('tunnelEditorAppRoutingLabel').textContent = t('Enable app routing', 'Включить маршрутизацию приложений');
+  $('tunnelEditorVPNOnlyLabel').textContent = t('Selected apps only', 'Только выбранные приложения');
+  $('tunnelEditorRoutingNote').textContent = t(
+    'Local subnets are kept from this profile. Individual app switches and shared subnets are managed on the Dashboard.',
+    'Локальные подсети сохраняются из текущего профиля. Отдельные переключатели приложений и общие подсети настраиваются на панели управления.');
   $('tunnelCancel').textContent = t('Cancel', 'Отмена');
   $('tunnelSave').textContent = t('Save', 'Сохранить');
   showTunnelEditorStatus(t('Loading tunnel…', 'Загрузка туннеля…'));
@@ -4228,7 +4559,9 @@ async function loadTunnelEditor(name) {
   };
   renderTunnelEditor();
   showTunnelEditorStatus('');
-  $('tunnelSave').disabled = false;
+  setTunnelEditorBusy(false);
+  const firstField = tunnelEditor.name ? $('tunnelEditorConfig') : $('tunnelEditorName');
+  firstField.focus({preventScroll: true});
 }
 
 async function closeTunnelEditor() {
@@ -4243,34 +4576,42 @@ function setTunnelEditorBusy(busy) {
 }
 
 function renderTunnelEditor() {
-  const body = $('tunnelEditorFields');
-  const nameField = el('label', 'field');
-  nameField.appendChild(el('span', null, t('Name', 'Название')));
-  const name = document.createElement('input');
-  name.type = 'text';
+  const tablist = $('tunnelEditorTabs');
+  const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
+  const selectTab = (button) => {
+    for (const tab of tabs) {
+      const selected = tab === button;
+      tab.classList.toggle('active', selected);
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      $(tab.getAttribute('aria-controls')).inert = !selected;
+    }
+    button.focus({preventScroll: true});
+  };
+  for (const tab of tabs) tab.onclick = () => selectTab(tab);
+  tablist.onkeydown = (event) => {
+    const index = tabs.indexOf(event.target);
+    if (index < 0) return;
+    let next;
+    switch (event.key) {
+      case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
+      case 'ArrowRight': next = (index + 1) % tabs.length; break;
+      case 'Home': next = 0; break;
+      case 'End': next = tabs.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    selectTab(tabs[next]);
+  };
+
+  const name = $('tunnelEditorName');
   name.value = tunnelEditor.newName;
   name.oninput = () => { tunnelEditor.newName = name.value; };
-  nameField.appendChild(name);
-  body.appendChild(nameField);
+  $('tunnelEditorPublicKey').value = tunnelEditor.publicKey || '—';
 
-  const keyField = el('label', 'field');
-  keyField.appendChild(el('span', null, t('Public key', 'Открытый ключ')));
-  const key = document.createElement('input');
-  key.type = 'text';
-  key.value = tunnelEditor.publicKey || '—';
-  key.readOnly = true;
-  keyField.appendChild(key);
-  body.appendChild(keyField);
-
-  const configField = el('label', 'field');
-  configField.appendChild(el('span', null, t('Configuration', 'Конфигурация')));
-  const wrap = el('div', 'editor-wrap');
-  const highlight = el('pre', 'highlight');
-  highlight.setAttribute('aria-hidden', 'true');
-  const config = document.createElement('textarea');
+  const highlight = $('tunnelEditorHighlight');
+  const config = $('tunnelEditorConfig');
   config.value = tunnelEditor.config;
-  config.spellcheck = false;
-  config.wrap = 'off';
   const alignHighlight = () => {
     highlight.style.width = config.clientWidth + 'px';
     highlight.style.height = config.clientHeight + 'px';
@@ -4283,38 +4624,32 @@ function renderTunnelEditor() {
   };
   config.oninput = () => { tunnelEditor.config = config.value; sync(); };
   config.addEventListener('scroll', alignHighlight);
-  wrap.appendChild(highlight);
-  wrap.appendChild(config);
-  configField.appendChild(wrap);
-  body.appendChild(configField);
   new ResizeObserver(alignHighlight).observe(config);
   sync();
 
-  if (tunnelEditor.blockAvailable) {
-    const block = el('label', 'check');
-    const blockBox = document.createElement('input');
-    blockBox.type = 'checkbox';
-    blockBox.checked = tunnelEditor.blockChecked;
-    blockBox.onchange = () => {
-      tunnelEditor.blockChecked = blockBox.checked;
-      tunnelEditor.blockTouched = true;
-    };
-    block.appendChild(blockBox);
-    block.appendChild(document.createTextNode(t('Block untunneled traffic (kill-switch)',
-      'Блокировать трафик вне туннеля (kill-switch)')));
-    body.appendChild(block);
-  }
-
-  const apps = el('div');
-  apps.id = 'tunnelEditorApps';
-  body.appendChild(apps);
+  $('tunnelEditorBlockField').hidden = !tunnelEditor.blockAvailable;
+  const blockBox = $('tunnelEditorBlock');
+  blockBox.checked = tunnelEditor.blockChecked;
+  blockBox.onchange = () => {
+    tunnelEditor.blockChecked = blockBox.checked;
+    tunnelEditor.blockTouched = true;
+  };
+  const routingBox = $('tunnelEditorAppRouting');
+  routingBox.checked = tunnelEditor.routingEnabled;
+  routingBox.onchange = () => {
+    tunnelEditor.routingEnabled = routingBox.checked;
+    renderEditorAppSummary();
+  };
+  const onlyBox = $('tunnelEditorVPNOnly');
+  onlyBox.checked = tunnelEditor.vpnOnly;
+  onlyBox.disabled = !tunnelEditor.vpnOnlyAvailable && !tunnelEditor.vpnOnly;
+  onlyBox.onchange = () => {
+    tunnelEditor.vpnOnly = onlyBox.checked;
+    renderEditorAppSummary();
+  };
+  paintIcon($('tunnelEditorAddApp'), 'plus', t('Add apps…', 'Добавить приложения…')).onclick = pickEditorApps;
+  renderEditorAppSummary();
   renderEditorApps();
-
-  body.appendChild(el('div', 'row-meta', t(
-    'Local subnet choices are kept from the existing profile; shared subnets are managed on the Dashboard.',
-    'Локальные подсети сохраняются из текущего профиля; общие подсети настраиваются на панели управления.')));
-  const firstField = tunnelEditor.name ? config : name;
-  firstField.focus({preventScroll: true});
 }
 
 function highlightConf(text) {
@@ -4342,66 +4677,47 @@ function editorAppName(path) {
 }
 
 function renderEditorApps() {
-  const section = el('div', 'field');
-  section.appendChild(el('span', null, t('Application routing', 'Маршрутизация приложений')));
-
-  const routing = el('label', 'check');
-  const routingBox = document.createElement('input');
-  routingBox.type = 'checkbox';
-  routingBox.checked = tunnelEditor.routingEnabled;
-  routingBox.onchange = () => { tunnelEditor.routingEnabled = routingBox.checked; updateSummary(); };
-  routing.appendChild(routingBox);
-  routing.appendChild(document.createTextNode(t('Enable app routing', 'Маршрутизация приложений')));
-  section.appendChild(routing);
-
-  const only = el('label', 'check');
-  const onlyBox = document.createElement('input');
-  onlyBox.type = 'checkbox';
-  onlyBox.checked = tunnelEditor.vpnOnly;
-  onlyBox.disabled = !tunnelEditor.vpnOnlyAvailable && !tunnelEditor.vpnOnly;
-  onlyBox.onchange = () => { tunnelEditor.vpnOnly = onlyBox.checked; updateSummary(); };
-  only.appendChild(onlyBox);
-  only.appendChild(document.createTextNode(t('Selected apps only', 'Только выбранные приложения')));
-  section.appendChild(only);
-
-  const list = el('div', 'app-list');
+  const list = $('tunnelEditorApps');
+  const panel = $('tunnelRoutingPanel');
+  const scroll = panel.scrollTop;
+  list.replaceChildren();
   if (tunnelEditor.apps.length === 0) {
-    list.appendChild(el('div', 'row-meta', t('No applications selected.', 'Приложения не выбраны.')));
+    list.appendChild(el('div', 'app-empty', t('No applications selected.', 'Приложения не выбраны.')));
   }
   tunnelEditor.apps.forEach((path, index) => {
     const row = el('div', 'row');
     const main = el('div', 'row-main');
-    main.appendChild(el('div', 'row-name', editorAppName(path)));
+    const name = editorAppName(path);
+    main.title = path;
+    main.appendChild(el('div', 'row-name', name));
     main.appendChild(el('div', 'row-meta', path));
     row.appendChild(main);
-    const remove = iconButton('trash', t('Remove', 'Удалить'), 'small danger');
+    const remove = iconButton('trash', t(`Remove ${name}`, `Удалить ${name}`), 'small danger');
     remove.onclick = () => {
       tunnelEditor.apps.splice(index, 1);
       renderEditorApps();
+      const next = list.querySelectorAll('button')[index] || $('tunnelEditorAddApp');
+      next.focus();
     };
     row.appendChild(remove);
     list.appendChild(row);
   });
-  section.appendChild(list);
+  panel.scrollTop = scroll;
+}
 
-  const add = iconButton('plus', t('Add apps…', 'Добавить приложения…'), 'small');
-  add.onclick = pickEditorApps;
-  section.appendChild(add);
-
-  const summary = el('div', 'row-meta');
-  const updateSummary = () => {
-    summary.textContent = tunnelEditor.routingEnabled
-      ? (tunnelEditor.vpnOnly
-        ? t('Listed apps use the VPN; everything else connects directly. Individual app switches and shared subnets are managed on the Dashboard.',
-          'Приложения из списка идут через VPN, остальные — напрямую. Отдельные переключатели приложений и общие подсети настраиваются на панели управления.')
-        : t('Listed apps connect directly; everything else uses the VPN. Individual app switches and shared subnets are managed on the Dashboard.',
-          'Приложения из списка идут напрямую, остальные — через VPN. Отдельные переключатели приложений и общие подсети настраиваются на панели управления.'))
-      : t('App routing is off. The list is saved with this tunnel.',
-        'Маршрутизация приложений выключена. Список сохраняется вместе с туннелем.');
-  };
-  updateSummary();
-  section.appendChild(summary);
-  $('tunnelEditorApps').replaceChildren(section);
+function renderEditorAppSummary() {
+  let summary;
+  if (!tunnelEditor.routingEnabled) {
+    summary = t('App routing is off. The list is saved with this tunnel.',
+      'Маршрутизация приложений выключена. Список сохраняется вместе с туннелем.');
+  } else if (tunnelEditor.vpnOnly) {
+    summary = t('Listed apps use the VPN; everything else connects directly.',
+      'Приложения из списка идут через VPN, остальные — напрямую.');
+  } else {
+    summary = t('Listed apps connect directly; everything else uses the VPN.',
+      'Приложения из списка идут напрямую, остальные — через VPN.');
+  }
+  $('tunnelEditorAppSummary').textContent = summary;
 }
 
 async function pickEditorApps() {
@@ -4427,11 +4743,13 @@ async function pickEditorApps() {
     showTunnelEditorStatus(err.message, true);
   } finally {
     setTunnelEditorBusy(false);
+    $('tunnelEditorAddApp').focus();
   }
 }
 
 async function saveTunnelEditor() {
   if (!tunnelEditor || tunnelEditor.busy) return;
+  const focused = document.activeElement;
   setTunnelEditorBusy(true);
   showTunnelEditorStatus(t('Saving tunnel…', 'Сохранение туннеля…'));
   try {
@@ -4456,12 +4774,14 @@ async function saveTunnelEditor() {
     showTunnelEditorStatus(err.message, true);
   } finally {
     setTunnelEditorBusy(false);
+    focused?.focus({preventScroll: true});
   }
 }
 
 // ---- events -------------------------------------------------------------
 
 const actions = {
+  'dismiss-primary-notice': dismissPrimaryNotice,
   'pin-exit': (node) => post('/api/exits/pin', {id: Number(node.dataset.id)}),
   'move-exit': (node) => post('/api/exits/move', {id: Number(node.dataset.id), delta: Number(node.dataset.delta)}),
   'apply-exits': () => post('/api/exits/apply'),
@@ -4481,6 +4801,7 @@ const actions = {
     editor.editing = 'new';
     editor.form = {name: '', icon: 'route', prefixes: '', disabled: false, shareApps: false};
     renderEditor();
+    $('routeCustomName').focus();
   },
   'edit-custom': (node) => {
     const index = Number(node.dataset.index);
@@ -4488,25 +4809,30 @@ const actions = {
     editor.editing = index;
     editor.form = {...route};
     renderEditor();
+    $('routeCustomName').focus();
   },
   'delete-custom': (node) => {
-    editor.custom.splice(Number(node.dataset.index), 1);
-    editor.editing = null;
-    renderEditor();
+    const index = Number(node.dataset.index);
+    editor.custom.splice(index, 1);
+    finishCustomEdit(Math.min(index, editor.custom.length - 1));
   },
-  'cancel-custom': () => {
-    editor.editing = null;
-    renderEditor();
-  },
+  'cancel-custom': () => finishCustomEdit(),
   'save-custom': () => {
     const form = editor.form;
-    if (!form.name.trim()) { uiError = t('Enter a name for the route.', 'Введите название маршрута.'); renderBanners(); return; }
-    if (!form.prefixes.trim()) { uiError = t('Enter at least one IP prefix.', 'Введите хотя бы один IP-префикс.'); renderBanners(); return; }
+    if (!form.name.trim() || !form.prefixes.trim()) {
+      const missingName = !form.name.trim();
+      const field = $(missingName ? 'routeCustomName' : 'routeCustomPrefixes');
+      field.setAttribute('aria-invalid', 'true');
+      field.focus();
+      showDialogMessage('routeDialogStatus', missingName
+        ? t('Enter a name for the route.', 'Введите название маршрута.')
+        : t('Enter at least one IP prefix.', 'Введите хотя бы один IP-префикс.'), true);
+      return;
+    }
     const route = {...form};
     if (editor.editing === 'new') editor.custom.push(route);
     else editor.custom[editor.editing] = route;
-    editor.editing = null;
-    renderEditor();
+    finishCustomEdit();
   },
   'toggle-app': (node) => post('/api/apps/toggle', {path: node.dataset.path, enabled: node.dataset.enabled === '1'}),
   'open-app-menu': openAppRowMenu,
@@ -4516,14 +4842,9 @@ const actions = {
     if (index >= 0) return post('/api/apps/edit', {index});
   },
   'add-app': () => openAppsDialog(),
-  'close-apps': () => appsDialog().close(),
-  'browse-apps': () => { appsDialog().close(); run(() => post('/api/apps/add')); },
-  'add-selected-apps': () => {
-    const paths = [...selectedApps];
-    if (!paths.length) return;
-    appsDialog().close();
-    run(() => post('/api/apps/paths', {paths}));
-  },
+  'close-apps': () => $('appsDialog').close(),
+  'browse-apps': () => { $('appsDialog').close(); return post('/api/apps/add'); },
+  'add-selected-apps': () => addSelectedApps(),
   'toggle-app-routing': () => post('/api/apps/routing', {enabled: !state.apps.routingEnabled}),
   'toggle-app-mode': () => post('/api/apps/mode', {vpnOnly: !state.apps.vpnOnly}),
   'apply-apps': () => post('/api/apps/apply'),
@@ -4541,8 +4862,8 @@ const actions = {
   }),
   'save-group': () => saveGroupDialog(),
   'close-group': () => closeGroupDialog(),
-  'group-folder': () => scanAppFolder(),
-  'group-files': () => scanAppFiles(),
+  'group-folder': () => scanGroupApps('folder'),
+  'group-files': () => scanGroupApps('files'),
   'add-folder-apps': () => addFolderApps(),
   'close-folder': () => closeFolderDialog(),
   'toggle-group-expand': (node) => {
@@ -4554,7 +4875,7 @@ const actions = {
   'show-dashboard': () => setView('dashboard'),
   'show-advanced': () => setView('advanced'),
   'show-devices': () => setView('devices'),
-  'add-device': () => addDevice(),
+  'add-device': () => openDeviceEdit(),
   'select-device': (node) => {
     const id = Number(node.dataset.id);
     if (selectedDevice === id) {
@@ -4563,18 +4884,19 @@ const actions = {
     } else {
       selectedDevice = id;
       deviceTraffic = null;
-      if (devicesCache) renderDevices(devicesCache);
+      if (devicesCache) renderDevices();
       loadDeviceTraffic(id);
       return;
     }
-    if (devicesCache) renderDevices(devicesCache);
+    if (devicesCache) renderDevices();
   },
   'device-export': (node) => deviceCommand('/api/devices/export', {id: Number(node.dataset.id)}),
   'device-exits': (node) => openDeviceExits(Number(node.dataset.id)),
   'move-device-exit': (node) => moveDeviceExit(Number(node.dataset.id), Number(node.dataset.delta)),
   'apply-device-exits': applyDeviceExitOrder,
   'close-device-exits': closeDeviceExits,
-  'delete-device': (node) => deleteDevice(Number(node.dataset.id)),
+  'delete-device': (node) => openDeviceEdit(Number(node.dataset.id)),
+  'close-device-edit': closeDeviceEdit,
   'toggle-device': (node) => deviceCommand('/api/devices/toggle', {id: Number(node.dataset.id)}),
   'advanced-tunnels': () => setAdvancedTab('tunnels'),
   'advanced-log': () => setAdvancedTab('log'),
@@ -4591,9 +4913,10 @@ const actions = {
   'advanced-import': () => post('/api/advanced/import'),
   'advanced-export': () => post('/api/advanced/export'),
   'advanced-log-copy': () => {
-    const selection = window.getSelection ? window.getSelection().toString() : '';
-    const visible = $('logView').textContent || '';
-    return post('/api/advanced/log/copy', {text: selection || visible});
+    const node = $('logView');
+    if (!logLines.length) return;
+    const selection = logSelectionOffsets(node) ? window.getSelection().toString() : '';
+    return post('/api/advanced/log/copy', {text: selection || node.textContent});
   },
   'advanced-log-save': () => post('/api/advanced/log/save'),
   'advanced-driver-rollback': () => post('/api/advanced/driver', {enable: false}),
@@ -4604,12 +4927,9 @@ const actions = {
   'edit-tunnel': (node) => openTunnelEditor(node.dataset.name),
   'close-tunnel-editor': () => closeTunnelEditor(),
   'save-tunnel': () => saveTunnelEditor(),
-  'open-signin': () => {
-    renderAccount();
-    $('signInDialog').showModal();
-  },
+  'open-signin': openAccountDialog,
   'close-signin': closeSignIn,
-  'panel-signout': () => post('/api/panel/signout'),
+  'panel-signout': signOutAccount,
   'panel-setup': () => post('/api/panel/setup'),
   'panel-local': () => post('/api/primary', {source: 'local', name: ''}),
 };
@@ -4630,8 +4950,7 @@ function updateConnectLabel() {
   const connect = $('connectBtn');
   const token = state && state.primary ? state.primary.state : '';
   let label = t('Connect', 'Подключить');
-  if (token === 'connecting') label = t('Connecting…', 'Подключение…');
-  else if (token === 'disconnecting') label = t('Disconnecting…', 'Отключение…');
+  if (token === 'connecting' || token === 'disconnecting') label = statusText(token);
   else if (token === 'connected') label = connectHover ? t('Disconnect', 'Отключить') : t('Connected', 'Подключено');
   connect.textContent = label;
 }
@@ -4646,34 +4965,58 @@ $('connectBtn').addEventListener('click', () => {
 });
 $('refreshBtn').addEventListener('click', () => run(() => post('/api/refresh')));
 
-// Escape closes the native dialog without going through closeEditor().
+// Escape closes an idle dialog without going through its buttons.
+for (const dialog of document.querySelectorAll('dialog.work-dialog')) {
+  dialog.addEventListener('cancel', (event) => {
+    if (dialog.hasAttribute('data-working')) event.preventDefault();
+  });
+}
 $('routeDialog').addEventListener('close', () => {
-  if (editor) {
+  if (!$('routeDialog').open) {
     editor = null;
-    render();
+    renderPending();
   }
 });
 
 $('groupName').addEventListener('input', () => {
   if (!groupEditor) return;
   groupEditor.name = $('groupName').value;
-  $('groupSave').disabled = busy() || !groupEditor.name.trim();
+  refreshGroupSave();
 });
-$('groupDialog').addEventListener('close', () => { groupEditor = null; });
-$('folderDialog').addEventListener('close', () => { folderScan = null; });
-$('signInDialog').addEventListener('cancel', () => {
-  if (signInAbort) signInAbort.abort();
+$('appsDialog').addEventListener('close', () => {
+  if (!$('appsDialog').open) appsPicker = null;
+});
+$('groupDialog').addEventListener('close', () => {
+  if (!$('groupDialog').open) groupEditor = null;
+});
+$('folderDialog').addEventListener('close', () => {
+  if ($('folderDialog').open) return;
+  folderScan = null;
+  if ($('groupDialog').open) $('groupFolder').focus({preventScroll: true});
+});
+$('accountForm').addEventListener('submit', submitAccount);
+$('accountForm').addEventListener('input', (event) => {
+  if (event.target.id === 'signInServer' || event.target.id === 'signInEmail') signInTouched = true;
+  refreshAccountControls();
+});
+$('signInDialog').addEventListener('cancel', (event) => {
+  event.preventDefault();
+  closeSignIn();
 });
 $('signInDialog').addEventListener('close', () => {
   if ($('signInDialog').open) return;
-  if (signInAbort) {
-    signInAbort.abort();
-    signInAbort = null;
-  }
-  signInPending = false;
-  const password = $('accountBody').querySelector('input[type="password"]');
-  if (password) password.value = '';
+  signInAbort?.abort();
+  signInAbort = null;
+  $('signInPassword').value = '';
   if (state) renderAccount();
+  renderPending();
+});
+$('deviceEditForm').addEventListener('submit', submitDeviceEdit);
+$('deviceName').addEventListener('input', () => {
+  $('deviceEditSubmit').disabled = !$('deviceName').value.trim();
+});
+$('deviceEditDialog').addEventListener('close', () => {
+  if (!$('deviceEditDialog').open) deviceEdit = null;
 });
 $('deviceExitsDialog').addEventListener('cancel', (event) => {
   event.preventDefault();
@@ -4684,9 +5027,7 @@ const tunnelViews = new Map();
 let activeTunnelView = '';
 let pendingTunnelScroll = null;
 
-function restoreTunnelView(next) {
-  const sessionChanged = state && (state.signedIn !== next.signedIn || state.email !== next.email ||
-    state.server !== next.server);
+function restoreTunnelView(next, sessionChanged) {
   const {primary} = next;
   const name = primary.selected || primary.name;
   const key = name ? JSON.stringify([primary.source, name.toLowerCase(), primary.profileKey]) : '';
@@ -4717,8 +5058,15 @@ function apply(next) {
   // Polls and command responses may arrive out of snapshot order.
   if (state && next.revision <= state.revision) return;
   const updateChanged = next.updateTag !== state?.updateTag || next.language !== state?.language;
-  restoreTunnelView(next);
+  const sessionChanged = state && (state.signedIn !== next.signedIn || state.email !== next.email ||
+    state.server !== next.server);
+  const refreshDeviceSession = !state || sessionChanged;
+  restoreTunnelView(next, sessionChanged);
   state = next;
+  if (refreshDeviceSession) {
+    resetDeviceSession();
+    refreshDevices();
+  }
   if (updateChanged) renderUpdateIndicator();
   updateTunnelGraphs(next);
   renderHeroTraffic();
@@ -4762,6 +5110,17 @@ if (isTunnelEditorWindow) {
     if (event.key === 'Escape' && !tunnelEditor?.busy) run(closeTunnelEditor);
   });
 } else {
+  const narrowWindow = matchMedia('(max-width: 720px)');
+  function placeMainNavigation() {
+    const nav = $('mainNav');
+    const next = $(narrowWindow.matches ? 'windowDrag' : 'sidebarTunnelsLabel');
+    if (nav.nextElementSibling === next) return;
+    const focused = document.activeElement;
+    next.before(nav);
+    if (nav.contains(focused)) focused.focus({preventScroll: true});
+  }
+  placeMainNavigation();
+  narrowWindow.addEventListener('change', placeMainNavigation);
   $('windowUpdate').addEventListener('click', () => run(() => post('/api/about/open')));
   load();
   setInterval(load, 1500);

@@ -29,6 +29,7 @@ type Advanced struct {
 type TunnelDetails struct {
 	Name       string   `json:"name"`
 	State      string   `json:"state"`
+	Failed     bool     `json:"failed,omitempty"`
 	Endpoint   string   `json:"endpoint,omitempty"`
 	Addresses  []string `json:"addresses,omitempty"`
 	DNS        []string `json:"dns,omitempty"`

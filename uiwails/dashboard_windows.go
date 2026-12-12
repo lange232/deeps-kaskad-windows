@@ -46,25 +46,29 @@ type dashboardHost struct {
 
 	updateChecks updateCheckGroup
 
-	mu         sync.Mutex
-	revision   uint64
-	index      appIndex
-	devicesErr error
-	update     *version.Update
+	mu                sync.Mutex
+	revision          uint64
+	index             appIndex
+	devicesErr        error
+	devicesRefreshErr error
+	update            *version.Update
 
 	// Persisted session and the latest account snapshot.
-	settings   kaskad.Settings
-	storageErr error
-	client     *kaskad.Client
-	account    kaskad.Account
-	own        kaskad.Config
+	settings        kaskad.Settings
+	storageErr      error
+	client          *kaskad.Client
+	account         kaskad.Account
+	accountRevision uint64
+	own             kaskad.Config
 
 	// Local profiles and the resolved primary tunnel.
-	tunnels        []manager.Tunnel
-	tunnelStates   map[string]manager.TunnelState
-	tunnelKeys     map[string]string
-	tunnelTraffic  map[string]dashboard.TunnelTraffic
-	trafficChecked time.Time
+	tunnels             []manager.Tunnel
+	tunnelStates        map[string]manager.TunnelState
+	tunnelFailures      map[string]bool
+	tunnelStatesChecked time.Time
+	tunnelKeys          map[string]string
+	tunnelTraffic       map[string]dashboard.TunnelTraffic
+	trafficChecked      time.Time
 	primaryView
 	primaryViews    map[primarySelection]primaryView
 	primaryRevision uint64
@@ -108,15 +112,16 @@ type dashboardHost struct {
 // primaryView keeps the last resolved data and uncommitted changes together.
 // Inactive views are kept in memory and aren't refreshed.
 type primaryView struct {
-	local           *manager.Tunnel
-	localState      manager.TunnelState
-	profile         *dashboard.Profile
-	profileID       string
-	advancedDetails *dashboard.TunnelDetails
-	routes          dashboard.RouteDraft
-	routeErr        error
-	apps            dashboard.AppsDraft
-	appsErr         error
+	local                 *manager.Tunnel
+	localState            manager.TunnelState
+	profile               *dashboard.Profile
+	profileID             string
+	advancedDetails       *dashboard.TunnelDetails
+	routes                dashboard.RouteDraft
+	routeErr              error
+	routeReconnectPending bool
+	apps                  dashboard.AppsDraft
+	appsErr               error
 }
 
 type primarySelection struct {
@@ -127,14 +132,15 @@ type primarySelection struct {
 
 func newDashboardHost(app *application.App, logger *slog.Logger, isAdmin bool, quit func(), window func() *application.WebviewWindow) *dashboardHost {
 	return &dashboardHost{
-		app:          app,
-		logger:       logger,
-		isAdmin:      isAdmin,
-		quit:         quit,
-		window:       window,
-		tunnelKeys:   make(map[string]string),
-		tunnelStates: make(map[string]manager.TunnelState),
-		primaryViews: make(map[primarySelection]primaryView),
+		app:            app,
+		logger:         logger,
+		isAdmin:        isAdmin,
+		quit:           quit,
+		window:         window,
+		tunnelKeys:     make(map[string]string),
+		tunnelStates:   make(map[string]manager.TunnelState),
+		tunnelFailures: make(map[string]bool),
+		primaryViews:   make(map[primarySelection]primaryView),
 	}
 }
 
@@ -238,6 +244,30 @@ func (host *dashboardHost) primarySelectionLocked() primarySelection {
 	return selection
 }
 
+// recordTunnelChange keeps service failures scoped to the affected tunnel.
+// Notifications can arrive while a local refresh is reading older states.
+func (host *dashboardHost) recordTunnelChange(name string, state manager.TunnelState, err error) {
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	host.tunnelStatesChecked = time.Now()
+	key := strings.ToLower(name)
+	host.tunnelStates[key] = state
+	if err != nil {
+		host.tunnelFailures[key] = true
+	} else {
+		delete(host.tunnelFailures, key)
+	}
+	if host.local != nil && strings.EqualFold(host.local.Name, name) {
+		host.localState = state
+		if state == manager.TunnelStarted && err == nil && host.routeReconnectPending {
+			host.routeReconnectPending = false
+			if !host.routes.Dirty() {
+				host.routeErr = nil
+			}
+		}
+	}
+}
+
 // refreshLocal resolves the configured primary profile, its state and the
 // editable parts of its configuration, and reads counters for running tunnels.
 // It never touches the panel.
@@ -270,11 +300,12 @@ func (host *dashboardHost) refreshLocal() {
 	traffic := make(map[string]dashboard.TunnelTraffic)
 	for index := range tunnels {
 		tunnel := &tunnels[index]
+		name := strings.ToLower(tunnel.Name)
 		value, err := tunnel.State()
 		if err != nil {
 			value = manager.TunnelUnknown
 		}
-		states[tunnel.Name] = value
+		states[name] = value
 		if value != manager.TunnelStarted {
 			continue
 		}
@@ -285,7 +316,7 @@ func (host *dashboardHost) refreshLocal() {
 				At: sample.At, RxBytes: sample.RxBytes, TxBytes: sample.TxBytes,
 			}
 		}
-		traffic[strings.ToLower(tunnel.Name)] = entry
+		traffic[name] = entry
 	}
 
 	state := manager.TunnelUnknown
@@ -293,7 +324,7 @@ func (host *dashboardHost) refreshLocal() {
 	var profileKey string
 	var details *dashboard.TunnelDetails
 	if local != nil {
-		state = states[local.Name]
+		state = states[strings.ToLower(local.Name)]
 		if stored, err := local.StoredConfig(); err == nil {
 			profile = profileFromConfig(stored)
 			if storedKey := stored.Interface.PrivateKey.Public().String(); key == "" || storedKey == key {
@@ -307,12 +338,15 @@ func (host *dashboardHost) refreshLocal() {
 			if state != manager.TunnelStarted || profileKey != "" && sample.ProfileKey != profileKey {
 				sample = manager.TunnelTrafficSample{}
 			}
-			details = tunnelDetails(local.Name, state, stored, sample, settings, host.isAdmin)
+			details = tunnelDetails(local.Name, stored, sample, settings, host.isAdmin)
 		}
 	}
 
 	host.mu.Lock()
 	defer host.mu.Unlock()
+	if !refreshStarted.After(host.tunnelStatesChecked) {
+		return
+	}
 	// Counter reads are independent of selection. A slower overlapping
 	// refresh must not replace a more recent set of running tunnels.
 	if refreshStarted.After(host.trafficChecked) {
@@ -330,6 +364,12 @@ func (host *dashboardHost) refreshLocal() {
 	}
 	host.tunnels = tunnels
 	host.tunnelStates = states
+	host.tunnelStatesChecked = refreshStarted
+	for name := range host.tunnelFailures {
+		if state, exists := states[name]; !exists || state == manager.TunnelStarted || state == manager.TunnelStarting {
+			delete(host.tunnelFailures, name)
+		}
+	}
 	host.primaryLoading = false
 	host.local, host.localState = local, state
 	host.advancedDetails = details
@@ -454,7 +494,8 @@ func (host *dashboardHost) syncDraftsLocked(profileKey string) {
 }
 
 // subnetsNeedSyncLocked reports whether the profile's routes differ from what
-// the loaded panel subnets require.
+// the loaded panel subnets require. Route lists compare by canonical set, so
+// config order, masking and whitespace cannot fake a pending sync.
 func (host *dashboardHost) subnetsNeedSyncLocked(profile *dashboard.Profile) bool {
 	if !host.subnetsLoaded || profile == nil || !profile.SinglePeer {
 		return false
@@ -463,7 +504,10 @@ func (host *dashboardHost) subnetsNeedSyncLocked(profile *dashboard.Profile) boo
 	if err != nil {
 		return false
 	}
-	desired, err = conf.NormalizeSharedSubnets(desired)
+	// handleSubnetApply stores the panel proxy alongside the subnets, so the
+	// sync check must expect it too; otherwise Apply can never clear pending.
+	proxy := host.own.ProxyPrefix(profile.Addresses)
+	desired, err = sharedSubnetsWithProxy(desired, proxy, host.logger.Warn)
 	if err != nil {
 		return false
 	}
@@ -471,11 +515,19 @@ func (host *dashboardHost) subnetsNeedSyncLocked(profile *dashboard.Profile) boo
 	if routeErr != nil {
 		return false
 	}
+	currentRoutes, ok := dashboard.CanonicalRoutes(profile.AllowedRoutes())
+	if !ok {
+		return false
+	}
+	expectedRoutes, ok := dashboard.CanonicalRoutes(expected)
+	if !ok {
+		return false
+	}
 	current, sharedErr := conf.NormalizeSharedSubnets(profile.SharedSubnets)
 	if sharedErr != nil {
 		return true
 	}
-	return !slices.Equal(profile.AllowedRoutes(), expected) || !slices.Equal(current, desired)
+	return !slices.Equal(currentRoutes, expectedRoutes) || !slices.Equal(current, desired)
 }
 
 func profileFromConfig(config conf.Config) *dashboard.Profile {
@@ -531,6 +583,7 @@ func (host *dashboardHost) snapshot() dashboard.State {
 	state := dashboard.State{
 		Revision:      host.revision,
 		Language:      host.language(),
+		Version:       version.Number,
 		SignedIn:      host.client != nil,
 		Email:         host.settings.Email,
 		Server:        host.settings.Server,
@@ -564,6 +617,7 @@ func (host *dashboardHost) snapshot() dashboard.State {
 	}
 	if host.local != nil {
 		primary.Name = host.local.Name
+		primary.Failed = host.tunnelFailures[strings.ToLower(primary.Name)]
 	}
 	if host.local == nil {
 		switch {
@@ -588,11 +642,13 @@ func (host *dashboardHost) snapshot() dashboard.State {
 	state.Primary = primary
 
 	for _, tunnel := range host.tunnels {
+		name := strings.ToLower(tunnel.Name)
 		entry := dashboard.Tunnel{
 			Name:    tunnel.Name,
-			State:   stateToken(host.tunnelStates[tunnel.Name]),
+			State:   stateToken(host.tunnelStates[name]),
+			Failed:  host.tunnelFailures[name],
 			Own:     host.settings.OwnTunnelName != "" && strings.EqualFold(tunnel.Name, host.settings.OwnTunnelName),
-			Primary: strings.EqualFold(tunnel.Name, host.primaryName()),
+			Primary: strings.EqualFold(tunnel.Name, primary.Name),
 		}
 		state.Tunnels = append(state.Tunnels, entry)
 	}
@@ -622,12 +678,13 @@ func (host *dashboardHost) snapshot() dashboard.State {
 	state.Subnets.Rows = dashboard.BuildSubnets(host.subnets)
 
 	routesAvailable := panelAvailable && host.local != nil && host.primaryKey() != ""
+	routesDirty := host.routes.Dirty() || host.routeReconnectPending
 	state.Routes.Section = dashboard.Section{
 		Available: routesAvailable,
 		Loaded:    host.routes.Loaded(),
 		Editable:  routesAvailable && host.routes.Loaded() && host.isAdmin && canEdit,
-		Dirty:     host.routes.Dirty(),
-		CanApply:  routesAvailable && host.isAdmin && host.routes.Dirty() && canEdit,
+		Dirty:     routesDirty,
+		CanApply:  routesAvailable && host.isAdmin && routesDirty && canEdit,
 		Error:     problemOrNil(host.routeErr),
 	}
 	rows, catalog := dashboard.BuildRoutes(host.routes.Draft, host.catalog.Presets)
@@ -680,9 +737,17 @@ func (host *dashboardHost) snapshot() dashboard.State {
 	}
 
 	state.Advanced = dashboard.Advanced{
-		Details: host.advancedDetails,
-		Notice:  host.advancedNotice,
-		Driver:  host.driverStatusLocked(),
+		Notice: host.advancedNotice,
+		Driver: host.driverStatusLocked(),
+	}
+	if host.advancedDetails != nil {
+		details := *host.advancedDetails
+		details.State, details.Failed = primary.State, primary.Failed
+		details.CanConnect = host.localState == manager.TunnelStarted || host.localState == manager.TunnelStopped
+		if host.localState != manager.TunnelStarted {
+			details.Handshake, details.Traffic, details.RxBytes, details.TxBytes = "", "", 0, 0
+		}
+		state.Advanced.Details = &details
 	}
 	return state
 }

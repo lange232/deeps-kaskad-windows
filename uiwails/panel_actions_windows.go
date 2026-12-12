@@ -64,6 +64,11 @@ func (host *dashboardHost) handlePanelSignIn(w http.ResponseWriter, r *http.Requ
 	}
 
 	host.mu.Lock()
+	if ctx.Err() != nil {
+		host.busy = ""
+		host.mu.Unlock()
+		return
+	}
 	settings := host.settings
 	if !strings.EqualFold(settings.Server, client.Server()) || settings.Email != session.Email {
 		// A different account owns different local selections.
@@ -88,7 +93,7 @@ func (host *dashboardHost) handlePanelSignIn(w http.ResponseWriter, r *http.Requ
 	host.primaryRevision++
 	host.primaryLoading = host.primaryName() != "" || host.primaryKey() != ""
 	host.exitsLoaded, host.subnetsLoaded, host.subnetsPending = false, false, false
-	host.devicesErr = nil
+	host.devicesErr, host.devicesRefreshErr = nil, nil
 	host.busy = "setup"
 	host.mu.Unlock()
 	if saveErr != nil {
@@ -145,7 +150,7 @@ func (host *dashboardHost) handlePanelSignOut(w http.ResponseWriter, r *http.Req
 		host.primaryRevision++
 		host.primaryLoading = host.primaryName() != "" || host.primaryKey() != ""
 		host.exitsLoaded, host.subnetsLoaded, host.subnetsPending = false, false, false
-		host.devicesErr = nil
+		host.devicesErr, host.devicesRefreshErr = nil, nil
 		host.busy = ""
 		host.mu.Unlock()
 

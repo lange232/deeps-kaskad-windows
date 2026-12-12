@@ -4,92 +4,142 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DEEPS KASKAD</title>
+<link rel="stylesheet" href="theme.css">
 <style>
-  :root { color-scheme: dark; font: 14px/1.45 "Segoe UI", sans-serif; }
   * { box-sizing: border-box; }
   body {
-    display: grid; grid-template-rows: minmax(0, 1fr) auto;
-    height: 100vh; margin: 0; background: #161616; color: #f0f0f0;
+    display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+    height: 100vh; margin: 0; overflow: hidden;
+    background: var(--ui-bg-base); color: var(--ui-text-base);
+    font: var(--ui-fw-regular) var(--ui-fs-sm)/var(--ui-lh-compact) var(--ui-font-sans);
   }
-  main { display: flex; flex-direction: column; min-height: 0; padding: 18px 20px; overflow: auto; scrollbar-gutter: stable; }
-  h1, h2, p { margin: 0; }
-  h1 { font-size: 19px; margin-bottom: 10px; }
-  h2 { font-size: 14px; }
-  #details { white-space: pre-wrap; }
-  .credits { margin-top: 10px; font-size: 12px; color: #aaa; }
-  #status { height: 2.9em; flex: none; overflow: auto; overflow-wrap: anywhere; margin: 4px 0 0; color: #aaa; }
-  #status.failed { color: #ffa3a3; }
-  #dlWrap { height: 12px; flex: none; visibility: hidden; }
-  #dlWrap.on { visibility: visible; }
-  #dl { display: block; width: 100%; height: 6px; accent-color: #4a68f1; }
-  #notes {
-    flex: 1; min-height: 64px; padding: 10px; overflow: auto;
-    background: #202020; border: 1px solid #353535;
-    white-space: pre-wrap; overflow-wrap: anywhere;
+  h1, h2, p, dl, dd { margin: 0; }
+  header { padding: 18px 20px 14px; }
+  .identity {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; margin-bottom: 12px;
   }
+  h1 {
+    display: flex; align-items: center; gap: 10px;
+    font-size: var(--ui-fs-xl); font-weight: var(--ui-fw-bold); color: var(--ui-brand-text);
+  }
+  h1 img { width: 28px; height: 28px; }
+  .brand-accent { color: var(--ui-brand-orange); }
+  .version {
+    flex: none; display: flex; align-items: center; gap: 8px; padding: 3px 8px;
+    border: 1px solid var(--ui-border-base); border-radius: var(--ui-radius-sm);
+    background: var(--ui-bg-layer-1); color: var(--ui-text-muted);
+  }
+  #version { color: var(--ui-text-base); font-variant-numeric: tabular-nums; }
+  .facts {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 16px; font-size: var(--ui-fs-xs); line-height: var(--ui-lh-tight);
+  }
+  .facts > div { display: flex; flex-wrap: wrap; column-gap: 6px; }
+  dt, .credits { color: var(--ui-text-muted); }
+  .credits {
+    margin-top: 10px; font-size: var(--ui-fs-xs); line-height: var(--ui-lh-tight);
+  }
+
+  main {
+    display: grid; grid-template-rows: auto auto minmax(0, 1fr);
+    min-height: 0; gap: 6px; padding: 0 20px 12px;
+  }
+  h2 { font-size: var(--ui-fs-md); font-weight: var(--ui-fw-bold); }
   .updates-heading {
     display: flex; align-items: center; justify-content: space-between;
-    flex: none; gap: 12px; margin-top: 16px;
+    gap: 8px; border-top: 1px solid var(--ui-border-muted); padding-top: 6px;
   }
-  .release-actions { display: flex; gap: 16px; }
+  .release-actions, .footer-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  #status {
+    height: calc(2 * var(--ui-lh-tight)); overflow: auto; scrollbar-gutter: stable;
+    overflow-wrap: anywhere; line-height: var(--ui-lh-tight); color: var(--ui-text-muted);
+  }
+  #status.available { color: var(--ui-state-progress-fg); }
+  #status.failed { color: var(--ui-state-danger-fg); }
+  #notes {
+    overflow: auto; scrollbar-gutter: stable; padding: 8px 10px;
+    border: 1px solid var(--ui-border-base); border-radius: var(--ui-radius-md);
+    background: var(--ui-bg-layer-1); white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  #notes.placeholder { color: var(--ui-text-muted); }
   footer {
-    display: flex; justify-content: flex-end; gap: 8px;
-    padding: 12px 20px; border-top: 1px solid #353535; background: #1d1d1d;
+    display: grid; gap: 8px; padding: 8px 20px 12px;
+    border-top: 1px solid var(--ui-border-muted); background: var(--ui-bg-layer-1);
   }
-  .install-action { display: grid; width: 184px; }
-  .install-action > button { grid-area: 1 / 1; }
-  button {
-    min-height: 36px; padding: 0 12px; border: 1px solid #414141;
-    background: #272727; color: inherit; font: inherit; cursor: pointer;
+  .footer-actions button, dialog button { height: var(--ui-control-lg); }
+  #dlWrap {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center; gap: 10px; min-height: 28px; visibility: hidden;
   }
-  button:focus-visible { outline: 2px solid #a2bcff; outline-offset: 2px; }
-  button:disabled { opacity: 0.45; cursor: default; }
-  button:not(:disabled):hover { background: #343434; }
-  .primary:not(:disabled) { background: #3b5cf6; border-color: #3b5cf6; }
-  .primary:not(:disabled):hover { background: #4a68f8; }
-  .release-actions button {
-    min-height: 28px; padding: 0; border: 0; background: transparent;
-    color: #a2bcff; font-size: 13px;
+  #dlWrap.on { visibility: visible; }
+  #downloadStatus {
+    height: var(--ui-lh-tight); font-size: var(--ui-fs-xs); line-height: var(--ui-lh-tight);
+    color: var(--ui-state-progress-fg); font-variant-numeric: tabular-nums;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .release-actions button:not(:disabled):hover { background: transparent; text-decoration: underline; }
-  dialog { width: min(440px, calc(100% - 32px)); padding: 18px; border: 1px solid #414141; background: #202020; }
-  dialog::backdrop { background: #0008; }
+  #dl { display: block; width: 100%; height: 6px; margin-top: 4px; accent-color: var(--ui-state-progress-fg); }
+  dialog {
+    width: min(440px, calc(100% - 32px)); padding: 18px;
+    border: 1px solid var(--ui-border-strong); border-radius: var(--ui-radius-md);
+    background: var(--ui-bg-layer-1); color: var(--ui-text-base);
+    box-shadow: var(--ui-shadow-overlay);
+  }
+  dialog::backdrop { background: var(--ui-overlay-scrim); }
+  dialog h2 { font-size: var(--ui-fs-lg); margin-bottom: 6px; }
+  dialog p { color: var(--ui-text-muted); }
   dialog form { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
   @media (max-height: 480px) {
-    main { padding-block: 12px; }
-    #details, .credits { line-height: 1.25; }
-    .updates-heading { margin-top: 10px; }
-    #notes { min-height: 44px; }
+    header { padding-block: 10px 6px; }
+    .identity { margin-bottom: 8px; }
+    .credits { margin-top: 6px; }
+    main { gap: 4px; padding-bottom: 8px; }
+    footer { padding-block: 6px 8px; }
   }
 </style>
 </head>
 <body>
-<main>
-  <h1>DEEPS KASKAD</h1>
-  <p id="details"></p>
+<header>
+  <div class="identity">
+    <h1><img src="brand-mark.png" alt=""><span>DEEPS <span class="brand-accent">KASKAD</span></span></h1>
+    <p class="version"><span id="versionLabel">App version</span><strong id="version">—</strong></p>
+  </div>
+  <dl class="facts">
+    <div><dt>Wintun:</dt><dd id="wintun">—</dd></div>
+    <div><dt id="osLabel">OS:</dt><dd id="os">—</dd></div>
+    <div><dt>Go:</dt><dd id="go">—</dd></div>
+    <div><dt id="archLabel">Architecture:</dt><dd id="arch">—</dd></div>
+  </dl>
   <p class="credits">Copyright © 2015–2022 Jason A. Donenfeld.<br>
     Copyright © 2024 AmneziaVPN. AmneziaWG is based on WireGuard and modified by AmneziaVPN.<br>
     DEEPS KASKAD modifications © 2026. All Rights Reserved.</p>
+</header>
+<main aria-labelledby="updatesTitle">
   <div class="updates-heading">
     <h2 id="updatesTitle">Updates</h2>
     <div class="release-actions">
-      <button id="download" disabled>Download MSI manually</button>
-      <button id="releasePage" disabled>Release on GitHub</button>
+      <button id="download" class="quiet" disabled>Download MSI manually</button>
+      <button id="releasePage" class="quiet" disabled>Release on GitHub</button>
     </div>
   </div>
   <p id="status" role="status"></p>
-  <div id="dlWrap"><progress id="dl" max="100" value="0"></progress></div>
-  <div id="notes" tabindex="0"></div>
+  <div id="notes" class="placeholder" role="region" tabindex="0"></div>
 </main>
 <footer>
-  <button id="check">Check for updates</button>
-  <div class="install-action">
+  <div id="dlWrap">
+    <div>
+      <p id="downloadStatus"></p>
+      <progress id="dl" max="100"></progress>
+    </div>
+    <button id="cancelDownload" class="danger">Cancel download</button>
+  </div>
+  <div class="footer-actions">
+    <button id="check">Check for updates</button>
     <button id="install" class="primary" disabled>Download and install…</button>
-    <button id="cancelDownload" hidden>Cancel download</button>
   </div>
 </footer>
-<dialog id="confirmInstall" aria-labelledby="installPrompt">
-  <h1 id="installPrompt"></h1>
+<dialog id="confirmInstall" aria-labelledby="installPrompt" aria-describedby="installWarning">
+  <h2 id="installPrompt"></h2>
   <p id="installWarning"></p>
   <form method="dialog">
     <button id="cancelInstall" value="cancel" autofocus></button>
@@ -103,7 +153,10 @@ const t = (en, ru) => document.documentElement.lang === 'ru' ? ru : en;
 const check = $('check'), download = $('download'), releasePage = $('releasePage');
 const install = $('install'), cancelDownload = $('cancelDownload'), confirmInstall = $('confirmInstall');
 const dlWrap = $('dlWrap'), dlBar = $('dl');
-$('dl').setAttribute('aria-label', t('Download progress', 'Прогресс скачивания'));
+$('versionLabel').textContent = t('Version', 'Версия');
+$('osLabel').textContent = t('OS:', 'ОС:');
+$('archLabel').textContent = t('Architecture:', 'Архитектура:');
+dlBar.setAttribute('aria-label', t('Download progress', 'Прогресс скачивания'));
 $('updatesTitle').textContent = t('Updates', 'Обновления');
 check.textContent = t('Check for updates', 'Проверить обновления');
 install.textContent = t('Download and install…', 'Скачать и установить…');
@@ -116,11 +169,32 @@ $('installWarning').textContent = t('Installing the update may interrupt active 
   'Установка может прервать активные VPN-подключения. После скачивания и проверки MSI откроется установщик Windows.');
 $('notes').setAttribute('aria-label', t('Release notes', 'Список изменений'));
 
-function showStatus(message, failed = false) {
+function showStatus(message, kind = '') {
   const status = $('status');
-  status.classList.toggle('failed', failed);
-  status.textContent = message;
+  status.className = kind;
+  if (status.textContent !== message) {
+    status.textContent = message;
+    status.scrollTop = 0;
+  }
+  status.tabIndex = status.scrollHeight > status.clientHeight ? 0 : -1;
 }
+
+const notesView = $('notes');
+function updateNotesFocus() {
+  notesView.tabIndex = notesView.scrollHeight > notesView.clientHeight ? 0 : -1;
+}
+
+function showNotes(notes) {
+  notesView.classList.toggle('placeholder', !notes);
+  notesView.textContent = notes || t('No release notes to display.', 'Нет списка изменений для показа.');
+  notesView.scrollTop = 0;
+  updateNotesFocus();
+}
+
+new ResizeObserver(updateNotesFocus).observe(notesView);
+document.fonts.ready.then(updateNotesFocus);
+showStatus(t('Check GitHub for a newer version.', 'Проверьте, есть ли новая версия на GitHub.'));
+showNotes('');
 
 async function request(path, options) {
   const response = await fetch('/api/about' + path, options);
@@ -133,6 +207,8 @@ let working = false;
 let checkRevision = 0;
 let installJob = null; // {phase, tag, downloaded, total, error} from /install/state
 let installTimer = 0;
+let readingInstall = false;
+let cancelRequested = false;
 
 function installBusy() {
   return working || installJob?.phase === 'downloading';
@@ -153,11 +229,10 @@ function installReady() {
 function renderInstallButton() {
   install.disabled = installBusy() || !release?.canInstall;
   cancelDownload.disabled = working;
-  install.hidden = installJob?.phase === 'downloading';
-  cancelDownload.hidden = installJob?.phase !== 'downloading';
   dlWrap.classList.toggle('on', installJob?.phase === 'downloading');
   if (installJob?.phase !== 'downloading') {
     dlBar.removeAttribute('value');
+    $('downloadStatus').textContent = '';
   }
 }
 
@@ -172,6 +247,14 @@ function installLabel(update) {
   return label;
 }
 
+function cancelInstallJob(tag) {
+  return request('/install/cancel', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({tag}),
+  });
+}
+
 function showRelease(update) {
   // A re-check for the same tag must not drop an active download from
   // the UI; the server job keeps running either way.
@@ -183,21 +266,17 @@ function showRelease(update) {
   if (!resume) {
     stopInstallPoll();
     installJob = null;
+    cancelRequested = false;
   }
   if (abort) {
-    request('/install/cancel', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: '{}',
-    }).catch(() => {});
+    cancelInstallJob(abort.tag).catch(() => {});
   }
   if (release.tag) {
-    showStatus(installLabel(release));
-    $('notes').textContent = release.notes || t('No release notes.', 'Списка изменений нет.');
-    $('notes').scrollTop = 0;
+    showStatus(installLabel(release), 'available');
+    showNotes(release.notes);
   } else {
     showStatus(t('You already have the latest version.', 'У вас уже последняя версия.'));
-    $('notes').textContent = '';
+    showNotes('');
   }
   renderInstallButton();
   if (resume) renderInstallProgress();
@@ -213,13 +292,15 @@ function renderInstallProgress() {
   let text;
   if (job.total > 0) {
     dlBar.value = Math.floor(job.downloaded / job.total * 100);
-    text = t(`Downloaded ${formatMB(job.downloaded)} of ${formatMB(job.total)} MB (${dlBar.value}%)…`,
-      `Скачано ${formatMB(job.downloaded)} из ${formatMB(job.total)} МБ (${dlBar.value}%)…`);
+    text = job.downloaded >= job.total
+      ? t('Verifying MSI (SHA-256)…', 'Проверяем MSI (SHA-256)…')
+      : t(`Downloaded ${formatMB(job.downloaded)} of ${formatMB(job.total)} MB (${dlBar.value}%)`,
+        `Скачано ${formatMB(job.downloaded)} из ${formatMB(job.total)} МБ (${dlBar.value}%)`);
   } else {
     dlBar.removeAttribute('value');
     text = t(`Downloaded ${formatMB(job.downloaded)} MB…`, `Скачано ${formatMB(job.downloaded)} МБ…`);
   }
-  showStatus(text);
+  $('downloadStatus').textContent = text;
 }
 
 function stopInstallPoll() {
@@ -243,11 +324,15 @@ function startInstallPoll() {
 }
 
 async function refreshInstallState() {
-  if (working || confirmInstall.open) return;
+  // Keep the cancel control available after a failed request. A job that
+  // finishes meanwhile must not launch the installer against that request.
+  if (working || readingInstall || confirmInstall.open || cancelRequested) return;
   const timer = installTimer;
   const revision = checkRevision;
   const currentRelease = release;
+  readingInstall = true;
   const state = await installState();
+  readingInstall = false;
   if (!state || working || confirmInstall.open || timer !== installTimer ||
       revision !== checkRevision || currentRelease !== release) return;
   if (state.phase !== 'idle' && release?.tag && state.tag && state.tag !== release.tag) {
@@ -272,23 +357,23 @@ async function refreshInstallState() {
     // A job is created only after the user confirms in the dialog.
     await runInstall();
   } else if (state.phase === 'failed' && (!release || release.tag === state.tag)) {
-    showStatus(state.error, true);
+    showStatus(state.error, 'failed');
   } else if (hadJob && release) {
-    showStatus(installLabel(release));
+    showStatus(installLabel(release), 'available');
   }
 }
 
 check.onclick = async () => {
-  if (working) return;
+  if (installBusy()) return;
   checkRevision++;
   setWorking(true);
   showStatus(t('Checking GitHub…', 'Проверяем GitHub…'));
   release = null;
-  $('notes').textContent = '';
+  showNotes('');
   try {
     showRelease(await request('/update', {cache: 'no-store'}));
   } catch (error) {
-    showStatus(error.message, true);
+    showStatus(error.message, 'failed');
   } finally {
     setWorking(false);
   }
@@ -304,7 +389,7 @@ async function openRelease(installer) {
       body: JSON.stringify({tag: release.tag, installer}),
     });
   } catch (error) {
-    showStatus(error.message, true);
+    showStatus(error.message, 'failed');
   } finally {
     setWorking(false);
   }
@@ -327,9 +412,10 @@ async function startInstall() {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({tag: release.tag}),
     });
+    showStatus(installLabel(release), 'available');
     startInstallPoll();
   } catch (error) {
-    showStatus(error.message, true);
+    showStatus(error.message, 'failed');
     return;
   } finally {
     setWorking(false);
@@ -341,6 +427,7 @@ async function runInstall() {
   if (working || !release?.tag) return;
   if (installJob?.phase !== 'ready' || installJob.tag !== release.tag) return;
   setWorking(true);
+  showStatus(t('MSI verified. Opening Windows Installer…', 'MSI проверен. Запускаем установщик Windows…'));
   try {
     await request('/install/run', {
       method: 'POST',
@@ -351,7 +438,7 @@ async function runInstall() {
     showStatus(t('Windows Installer is open. Continue in its window.',
       'Установщик Windows запущен. Продолжите в его окне.'));
   } catch (error) {
-    showStatus(error.message, true);
+    showStatus(error.message, 'failed');
   } finally {
     setWorking(false);
   }
@@ -359,20 +446,20 @@ async function runInstall() {
 
 cancelDownload.onclick = async () => {
   if (working || installJob?.phase !== 'downloading') return;
+  const focusInstall = cancelDownload.matches(':focus-visible');
+  cancelRequested = true;
+  stopInstallPoll();
   setWorking(true);
   try {
-    await request('/install/cancel', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: '{}',
-    });
-  } catch (error) {
-    showStatus(error.message, true);
-  } finally {
-    stopInstallPoll();
+    await cancelInstallJob(installJob.tag);
     installJob = null;
+    cancelRequested = false;
+    showStatus(t('Download cancelled.', 'Скачивание отменено.'));
+  } catch (error) {
+    showStatus(error.message, 'failed');
+  } finally {
     setWorking(false);
-    if (release) showStatus(installLabel(release));
+    if (focusInstall && !installJob && !install.disabled) install.focus();
   }
 };
 
@@ -386,7 +473,9 @@ async function loadAbout() {
   const revision = checkRevision;
   try {
     const info = await request('', {cache: 'no-store'});
-    $('details').textContent = info.details;
+    for (const id of ['version', 'wintun', 'os', 'go', 'arch']) {
+      $(id).textContent = info[id] || '—';
+    }
     if (revision === checkRevision && !working && !confirmInstall.open && info.update &&
         (!release || info.update.tag !== release.tag)) {
       showRelease(info.update);
@@ -397,7 +486,9 @@ async function loadAbout() {
       await refreshInstallState();
     }
   } catch {
-    $('details').textContent = t('Version details unavailable.', 'Не удалось прочитать сведения о версии.');
+    if (!release && revision === checkRevision && !working) {
+      showStatus(t('Version details unavailable.', 'Не удалось прочитать сведения о версии.'), 'failed');
+    }
   }
 }
 loadAbout();

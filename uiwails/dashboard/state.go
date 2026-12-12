@@ -32,6 +32,7 @@ type Problem struct {
 type State struct {
 	Revision  uint64 `json:"revision"`
 	Language  string `json:"language"`
+	Version   string `json:"version"`
 	Mode      string `json:"mode"`
 	SignedIn  bool   `json:"signedIn"`
 	Email     string `json:"email,omitempty"`
@@ -67,6 +68,8 @@ type Primary struct {
 	Source string `json:"source"`
 	// State is connected, connecting, disconnecting, disconnected or unknown.
 	State string `json:"state"`
+	// Failed reports a failure from the tunnel service, independent of its state.
+	Failed bool `json:"failed,omitempty"`
 	// Available reports that the configured profile exists locally.
 	Available bool `json:"available"`
 	Loading   bool `json:"loading,omitempty"`
@@ -98,8 +101,9 @@ type TrafficSample struct {
 
 // Tunnel is one local profile in the primary-tunnel selector and the sidebar.
 type Tunnel struct {
-	Name  string `json:"name"`
-	State string `json:"state"`
+	Name   string `json:"name"`
+	State  string `json:"state"`
+	Failed bool   `json:"failed,omitempty"`
 	// Own marks this PC's panel profile.
 	Own bool `json:"own,omitempty"`
 	// Primary marks the profile the dashboard connects.
