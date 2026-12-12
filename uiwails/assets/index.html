@@ -182,9 +182,31 @@ if (isTunnelEditorWindow) {
     border-top: 1px solid var(--ui-border-muted);
   }
   #accountEmail, #accountSignedOut {
-    grid-column: 1 / -1; min-width: 0; font-size: var(--ui-fs-sm);
+    min-width: 0; flex: 1 1 auto; font-size: var(--ui-fs-sm);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
+  .account-identity {
+    grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; min-width: 0;
+  }
+  /* The panel channel is a dot before the address; details live in its tooltip. */
+  .account-channel {
+    position: relative; flex: none; width: 6px; height: 6px;
+    border-radius: var(--ui-radius-full); background: var(--ui-state-offline-fg);
+    cursor: default;
+  }
+  .account-channel.on { background: var(--ui-state-success-fg); }
+  .account-channel::after {
+    content: attr(data-tip);
+    position: absolute; bottom: calc(100% + 8px); left: -2px; z-index: 40;
+    width: max-content; max-width: 190px; white-space: normal;
+    padding: 8px 10px; border-radius: var(--ui-radius-md);
+    background: var(--ui-bg-layer-2);
+    box-shadow: var(--ui-shadow-floating);
+    color: var(--ui-text-base);
+    font-size: var(--ui-fs-xs); line-height: 1.4; letter-spacing: var(--ui-ls-tight);
+    opacity: 0; pointer-events: none; transition: opacity 120ms ease;
+  }
+  .account-channel:hover::after, .account-channel:focus-visible::after { opacity: 1; }
   button#accountEmail { display: block; text-align: left; color: var(--ui-text-base); }
   #sideSignOut { grid-column: 2; grid-row: 2; }
   #accountSession { grid-column: 1; grid-row: 2; margin: 0; padding: 0; }
@@ -201,8 +223,6 @@ if (isTunnelEditorWindow) {
   }
   #sidebarVersion:empty, #sidebarPanelVersion:empty { display: none; }
   #sidebarPanelVersion { flex: 0 1 auto; text-align: right; }
-  .side-channel { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  #sidebarChannelText { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .spacer { flex: 1; }
   button.linklike {
     height: auto; padding: 0; border: 0; border-radius: var(--ui-radius-sm);
@@ -1030,18 +1050,17 @@ if (isTunnelEditorWindow) {
     <div class="side-tunnels" id="sidebarTunnels"></div>
     <div class="spacer"></div>
     <div class="side-account" id="accountBlock">
-      <button class="linklike" id="accountEmail" data-action="open-signin" hidden>—</button>
-      <div id="accountSignedOut">—</div>
+      <div class="account-identity">
+        <span class="account-channel" id="accountChannel" tabindex="0" role="img" hidden></span>
+        <button class="linklike" id="accountEmail" data-action="open-signin" hidden>—</button>
+        <div id="accountSignedOut">—</div>
+      </div>
       <button class="linklike" data-action="panel-signout" id="sideSignOut" hidden>—</button>
       <div class="side-muted" id="accountSession"></div>
       <button class="linklike" data-action="open-signin" id="sideSignIn">—</button>
       <div class="side-muted side-versions">
         <span id="sidebarVersion"></span>
         <span id="sidebarPanelVersion"></span>
-      </div>
-      <div class="side-muted side-channel" id="sidebarChannel" hidden>
-        <span class="dot" id="sidebarChannelDot" aria-hidden="true"></span>
-        <span id="sidebarChannelText"></span>
       </div>
     </div>
   </aside>
@@ -2321,16 +2340,19 @@ function renderAccount() {
   const panelNode = $('sidebarPanelVersion');
   panelNode.textContent = panelVersion;
   panelNode.title = panelVersion;
-  const channel = $('sidebarChannel');
+  const channel = $('accountChannel');
   const route = state.signedIn ? state.panelRoute || '' : '';
   channel.hidden = !route;
   if (route) {
     const tunnel = route === 'tunnel';
-    $('sidebarChannelDot').className = 'dot' + (tunnel ? ' on' : '');
-    $('sidebarChannelText').textContent = tunnel ? t('Via tunnel', 'Через туннель') : t('Public address', 'Публичный адрес');
-    channel.title = tunnel
-      ? t('Panel requests use the address inside the tunnel.', 'Запросы к панели идут по адресу внутри туннеля.')
-      : t('Panel requests use the public address.', 'Запросы к панели идут по публичному адресу.');
+    channel.className = 'account-channel' + (tunnel ? ' on' : '');
+    const tip = tunnel
+      ? t('Panel connection: via tunnel. Requests go to the address inside the tunnel.',
+        'Связь с панелью: через туннель. Запросы идут по адресу внутри туннеля.')
+      : t('Panel connection: public address. Requests go to the public panel address.',
+        'Связь с панелью: публичный адрес. Запросы идут по публичному адресу панели.');
+    channel.dataset.tip = tip;
+    channel.setAttribute('aria-label', tip);
   }
   const sideIn = $('sideSignIn');
   sideIn.textContent = t('Sign in to the panel', 'Войти в панель');
