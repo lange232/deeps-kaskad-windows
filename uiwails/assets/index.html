@@ -593,6 +593,12 @@ if (isTunnelEditorWindow) {
     justify-content: flex-end; min-height: 40px; padding: 6px 12px;
     background-color: var(--ui-bg-layer-2);
   }
+  /* Actions and the chart open as one block, so the row can animate. */
+  .device-details { display: flex; flex-direction: column; min-width: 0; }
+  .device-details > .row:last-child {
+    border-bottom-left-radius: var(--ui-radius-lg);
+    border-bottom-right-radius: var(--ui-radius-lg);
+  }
   .device-status { flex: none; width: 96px; justify-content: center; gap: 5px; }
   .device-status.online { color: var(--ui-state-success-fg); }
   .device-chart {
@@ -1411,6 +1417,9 @@ if (isTunnelEditorWindow) {
 const $ = (id) => document.getElementById(id);
 let state = null;
 let selectedDevice = 0;
+let pendingDeviceAnimation = 0;
+let deviceAnimating = false;
+let deviceRenderQueued = false;
 let devicesCache = null;
 let devicesRequest = null;
 let devicesError = '';
@@ -3279,7 +3288,44 @@ function renderDeviceChart(chart, id, width) {
   chart.append(totals, wrap, axis);
 }
 
+function animateDeviceDetails(details) {
+  if (heroTrafficReducedMotion.matches || typeof details.animate !== 'function') return;
+  deviceAnimating = true;
+  details.style.overflow = 'hidden';
+  details.style.maxHeight = '0px';
+  details.style.opacity = '0.4';
+  let settled = false;
+  let fallback = 0;
+  const settle = () => {
+    if (settled) return;
+    settled = true;
+    if (fallback) clearTimeout(fallback);
+    details.style.overflow = '';
+    details.style.maxHeight = '';
+    details.style.opacity = '';
+    deviceAnimating = false;
+    if (deviceRenderQueued) {
+      deviceRenderQueued = false;
+      renderDevices();
+    }
+  };
+  // A generous limit keeps the animation independent of the chart's final
+  // height: the content may grow while the traffic data is still loading.
+  const animation = details.animate(
+    [{maxHeight: '0px', opacity: 0.4}, {maxHeight: '640px', opacity: 1}],
+    {duration: 220, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)'});
+  animation.finished.then(settle, settle);
+  // A hidden or throttled window may never advance the animation; unlock the
+  // list instead of freezing it.
+  fallback = setTimeout(settle, 700);
+}
+
 function renderDevices() {
+  // A traffic response or a poll must not replace the node mid-animation.
+  if (deviceAnimating) {
+    deviceRenderQueued = true;
+    return;
+  }
   $('devicesTitle').textContent = t('Devices', 'Устройства');
   setHint('devicesHint', t('Devices of the panel account', 'Устройства аккаунта панели'));
   const disabled = deviceActionsDisabled();
@@ -3292,6 +3338,7 @@ function renderDevices() {
   // an empty list in between can otherwise scroll the content to the top.
   const scroller = body.closest('.content');
   const scrollTop = scroller ? scroller.scrollTop : 0;
+  if (pendingDeviceAnimation !== selectedDevice) pendingDeviceAnimation = 0;
   clear(body);
   if (!state?.signedIn || devicesCache?.signedIn === false) {
     selectedDevice = 0;
@@ -3365,12 +3412,21 @@ function renderDevices() {
       remove.disabled = disabled;
       actions.appendChild(remove);
     }
-    body.appendChild(actions);
+    // Actions and the chart share one animated block so opening a device
+    // grows the row instead of jumping.
+    const details = el('div', 'device-details');
+    actions.dataset.deviceDetails = 'actions';
+    details.appendChild(actions);
+    body.appendChild(details);
 
     // The 24-hour chart sits under the actions, like the panel's traffic card.
     const chart = el('div', 'row device-chart');
-    body.appendChild(chart);
+    details.appendChild(chart);
     renderDeviceChart(chart, device.id, Math.max(320, (body.clientWidth || 720) - 24));
+    if (pendingDeviceAnimation === device.id) {
+      pendingDeviceAnimation = 0;
+      animateDeviceDetails(details);
+    }
   }
   if (focusAction) {
     const selector = '[data-action="' + focusAction + '"]' + (focusId ? '[data-id="' + focusId + '"]' : '');
@@ -3409,6 +3465,9 @@ function resetDeviceSession() {
   devicesRequest = deviceTask = devicesCache = deviceTraffic = deviceEdit = null;
   trafficLoadToken++;
   selectedDevice = 0;
+  pendingDeviceAnimation = 0;
+  deviceAnimating = false;
+  deviceRenderQueued = false;
   devicesError = '';
   if ($('deviceExitsDialog').open) closeDeviceExits();
   if ($('deviceEditDialog').open) {
@@ -4990,6 +5049,7 @@ const actions = {
       deviceTraffic = null;
     } else {
       selectedDevice = id;
+      pendingDeviceAnimation = id;
       deviceTraffic = null;
       if (devicesCache) renderDevices();
       loadDeviceTraffic(id);
