@@ -12,6 +12,7 @@ func TestStateJSONShape(t *testing.T) {
 		Mode:         "panel",
 		SignedIn:     true,
 		PanelVersion: "0.5.12",
+		PanelRoute:   "tunnel",
 		Primary:      Primary{Name: "office", State: "connected", Available: true},
 		Exits: ExitsSection{
 			Section: Section{Available: true, Loaded: true, Editable: true, CanApply: true},
@@ -53,7 +54,7 @@ func TestStateJSONShape(t *testing.T) {
 		t.Fatalf("Unmarshal: %v", err)
 	}
 
-	assertKeys(t, document, "language", "mode", "signedIn", "isAdmin", "panelVersion", "primary", "tunnels", "exits", "subnets", "routes", "apps", "advanced")
+	assertKeys(t, document, "language", "mode", "signedIn", "isAdmin", "panelVersion", "panelRoute", "primary", "tunnels", "exits", "subnets", "routes", "apps", "advanced")
 
 	exits, _ := document["exits"].(map[string]any)
 	assertKeys(t, exits, "available", "loaded", "editable", "dirty", "canApply", "rows")

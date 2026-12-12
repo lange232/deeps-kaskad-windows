@@ -35,14 +35,17 @@ type State struct {
 	Version  string `json:"version"`
 	// PanelVersion is the release of the panel this account talks to.
 	PanelVersion string `json:"panelVersion,omitempty"`
-	Mode         string `json:"mode"`
-	SignedIn     bool   `json:"signedIn"`
-	Email        string `json:"email,omitempty"`
-	Server       string `json:"server,omitempty"`
-	ExpiresAt    int64  `json:"expiresAt,omitempty"`
-	IsAdmin      bool   `json:"isAdmin"`
-	Busy         string `json:"busy,omitempty"`
-	UpdateTag    string `json:"updateTag,omitempty"`
+	// PanelRoute is "tunnel" or "public": the address currently used to reach
+	// the panel. Empty when no session is open.
+	PanelRoute string `json:"panelRoute,omitempty"`
+	Mode       string `json:"mode"`
+	SignedIn   bool   `json:"signedIn"`
+	Email      string `json:"email,omitempty"`
+	Server     string `json:"server,omitempty"`
+	ExpiresAt  int64  `json:"expiresAt,omitempty"`
+	IsAdmin    bool   `json:"isAdmin"`
+	Busy       string `json:"busy,omitempty"`
+	UpdateTag  string `json:"updateTag,omitempty"`
 
 	Primary  Primary   `json:"primary"`
 	Tunnels  []Tunnel  `json:"tunnels"`

@@ -201,6 +201,8 @@ if (isTunnelEditorWindow) {
   }
   #sidebarVersion:empty, #sidebarPanelVersion:empty { display: none; }
   #sidebarPanelVersion { flex: 0 1 auto; text-align: right; }
+  .side-channel { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  #sidebarChannelText { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .spacer { flex: 1; }
   button.linklike {
     height: auto; padding: 0; border: 0; border-radius: var(--ui-radius-sm);
@@ -1036,6 +1038,10 @@ if (isTunnelEditorWindow) {
       <div class="side-muted side-versions">
         <span id="sidebarVersion"></span>
         <span id="sidebarPanelVersion"></span>
+      </div>
+      <div class="side-muted side-channel" id="sidebarChannel" hidden>
+        <span class="dot" id="sidebarChannelDot" aria-hidden="true"></span>
+        <span id="sidebarChannelText"></span>
       </div>
     </div>
   </aside>
@@ -2315,6 +2321,17 @@ function renderAccount() {
   const panelNode = $('sidebarPanelVersion');
   panelNode.textContent = panelVersion;
   panelNode.title = panelVersion;
+  const channel = $('sidebarChannel');
+  const route = state.signedIn ? state.panelRoute || '' : '';
+  channel.hidden = !route;
+  if (route) {
+    const tunnel = route === 'tunnel';
+    $('sidebarChannelDot').className = 'dot' + (tunnel ? ' on' : '');
+    $('sidebarChannelText').textContent = tunnel ? t('Via tunnel', 'Через туннель') : t('Public address', 'Публичный адрес');
+    channel.title = tunnel
+      ? t('Panel requests use the address inside the tunnel.', 'Запросы к панели идут по адресу внутри туннеля.')
+      : t('Panel requests use the public address.', 'Запросы к панели идут по публичному адресу.');
+  }
   const sideIn = $('sideSignIn');
   sideIn.textContent = t('Sign in to the panel', 'Войти в панель');
   sideIn.hidden = state.signedIn;

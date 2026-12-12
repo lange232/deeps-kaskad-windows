@@ -34,6 +34,12 @@ type Settings struct {
 	MainTunnelSource string
 	MainTunnelName   string
 	MainTunnelKey    string
+
+	// PanelPins remembers the certificate key of each in-tunnel panel address,
+	// keyed by PanelPinKey(server, gateway). The panel is reached by gateway IP
+	// where a public certificate names only the domain, so the pinned key is
+	// the trust anchor once the tunnel has authenticated the server.
+	PanelPins map[string]string
 }
 
 // AppGroup is a named set of executables shown as one unit in the dashboard.

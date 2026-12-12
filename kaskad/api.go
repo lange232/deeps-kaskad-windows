@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"deepskaskad/windows/version"
@@ -115,8 +116,14 @@ func (e *HTTPError) Error() string {
 
 type Client struct {
 	base  string
+	host  string
+	port  string
 	token string
 	http  *http.Client
+
+	mu       sync.Mutex
+	tunnel   *tunnelState
+	tunnelUp bool
 }
 
 func New(server, token string) (*Client, error) {
@@ -126,7 +133,7 @@ func New(server, token string) (*Client, error) {
 		return nil, errors.New("enter the panel address as https://host[:port], without a path")
 	}
 	return &Client{
-		base: "https://" + u.Host, token: token,
+		base: "https://" + u.Host, host: u.Hostname(), port: u.Port(), token: token,
 		http: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		}},
@@ -136,7 +143,28 @@ func New(server, token string) (*Client, error) {
 func (c *Client) Server() string { return c.base }
 
 func (c *Client) request(ctx context.Context, method, path string, query, form url.Values, out any) error {
-	address := c.base + path
+	var lastErr error
+	for _, target := range c.requestTargets() {
+		err := c.requestBase(ctx, target.http, target.base+path, method, path, query, form, out)
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+		var httpErr *HTTPError
+		if !target.tunnel || errors.As(err, &httpErr) || ctx.Err() != nil {
+			return err
+		}
+		// The in-tunnel address is preferred but not required: remember it as
+		// broken and retry the same call over the public address.
+		c.failTunnel(err)
+	}
+	if lastErr == nil {
+		lastErr = errors.New("cannot reach the Kaskad panel")
+	}
+	return lastErr
+}
+
+func (c *Client) requestBase(ctx context.Context, httpClient *http.Client, address, method, path string, query, form url.Values, out any) error {
 	if len(query) != 0 {
 		address += "?" + query.Encode()
 	}
@@ -155,7 +183,7 @@ func (c *Client) request(ctx context.Context, method, path string, query, form u
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
-	resp, err := c.http.Do(req)
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("cannot reach the Kaskad panel: %w", err)
 	}

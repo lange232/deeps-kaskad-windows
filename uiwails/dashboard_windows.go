@@ -85,6 +85,9 @@ type dashboardHost struct {
 	panelBusy      bool
 	panelErr       error
 	panelRefreshed time.Time
+	// panelRouteUp remembers whether the panel's in-tunnel address was used on
+	// the previous snapshot, so a reconnect clears the previous failure.
+	panelRouteUp bool
 
 	exits             kaskad.ExitDraft
 	exitsLoaded       bool
@@ -578,6 +581,7 @@ func (host *dashboardHost) language() string {
 func (host *dashboardHost) snapshot() dashboard.State {
 	host.mu.Lock()
 	defer host.mu.Unlock()
+	host.syncPanelRouteLocked()
 
 	host.revision++
 	state := dashboard.State{
@@ -598,6 +602,22 @@ func (host *dashboardHost) snapshot() dashboard.State {
 	}
 	if host.client != nil {
 		state.PanelVersion = host.account.Panel.Version
+		state.PanelRoute = "public"
+		if host.client.UsingTunnel() {
+			state.PanelRoute = "tunnel"
+		}
+		if host.client.TunnelError() != nil {
+			message := ktext("The panel's in-tunnel address is unavailable; the public address is used instead.",
+				"Внутренний адрес панели недоступен — используется публичный адрес.")
+			if errors.Is(host.client.TunnelError(), kaskad.ErrPanelCertificateChanged) {
+				message = ktext("The in-tunnel panel certificate differs from the saved one; the public address is used instead.",
+					"Сертификат панели по внутреннему адресу отличается от сохранённого — используется публичный адрес.")
+			}
+			state.Problems = append(state.Problems, dashboard.Problem{
+				Kind:    dashboard.KindPanelUnreachable,
+				Message: message,
+			})
+		}
 	}
 	if host.panelMode() {
 		state.Mode = "panel"
@@ -753,6 +773,58 @@ func (host *dashboardHost) snapshot() dashboard.State {
 		state.Advanced.Details = &details
 	}
 	return state
+}
+
+// syncPanelRouteLocked points the panel client at the in-tunnel address while
+// this PC's panel profile is connected. It runs on every snapshot, so recovery
+// after a reconnect needs no extra wiring.
+func (host *dashboardHost) syncPanelRouteLocked() {
+	client := host.client
+	if client == nil {
+		return
+	}
+	gateway := ""
+	if host.panelMode() && host.local != nil && host.localState == manager.TunnelStarted &&
+		host.settings.OwnTunnelName != "" && strings.EqualFold(host.local.Name, host.settings.OwnTunnelName) {
+		gateway = strings.TrimSpace(host.own.Gateway)
+	}
+	if gateway == "" {
+		host.panelRouteUp = false
+		client.ConfigureTunnel("", "", nil)
+		client.SetTunnelUp(false)
+		return
+	}
+	if !host.panelRouteUp {
+		// A fresh connection means the gateway route may work again.
+		client.ResetTunnel()
+	}
+	host.panelRouteUp = true
+	pin := host.settings.PanelPins[kaskad.PanelPinKey(client.Server(), gateway)]
+	client.ConfigureTunnel(gateway, pin, func(gateway, pin string) {
+		host.rememberPanelPin(client, gateway, pin)
+	})
+	client.SetTunnelUp(true)
+}
+
+// rememberPanelPin stores the certificate key learned on the first in-tunnel
+// connection. The client calls it without holding its own lock.
+func (host *dashboardHost) rememberPanelPin(client *kaskad.Client, gateway, pin string) {
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	if host.client != client || pin == "" {
+		return
+	}
+	key := kaskad.PanelPinKey(client.Server(), gateway)
+	if host.settings.PanelPins[key] == pin {
+		return
+	}
+	if host.settings.PanelPins == nil {
+		host.settings.PanelPins = make(map[string]string)
+	}
+	host.settings.PanelPins[key] = pin
+	if err := host.settings.Save(); err != nil {
+		host.logger.Warn("cannot save the panel certificate pin", "error", err)
+	}
 }
 
 func problemOrNil(err error) *dashboard.Problem {
