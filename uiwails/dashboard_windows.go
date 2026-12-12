@@ -495,7 +495,10 @@ func (host *dashboardHost) subnetsNeedSyncLocked(profile *dashboard.Profile) boo
 	if err != nil {
 		return false
 	}
-	desired, err = conf.NormalizeSharedSubnets(desired)
+	// handleSubnetApply stores the panel proxy alongside the subnets, so the
+	// sync check must expect it too; otherwise Apply can never clear pending.
+	proxy := host.own.ProxyPrefix(profile.Addresses)
+	desired, err = sharedSubnetsWithProxy(desired, proxy, host.logger.Warn)
 	if err != nil {
 		return false
 	}
