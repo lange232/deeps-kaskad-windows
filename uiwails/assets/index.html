@@ -132,17 +132,50 @@ if (isTunnelEditorWindow) {
   }
   .narrow-controls-slot { display: none; }
   .side-tunnel {
-    display: flex; align-items: center; gap: 8px; flex: none; height: 34px; padding: 0 8px;
-    border: 0; border-radius: var(--ui-radius-md); background: transparent;
+    display: flex; align-items: center; gap: 6px; flex: none; height: 34px;
+    padding: 0 6px 0 8px;
+    border-radius: var(--ui-radius-md);
     color: var(--ui-text-muted); font-size: var(--ui-fs-sm);
-    text-align: left; box-shadow: none;
   }
   .side-tunnel:hover { background: var(--ui-overlay-hover); color: var(--ui-text-base); }
   .side-tunnel.active {
     background: var(--ui-bg-layer-2); color: var(--ui-text-base);
     box-shadow: inset 2px 0 var(--ui-brand-accent);
   }
+  .side-tunnel-name {
+    display: flex; align-items: center; justify-content: flex-start; gap: 8px; flex: 1; min-width: 0;
+    height: 100%; padding: 0; border: 0; border-radius: 0;
+    background: transparent; box-shadow: none;
+    color: inherit; font: inherit; text-align: left;
+  }
+  .side-tunnel-name:hover:not(:disabled), .side-tunnel-name:active:not(:disabled) { background-image: none; }
+  .side-tunnel-name:focus-visible { outline-offset: -2px; }
   .side-tunnel .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The quick action keeps its place, so hover never shifts the tunnel name. */
+  .side-action {
+    display: grid; place-items: center; flex: none;
+    width: 22px; height: 22px; padding: 0;
+    border: 0; border-radius: var(--ui-radius-full);
+    background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-state-success-fg) 35%, transparent);
+    color: var(--ui-state-success-fg);
+    opacity: 0; pointer-events: none;
+  }
+  .side-action svg {
+    width: 12px; height: 12px; flex: none;
+    fill: none; stroke: currentColor; stroke-width: 1.8;
+    stroke-linecap: round; stroke-linejoin: round;
+  }
+  .side-action:disabled { opacity: 0; pointer-events: none; }
+  .side-tunnel:hover .side-action, .side-tunnel:focus-within .side-action {
+    opacity: 1; pointer-events: auto;
+  }
+  .side-action:hover:not(:disabled) { background: color-mix(in srgb, var(--ui-state-success-fg) 12%, transparent); }
+  .side-tunnel:hover .side-action:disabled,
+  .side-tunnel:focus-within .side-action:disabled { opacity: 0.4; pointer-events: none; }
+  @media (hover: none) {
+    .side-action { opacity: 1; pointer-events: auto; }
+    .side-action:disabled { opacity: 0.4; pointer-events: none; }
+  }
   .side-account {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
     flex: none; gap: 2px 6px; margin-top: 12px; padding: 12px 8px 0;
@@ -1426,6 +1459,8 @@ const icons = {
   copy: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="7" height="7" rx="1"/><path d="M10.5 5.5v-2h-7v7h2"/></svg>',
   save: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3h7.5L13 5.5V13H3z"/><path d="M5.5 3v3h5V3M5.5 13V9h5v4"/></svg>',
   chevron: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>',
+  play: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4.6 11 8l-5 3.4z"/></svg>',
+  stop: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.6 5.6h4.8v4.8H5.6z"/></svg>',
   refresh: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.7-3.8M13 2.6V5.2h-2.6"/></svg>',
   user: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.4" r="2.6"/><path d="M3.4 13.2c.6-2.5 2.4-3.8 4.6-3.8s4 1.3 4.6 3.8"/></svg>',
 };
@@ -1568,6 +1603,7 @@ function renderNav() {
   const signature = JSON.stringify([
     state.language,
     view,
+    state.busy,
     state.tunnels,
     {name: state.primary.name, selected: state.primary.selected, state: state.primary.state},
   ]);
@@ -1587,16 +1623,31 @@ function renderNav() {
     host.appendChild(el('div', 'side-muted', t('No tunnels', 'Нет туннелей')));
   }
   for (const tunnel of tunnels) {
-    const button = el('button', 'side-tunnel' + (tunnel.primary ? ' active' : ''));
-    button.dataset.action = 'sidebar-tunnel';
-    button.dataset.name = tunnel.name;
-    button.dataset.own = tunnel.own ? '1' : '0';
     const token = tunnelDisplayState(tunnel);
-    button.title = tunnel.name + ' · ' + statusText(token);
-    button.setAttribute('aria-label', button.title);
-    button.appendChild(el('span', 'dot ' + stateDotClass(token)));
-    button.appendChild(el('span', 'name', tunnel.name));
-    host.appendChild(button);
+    const row = el('div', 'side-tunnel' + (tunnel.primary ? ' active' : ''));
+    const select = el('button', 'side-tunnel-name');
+    select.type = 'button';
+    select.dataset.action = 'sidebar-tunnel';
+    select.dataset.name = tunnel.name;
+    select.dataset.own = tunnel.own ? '1' : '0';
+    select.title = tunnel.name + ' · ' + statusText(token);
+    select.setAttribute('aria-label', select.title);
+    select.appendChild(el('span', 'dot ' + stateDotClass(token)));
+    select.appendChild(el('span', 'name', tunnel.name));
+    row.appendChild(select);
+
+    const running = token === 'connected';
+    const changing = token === 'connecting' || token === 'disconnecting';
+    const quick = el('button', 'side-action');
+    quick.type = 'button';
+    quick.dataset.action = 'side-tunnel-toggle';
+    quick.dataset.name = tunnel.name;
+    quick.dataset.running = running ? '1' : '0';
+    quick.disabled = busy() || changing;
+    paintIcon(quick, running ? 'stop' : 'play',
+      (running ? t('Disconnect ', 'Отключить ') : t('Connect ', 'Подключить ')) + tunnel.name);
+    row.appendChild(quick);
+    host.appendChild(row);
   }
   host.scrollTop = scroll;
 }
@@ -4923,6 +4974,10 @@ const actions = {
   'sidebar-tunnel': (node) => post('/api/primary', state.signedIn && node.dataset.own === '1'
     ? {source: 'panel'}
     : {source: 'local', name: node.dataset.name}),
+  'side-tunnel-toggle': (node) => post('/api/tunnels/toggle', {
+    name: node.dataset.name,
+    action: node.dataset.running === '1' ? 'stop' : 'start',
+  }),
   'add-tunnel': () => openTunnelEditor(''),
   'edit-tunnel': (node) => openTunnelEditor(node.dataset.name),
   'close-tunnel-editor': () => closeTunnelEditor(),
