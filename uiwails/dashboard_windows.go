@@ -485,7 +485,8 @@ func (host *dashboardHost) syncDraftsLocked(profileKey string) {
 }
 
 // subnetsNeedSyncLocked reports whether the profile's routes differ from what
-// the loaded panel subnets require.
+// the loaded panel subnets require. Route lists compare by canonical set, so
+// config order, masking and whitespace cannot fake a pending sync.
 func (host *dashboardHost) subnetsNeedSyncLocked(profile *dashboard.Profile) bool {
 	if !host.subnetsLoaded || profile == nil || !profile.SinglePeer {
 		return false
@@ -502,11 +503,19 @@ func (host *dashboardHost) subnetsNeedSyncLocked(profile *dashboard.Profile) boo
 	if routeErr != nil {
 		return false
 	}
+	currentRoutes, ok := dashboard.CanonicalRoutes(profile.AllowedRoutes())
+	if !ok {
+		return false
+	}
+	expectedRoutes, ok := dashboard.CanonicalRoutes(expected)
+	if !ok {
+		return false
+	}
 	current, sharedErr := conf.NormalizeSharedSubnets(profile.SharedSubnets)
 	if sharedErr != nil {
 		return true
 	}
-	return !slices.Equal(profile.AllowedRoutes(), expected) || !slices.Equal(current, desired)
+	return !slices.Equal(currentRoutes, expectedRoutes) || !slices.Equal(current, desired)
 }
 
 func profileFromConfig(config conf.Config) *dashboard.Profile {
