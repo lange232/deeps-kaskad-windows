@@ -211,13 +211,13 @@ if (isTunnelEditorWindow) {
   }
   .devices-head .section-head { border-bottom: 0; }
   .devices-head #devicesNote {
-    height: calc(2 * var(--ui-lh-tight) + 6px); padding: 0 12px 5px;
+    height: calc(var(--ui-lh-tight) + 6px); padding: 0 12px 5px;
     border-bottom: 1px solid var(--ui-border-muted);
   }
 
   .hero {
-    display: flex; justify-content: space-between; align-items: flex-start; gap: 24px;
-    padding: 16px 20px;
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+    padding: 10px 12px;
     border: 1px solid var(--ui-border-muted);
     border-radius: var(--ui-radius-lg);
     background: var(--ui-bg-layer-1);
@@ -246,8 +246,10 @@ if (isTunnelEditorWindow) {
   .hero.compact .meta, .hero.compact .note { display: none; }
   .hero.compact .hero-traffic { display: none; }
   .hero.compact .hero-actions { min-width: 0; flex-direction: row; align-items: center; }
-  .hero.compact #connectBtn { height: 32px; padding: 0 14px; font-size: var(--ui-fs-sm); }
   h1 { font-size: var(--ui-fs-xl); line-height: 1.2; font-weight: var(--ui-fw-bold); letter-spacing: -0.02em; margin: 0 0 8px; }
+  /* Shared hero elements keep their compact size when expanded. */
+  .hero h1 { margin: 0 0 6px; font-size: var(--ui-fs-md); line-height: var(--ui-lh-compact); }
+  .hero-details .meta:empty, .hero-details .note:empty { display: none; }
   .status { display: flex; align-items: center; gap: 8px; }
   .status-main { font-size: var(--ui-fs-sm); font-weight: var(--ui-fw-medium); }
   #statusText { min-inline-size: 19ch; }
@@ -279,7 +281,7 @@ if (isTunnelEditorWindow) {
   }
   .hero-traffic .rate-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hero-traffic .rate-value { text-align: right; white-space: nowrap; }
-  #connectBtn { height: 40px; padding: 0 20px; font-size: var(--ui-fs-md); }
+  #connectBtn { height: 32px; padding: 0 14px; font-size: var(--ui-fs-sm); }
   #connectBtn:not(.primary) { background-color: var(--ui-bg-contrast); }
 
   .dot {
@@ -311,7 +313,7 @@ if (isTunnelEditorWindow) {
     border-radius: var(--ui-radius-xs); background: var(--ui-text-contrast);
   }
   button.toggle:is([aria-checked="true"], [aria-pressed="true"]) {
-    background-color: var(--ui-bg-accent);
+    background-color: #a65326;
   }
   button.toggle:is([aria-checked="true"], [aria-pressed="true"])::before {
     transform: translateX(14px);
@@ -920,10 +922,8 @@ if (isTunnelEditorWindow) {
     .hero.compact .hero-details { display: none; }
     #connectBtn { grid-area: connect; }
     .hero-traffic { grid-area: traffic; width: 100%; }
-    #heroControls #tunnelSelect, #heroControls #panelAccountButton { height: 40px; }
-    #heroControls #panelAccountButton { width: 40px; }
-    .hero.compact #heroControls #tunnelSelect, .hero.compact #heroControls #panelAccountButton { height: 32px; }
-    .hero.compact #heroControls #panelAccountButton { width: 32px; }
+    #heroControls #tunnelSelect, #heroControls #panelAccountButton { height: 32px; }
+    #heroControls #panelAccountButton { width: 32px; }
     .content { --content-pad-top: 16px; padding: var(--content-pad-top) 16px 16px; gap: 16px; }
   }
   @media (max-width: 520px) {
@@ -1350,7 +1350,7 @@ try {
 let logCursor = 'all';
 let logLines = [];
 let logTimer = 0;
-let logLoading = false;
+let logRequest = null;
 let driverOpened = false;
 let navSignature = '';
 let advancedSignature = '';
@@ -1815,15 +1815,20 @@ function stopLog() {
     clearInterval(logTimer);
     logTimer = 0;
   }
+  logRequest?.abort();
+  logRequest = null;
 }
 
 async function pollLog() {
-  if (logLoading) return;
-  logLoading = true;
+  if (logRequest) return;
+  const request = new AbortController();
+  logRequest = request;
   try {
-    const response = await fetch('/api/log?cursor=' + encodeURIComponent(logCursor), {cache: 'no-store'});
+    const response = await fetch('/api/log?cursor=' + encodeURIComponent(logCursor),
+      {cache: 'no-store', signal: request.signal});
     if (!response.ok) return;
     const batch = await response.json();
+    if (logRequest !== request) return;
     logCursor = String(batch.cursor);
     const lines = batch.lines || [];
     if (!lines.length) return;
@@ -1831,23 +1836,24 @@ async function pollLog() {
     const atBottom = node.scrollTop + node.clientHeight >= node.scrollHeight - 24;
     // Rebuilding the text wipes the selection, which would make copying a
     // fragment nearly impossible while lines keep arriving.
-    const selected = logSelectionOffsets(node);
+    const selected = logLines.length ? logSelectionOffsets(node) : null;
     for (const line of lines) logLines.push(line.time + '  ' + line.text);
-    if (logLines.length > 800) logLines = logLines.slice(logLines.length - 800);
+    const trimmed = logLines.splice(0, Math.max(0, logLines.length - 800));
+    const removed = selected ? trimmed.reduce((length, line) => length + line.length + 1, 0) : 0;
     node.textContent = logLines.join('\n');
-    restoreLogSelection(node, selected);
+    restoreLogSelection(node, selected, removed);
     if (atBottom) node.scrollTop = node.scrollHeight;
   } catch (_) {
     // The next poll retries; the dashboard state already reports a dead panel.
   } finally {
-    logLoading = false;
+    if (logRequest === request) logRequest = null;
   }
 }
 
 function logSelectionOffsets(node) {
   try {
     const selection = window.getSelection();
-    if (!selection || !selection.rangeCount) return null;
+    if (!selection || !selection.rangeCount || selection.isCollapsed) return null;
     const range = selection.getRangeAt(0);
     if (!node.contains(range.startContainer) || !node.contains(range.endContainer)) return null;
     const before = range.cloneRange();
@@ -1856,25 +1862,27 @@ function logSelectionOffsets(node) {
     const after = range.cloneRange();
     after.selectNodeContents(node);
     after.setEnd(range.endContainer, range.endOffset);
-    return [before.toString().length, after.toString().length];
+    return {
+      start: before.toString().length,
+      end: after.toString().length,
+      backward: selection.anchorNode !== range.startContainer || selection.anchorOffset !== range.startOffset,
+    };
   } catch (_) {
     return null;
   }
 }
 
-function restoreLogSelection(node, offsets) {
+function restoreLogSelection(node, offsets, removed) {
   if (!offsets || !node.firstChild) return;
-  try {
-    const length = node.textContent.length;
-    const range = document.createRange();
-    range.setStart(node.firstChild, Math.min(offsets[0], length));
-    range.setEnd(node.firstChild, Math.min(offsets[1], length));
-    const selection = window.getSelection();
+  const selection = window.getSelection();
+  if (offsets.end <= removed) {
     selection.removeAllRanges();
-    selection.addRange(range);
-  } catch (_) {
-    // A trimmed buffer can invalidate offsets; the next poll retries.
+    return;
   }
+  const start = Math.max(0, offsets.start - removed);
+  const end = offsets.end - removed;
+  selection.setBaseAndExtent(node.firstChild, offsets.backward ? end : start,
+    node.firstChild, offsets.backward ? start : end);
 }
 
 function driverCertificateValue(token) {
@@ -3155,9 +3163,11 @@ function renderDevices() {
     return;
   }
   const devices = devicesCache.devices || [];
-  const note = deviceTask ? t('Updating devices…', 'Обновление устройств…')
-    : devicesError || t(`Devices: ${devices.length}`, `Устройств: ${devices.length}`);
-  showDialogMessage('devicesNote', note, !deviceTask && !!devicesError);
+  const title = $('devicesTitle');
+  title.textContent = t('Devices', 'Устройства') + ' · ' + devices.length;
+  title.title = title.textContent;
+  const note = deviceTask ? t('Updating devices…', 'Обновление устройств…') : devicesError;
+  showDialogMessage('devicesNote', note || '', !deviceTask && !!devicesError);
   if (!devices.some((device) => device.id === selectedDevice)) selectedDevice = 0;
   if (!devices.length) {
     body.appendChild(el('div', 'row', t('No devices yet.', 'Устройств пока нет.')));
@@ -4422,6 +4432,7 @@ async function saveEditor() {
       body: JSON.stringify(body),
     });
     if (response.status === 409 && response.headers.get('X-Kaskad-Cancel') === 'reconnect') {
+      await load();
       showDialogMessage('routeDialogStatus', t('Reconnect canceled. Your edits are still here.',
         'Переподключение отменено. Правки остались в диалоге.'));
       return;
@@ -4430,6 +4441,7 @@ async function saveEditor() {
     apply(await response.json());
     succeeded = true;
   } catch (err) {
+    await load();
     showDialogMessage('routeDialogStatus', err.message, true);
   } finally {
     setWorkDialogBusy(dialog, false);
@@ -4859,9 +4871,10 @@ const actions = {
   'advanced-import': () => post('/api/advanced/import'),
   'advanced-export': () => post('/api/advanced/export'),
   'advanced-log-copy': () => {
-    const selection = window.getSelection ? window.getSelection().toString() : '';
-    const visible = $('logView').textContent || '';
-    return post('/api/advanced/log/copy', {text: selection || visible});
+    const node = $('logView');
+    if (!logLines.length) return;
+    const selection = logSelectionOffsets(node) ? window.getSelection().toString() : '';
+    return post('/api/advanced/log/copy', {text: selection || node.textContent});
   },
   'advanced-log-save': () => post('/api/advanced/log/save'),
   'advanced-driver-rollback': () => post('/api/advanced/driver', {enable: false}),

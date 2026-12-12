@@ -75,6 +75,16 @@ func (host *dashboardHost) devicesSnapshot() devicesView {
 }
 
 func (host *dashboardHost) refreshAccount(client *kaskad.Client) error {
+	host.mu.Lock()
+	if host.client != client {
+		host.mu.Unlock()
+		return nil
+	}
+	// Any account fetch started before the device change may contain old rows.
+	host.accountRevision++
+	revision := host.accountRevision
+	host.mu.Unlock()
+
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	account, err := client.Me(ctx)
@@ -82,7 +92,7 @@ func (host *dashboardHost) refreshAccount(client *kaskad.Client) error {
 		return err
 	}
 	host.mu.Lock()
-	if host.client == client {
+	if host.client == client && host.accountRevision == revision {
 		host.account = account
 		host.devicesErr = nil
 	}

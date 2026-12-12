@@ -53,11 +53,12 @@ type dashboardHost struct {
 	update     *version.Update
 
 	// Persisted session and the latest account snapshot.
-	settings   kaskad.Settings
-	storageErr error
-	client     *kaskad.Client
-	account    kaskad.Account
-	own        kaskad.Config
+	settings        kaskad.Settings
+	storageErr      error
+	client          *kaskad.Client
+	account         kaskad.Account
+	accountRevision uint64
+	own             kaskad.Config
 
 	// Local profiles and the resolved primary tunnel.
 	tunnels             []manager.Tunnel

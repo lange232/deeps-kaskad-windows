@@ -42,6 +42,7 @@ func (host *dashboardHost) refreshPanel(forceCatalog bool) {
 	host.mu.Lock()
 	client := host.client
 	settings := host.settings
+	accountRevision := host.accountRevision
 	exitOrderRevision := host.exitOrderRevision
 	host.mu.Unlock()
 	if client == nil {
@@ -53,7 +54,7 @@ func (host *dashboardHost) refreshPanel(forceCatalog bool) {
 
 	account, err := client.Me(ctx)
 	if err != nil {
-		host.panelFailed(client, err)
+		host.panelFailed(client, accountRevision, err)
 		return
 	}
 
@@ -76,7 +77,8 @@ func (host *dashboardHost) refreshPanel(forceCatalog bool) {
 
 	host.mu.Lock()
 	defer host.mu.Unlock()
-	if host.client != client || host.settings.Server != settings.Server || host.settings.Email != settings.Email {
+	if host.client != client || host.accountRevision != accountRevision ||
+		host.settings.Server != settings.Server || host.settings.Email != settings.Email {
 		return
 	}
 	host.panelRefreshed = time.Now()
@@ -184,10 +186,10 @@ func (host *dashboardHost) refreshCatalog(ctx context.Context, client *kaskad.Cl
 
 // panelFailed records a panel failure. A revoked session is cleared so the
 // dashboard asks for a sign-in instead of retrying with a dead token.
-func (host *dashboardHost) panelFailed(client *kaskad.Client, err error) {
+func (host *dashboardHost) panelFailed(client *kaskad.Client, accountRevision uint64, err error) {
 	host.mu.Lock()
 	defer host.mu.Unlock()
-	if host.client != client {
+	if host.client != client || host.accountRevision != accountRevision {
 		return
 	}
 	host.panelRefreshed = time.Now()

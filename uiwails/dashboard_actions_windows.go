@@ -877,30 +877,38 @@ func (host *dashboardHost) handleRouteSelection(w http.ResponseWriter, r *http.R
 		http.Error(w, ktext("The route list is no longer available.", "Список маршрутов больше недоступен."), http.StatusConflict)
 		return
 	}
-	previousDraft := dashboard.CopySelection(host.routes.Draft)
-	previousErr := host.routeErr
 	// The checkbox list selects what is visible on the main screen, not what
 	// is routed. Preserve each visible preset's switch state from the draft.
-	selection := previousDraft.WithVisiblePresets(body.Presets)
+	selection := host.routes.Draft.WithVisiblePresets(body.Presets)
 	selection.Split = body.Split
 	selection.Custom = custom
-	host.routes.Draft = dashboard.CopySelection(selection)
-	host.routeErr = nil
 	if !body.Apply {
+		host.routes.Draft = dashboard.CopySelection(selection)
+		host.routeErr = nil
 		host.mu.Unlock()
 		writeState(w, host)
 		return
 	}
-	if host.startRouteApplyLocked(body.Restart) {
-		// The user canceled the native reconnect prompt. Keep the editor
-		// open with its draft and leave no pending edit on the server.
-		host.mu.Lock()
-		host.routes.Draft = previousDraft
-		host.routeErr = previousErr
-		host.mu.Unlock()
+	result, err := host.startRouteApplyLocked(selection, body.Restart)
+	switch {
+	case errors.Is(err, errRouteReconnectCanceled):
 		w.Header().Set("X-Kaskad-Cancel", "reconnect")
 		http.Error(w, "canceled", http.StatusConflict)
 		return
+	case err != nil:
+		writeProblem(w, err, http.StatusConflict)
+		return
+	}
+	if result != nil {
+		select {
+		case err = <-result:
+			if err != nil {
+				writeProblem(w, err, http.StatusInternalServerError)
+				return
+			}
+		case <-r.Context().Done():
+			return
+		}
 	}
 	writeState(w, host)
 }
@@ -913,51 +921,63 @@ func (host *dashboardHost) handleRouteApply(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	host.mu.Lock()
-	host.startRouteApplyLocked(body.Restart)
+	host.startRouteApplyLocked(host.routes.Draft, body.Restart)
 	writeState(w, host)
 }
 
-// startRouteApplyLocked validates the current draft and starts the apply. It
-// must be called with the mutex held and always releases it. It returns true
-// when the user canceled the reconnect confirmation.
-func (host *dashboardHost) startRouteApplyLocked(restart bool) bool {
+var errRouteReconnectCanceled = errors.New("route reconnect canceled")
+
+// startRouteApplyLocked always releases the mutex. The list can return as soon
+// as the job starts; the editor waits on the buffered result for this job.
+func (host *dashboardHost) startRouteApplyLocked(selection kaskad.RouteSelection, restart bool) (<-chan error, error) {
 	if host.busy != "" || host.client == nil || !host.panelMode() || host.local == nil || host.profile == nil ||
-		host.own.ID <= 0 || host.primaryKey() == "" || !host.routes.Loaded() || !host.routes.Dirty() {
+		host.own.ID <= 0 || host.primaryKey() == "" || !host.routes.Loaded() {
 		host.mu.Unlock()
-		return false
+		return nil, errors.New(ktext("Routes cannot be applied right now. Try again.",
+			"Сейчас маршруты нельзя применить. Повторите попытку."))
 	}
 	if !host.isAdmin {
 		host.routeErr = errAdminRequired
 		host.mu.Unlock()
-		return false
+		return nil, errAdminRequired
 	}
 
-	selection := dashboard.CopySelection(host.routes.Draft)
+	selection = dashboard.CopySelection(selection)
+	if dashboard.SameSelection(host.routes.Saved, selection) {
+		host.routes.Draft = selection
+		host.routeErr = nil
+		host.mu.Unlock()
+		return nil, nil
+	}
 	presets := slices.Clone(host.catalog.Presets)
 	settings := host.settings
 	client, own := host.client, host.own
 	tunnel, key := host.local, host.primaryKey()
 	started := host.localState == manager.TunnelStarted
 	if started && !restart {
+		host.busy = "routes"
 		host.mu.Unlock()
-		if !host.confirm(
+		confirmed := host.confirm(
 			ktext("Reconnect the VPN?", "Переподключить VPN?"),
 			ktext("The VPN will reconnect and current connections will drop. Continue?",
 				"VPN будет переподключён, текущие соединения оборвутся. Продолжить?"),
-			ktext("Reconnect", "Переподключить"), ktext("Cancel", "Отмена")) {
-			return true
-		}
+			ktext("Reconnect", "Переподключить"), ktext("Cancel", "Отмена"))
 		host.mu.Lock()
-		if host.busy != "" || host.client != client || host.local == nil ||
-			host.primaryKey() != key || !host.routes.Loaded() || !host.routes.Dirty() {
+		if !confirmed || !host.identityLocked(client, own.ID, key) || host.local == nil || !host.routes.Loaded() {
+			host.busy = ""
 			host.mu.Unlock()
-			return false
+			if !confirmed {
+				return nil, errRouteReconnectCanceled
+			}
+			return nil, manager.ErrProfileIdentity
 		}
 		started = host.localState == manager.TunnelStarted
 	}
+	host.routes.Draft = dashboard.CopySelection(selection)
 	host.busy, host.routeErr = "routes", nil
 	host.mu.Unlock()
 
+	result := make(chan error, 1)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
@@ -965,6 +985,7 @@ func (host *dashboardHost) startRouteApplyLocked(restart bool) bool {
 		current, err := tunnel.StoredConfig()
 		if err != nil {
 			host.failRoutes(err)
+			result <- err
 			return
 		}
 		profile := profileFromConfig(current)
@@ -993,6 +1014,7 @@ func (host *dashboardHost) startRouteApplyLocked(restart bool) bool {
 		})
 		if err != nil {
 			host.failRoutes(err)
+			result <- err
 			return
 		}
 
@@ -1005,6 +1027,7 @@ func (host *dashboardHost) startRouteApplyLocked(restart bool) bool {
 		if !host.identityLocked(client, own.ID, key) {
 			host.routeErr = manager.ErrProfileIdentity
 			host.mu.Unlock()
+			result <- manager.ErrProfileIdentity
 			return
 		}
 		if saved {
@@ -1026,8 +1049,9 @@ func (host *dashboardHost) startRouteApplyLocked(restart bool) bool {
 
 		host.refreshLocal()
 		host.requestPanelRefresh()
+		result <- applyErr
 	}()
-	return false
+	return result, nil
 }
 func (host *dashboardHost) failRoutes(err error) {
 	host.mu.Lock()
