@@ -46,11 +46,12 @@ type dashboardHost struct {
 
 	updateChecks updateCheckGroup
 
-	mu         sync.Mutex
-	revision   uint64
-	index      appIndex
-	devicesErr error
-	update     *version.Update
+	mu                sync.Mutex
+	revision          uint64
+	index             appIndex
+	devicesErr        error
+	devicesRefreshErr error
+	update            *version.Update
 
 	// Persisted session and the latest account snapshot.
 	settings        kaskad.Settings
@@ -111,15 +112,16 @@ type dashboardHost struct {
 // primaryView keeps the last resolved data and uncommitted changes together.
 // Inactive views are kept in memory and aren't refreshed.
 type primaryView struct {
-	local           *manager.Tunnel
-	localState      manager.TunnelState
-	profile         *dashboard.Profile
-	profileID       string
-	advancedDetails *dashboard.TunnelDetails
-	routes          dashboard.RouteDraft
-	routeErr        error
-	apps            dashboard.AppsDraft
-	appsErr         error
+	local                 *manager.Tunnel
+	localState            manager.TunnelState
+	profile               *dashboard.Profile
+	profileID             string
+	advancedDetails       *dashboard.TunnelDetails
+	routes                dashboard.RouteDraft
+	routeErr              error
+	routeReconnectPending bool
+	apps                  dashboard.AppsDraft
+	appsErr               error
 }
 
 type primarySelection struct {
@@ -257,6 +259,12 @@ func (host *dashboardHost) recordTunnelChange(name string, state manager.TunnelS
 	}
 	if host.local != nil && strings.EqualFold(host.local.Name, name) {
 		host.localState = state
+		if state == manager.TunnelStarted && err == nil && host.routeReconnectPending {
+			host.routeReconnectPending = false
+			if !host.routes.Dirty() {
+				host.routeErr = nil
+			}
+		}
 	}
 }
 
@@ -670,12 +678,13 @@ func (host *dashboardHost) snapshot() dashboard.State {
 	state.Subnets.Rows = dashboard.BuildSubnets(host.subnets)
 
 	routesAvailable := panelAvailable && host.local != nil && host.primaryKey() != ""
+	routesDirty := host.routes.Dirty() || host.routeReconnectPending
 	state.Routes.Section = dashboard.Section{
 		Available: routesAvailable,
 		Loaded:    host.routes.Loaded(),
 		Editable:  routesAvailable && host.routes.Loaded() && host.isAdmin && canEdit,
-		Dirty:     host.routes.Dirty(),
-		CanApply:  routesAvailable && host.isAdmin && host.routes.Dirty() && canEdit,
+		Dirty:     routesDirty,
+		CanApply:  routesAvailable && host.isAdmin && routesDirty && canEdit,
 		Error:     problemOrNil(host.routeErr),
 	}
 	rows, catalog := dashboard.BuildRoutes(host.routes.Draft, host.catalog.Presets)

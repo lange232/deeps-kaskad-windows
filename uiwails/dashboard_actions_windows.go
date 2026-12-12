@@ -943,17 +943,41 @@ func (host *dashboardHost) startRouteApplyLocked(selection kaskad.RouteSelection
 	}
 
 	selection = dashboard.CopySelection(selection)
+	client, own := host.client, host.own
+	tunnel, key := host.local, host.primaryKey()
+	reconnectPending := host.routeReconnectPending
 	if dashboard.SameSelection(host.routes.Saved, selection) {
 		host.routes.Draft = selection
+		if reconnectPending {
+			host.busy = "routes"
+			host.mu.Unlock()
+			result := make(chan error, 1)
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				err := resumeRouteTunnel(ctx, tunnel, key)
+				host.mu.Lock()
+				host.busy = ""
+				if host.identityLocked(client, own.ID, key) {
+					host.routeReconnectPending = err != nil
+					host.routeErr = err
+				} else {
+					err = manager.ErrProfileIdentity
+				}
+				host.mu.Unlock()
+				host.refreshLocal()
+				result <- err
+			}()
+			return result, nil
+		}
 		host.routeErr = nil
 		host.mu.Unlock()
 		return nil, nil
 	}
 	presets := slices.Clone(host.catalog.Presets)
 	settings := host.settings
-	client, own := host.client, host.own
-	tunnel, key := host.local, host.primaryKey()
 	started := host.localState == manager.TunnelStarted
+	reconnect := started || reconnectPending
 	if started && !restart {
 		host.busy = "routes"
 		host.mu.Unlock()
@@ -1019,8 +1043,17 @@ func (host *dashboardHost) startRouteApplyLocked(selection kaskad.RouteSelection
 		}
 
 		saved, restarted, applyErr := tunnel.ApplyRoutes(key, plan.Routes, plan.LocalShared, started)
-		if restarted {
-			applyErr = errors.Join(applyErr, waitForTunnelStart(ctx, tunnel))
+		var reconnectErr error
+		switch {
+		case restarted:
+			reconnectErr = waitForTunnelStart(ctx, tunnel)
+		case saved && reconnect && applyErr == nil:
+			reconnectErr = resumeRouteTunnel(ctx, tunnel, key)
+		case saved && reconnect:
+			reconnectErr = applyErr
+		}
+		if applyErr == nil {
+			applyErr = reconnectErr
 		}
 		host.mu.Lock()
 		host.busy = ""
@@ -1031,6 +1064,7 @@ func (host *dashboardHost) startRouteApplyLocked(selection kaskad.RouteSelection
 			return
 		}
 		if saved {
+			host.routeReconnectPending = reconnectErr != nil
 			updated := host.settings
 			updated.RouteConfigID = own.ID
 			updated.RouteSelection = selection
@@ -1053,6 +1087,21 @@ func (host *dashboardHost) startRouteApplyLocked(selection kaskad.RouteSelection
 	}()
 	return result, nil
 }
+
+// resumeRouteTunnel resumes an interrupted reconnect without rewriting routes.
+func resumeRouteTunnel(ctx context.Context, tunnel *manager.Tunnel, key string) error {
+	state, err := tunnel.State()
+	if err != nil {
+		return err
+	}
+	if state == manager.TunnelStopped {
+		if err := tunnel.SetRunningForKey(key, true); err != nil {
+			return err
+		}
+	}
+	return waitForTunnelStart(ctx, tunnel)
+}
+
 func (host *dashboardHost) failRoutes(err error) {
 	host.mu.Lock()
 	host.busy = ""

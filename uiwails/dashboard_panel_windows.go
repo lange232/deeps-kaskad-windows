@@ -84,6 +84,9 @@ func (host *dashboardHost) refreshPanel(forceCatalog bool) {
 	host.panelRefreshed = time.Now()
 	host.panelErr = nil
 	host.account = account
+	// This snapshot supersedes any device refresh still in flight.
+	host.accountRevision++
+	host.devicesRefreshErr = nil
 
 	changed := false
 	current := host.settings

@@ -60,6 +60,8 @@ func (host *dashboardHost) devicesSnapshot() devicesView {
 	view := devicesView{SignedIn: host.client != nil}
 	if host.devicesErr != nil {
 		view.Error = localizeProblem(host.devicesErr).Message
+	} else if host.devicesRefreshErr != nil {
+		view.Error = localizeProblem(host.devicesRefreshErr).Message
 	}
 	if host.client == nil {
 		return view
@@ -74,30 +76,31 @@ func (host *dashboardHost) devicesSnapshot() devicesView {
 	return view
 }
 
-func (host *dashboardHost) refreshAccount(client *kaskad.Client) error {
+func (host *dashboardHost) refreshAccountAfterDeviceChange(client *kaskad.Client, refreshFailed string) {
 	host.mu.Lock()
 	if host.client != client {
 		host.mu.Unlock()
-		return nil
+		return
 	}
 	// Any account fetch started before the device change may contain old rows.
 	host.accountRevision++
 	revision := host.accountRevision
+	host.devicesErr = nil
 	host.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	account, err := client.Me(ctx)
-	if err != nil {
-		return err
-	}
 	host.mu.Lock()
 	if host.client == client && host.accountRevision == revision {
-		host.account = account
-		host.devicesErr = nil
+		if err != nil {
+			host.devicesRefreshErr = fmt.Errorf(refreshFailed, localizeProblem(err).Message)
+		} else {
+			host.account = account
+			host.devicesRefreshErr = nil
+		}
 	}
 	host.mu.Unlock()
-	return nil
 }
 
 func (host *dashboardHost) handleDevicesList(w http.ResponseWriter, _ *http.Request) {
@@ -208,10 +211,8 @@ func (host *dashboardHost) handleDevicesAdd(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, host.devicesSnapshot())
 		return
 	}
-	if err := host.refreshAccount(client); err != nil {
-		host.setDeviceError(client, fmt.Errorf(ktext("Device added, but the list could not be refreshed: %s",
-			"Устройство добавлено, но список не удалось обновить: %s"), localizeProblem(err).Message))
-	}
+	host.refreshAccountAfterDeviceChange(client, ktext("Device added, but the list could not be refreshed: %s",
+		"Устройство добавлено, но список не удалось обновить: %s"))
 	view := host.devicesSnapshot()
 	view.Changed = true
 	writeJSON(w, view)
@@ -238,10 +239,8 @@ func (host *dashboardHost) handleDevicesDelete(w http.ResponseWriter, r *http.Re
 		writeJSON(w, host.devicesSnapshot())
 		return
 	}
-	if err := host.refreshAccount(client); err != nil {
-		host.setDeviceError(client, fmt.Errorf(ktext("Device deleted, but the list could not be refreshed: %s",
-			"Устройство удалено, но список не удалось обновить: %s"), localizeProblem(err).Message))
-	}
+	host.refreshAccountAfterDeviceChange(client, ktext("Device deleted, but the list could not be refreshed: %s",
+		"Устройство удалено, но список не удалось обновить: %s"))
 	view := host.devicesSnapshot()
 	view.Changed = true
 	writeJSON(w, view)
@@ -265,8 +264,9 @@ func (host *dashboardHost) handleDevicesToggle(w http.ResponseWriter, r *http.Re
 	defer cancel()
 	if err := client.Toggle(ctx, body.ID); err != nil {
 		host.setDeviceError(client, err)
-	} else if err := host.refreshAccount(client); err != nil {
-		host.setDeviceError(client, err)
+	} else {
+		host.refreshAccountAfterDeviceChange(client, ktext("Device status changed, but the list could not be refreshed: %s",
+			"Состояние устройства изменилось, но список не удалось обновить: %s"))
 	}
 	writeJSON(w, host.devicesSnapshot())
 }

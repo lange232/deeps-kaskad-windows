@@ -216,6 +216,7 @@ if (isTunnelEditorWindow) {
   }
 
   .hero {
+    position: relative;
     display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
     padding: 10px 12px;
     border: 1px solid var(--ui-border-muted);
@@ -243,13 +244,24 @@ if (isTunnelEditorWindow) {
   }
   .hero.compact .status { margin: 0; flex: none; }
   .hero.compact .status .dot, .hero.compact .status .status-main { display: none; }
-  .hero.compact .meta, .hero.compact .note { display: none; }
+  .hero.compact .meta { display: none; }
   .hero.compact .hero-traffic { display: none; }
   .hero.compact .hero-actions { min-width: 0; flex-direction: row; align-items: center; }
   h1 { font-size: var(--ui-fs-xl); line-height: 1.2; font-weight: var(--ui-fw-bold); letter-spacing: -0.02em; margin: 0 0 8px; }
   /* Shared hero elements keep their compact size when expanded. */
   .hero h1 { margin: 0 0 6px; font-size: var(--ui-fs-md); line-height: var(--ui-lh-compact); }
-  .hero-details .meta:empty, .hero-details .note:empty { display: none; }
+  .hero-details .meta:empty { display: none; }
+  .primary-notice {
+    position: absolute; z-index: 6; inset-block-start: calc(100% + 6px); inset-inline-start: 0;
+    display: flex; align-items: flex-start; gap: 8px; max-inline-size: min(100%, 360px);
+    padding: 6px 6px 6px 10px; border: 1px solid var(--ui-border-strong);
+    border-radius: var(--ui-radius-md); background: var(--ui-bg-layer-2);
+    box-shadow: var(--ui-shadow-floating);
+  }
+  .primary-notice-text {
+    min-width: 0; max-height: 96px; padding-block: 4px; overflow: auto;
+    overflow-wrap: anywhere; font-size: var(--ui-fs-sm);
+  }
   .status { display: flex; align-items: center; gap: 8px; }
   .status-main { font-size: var(--ui-fs-sm); font-weight: var(--ui-fw-medium); }
   #statusText { min-inline-size: 19ch; }
@@ -1001,7 +1013,6 @@ if (isTunnelEditorWindow) {
           <div class="status"><span class="dot" id="statusDot" aria-hidden="true"></span><span class="status-main" id="statusText" role="status">—</span><button class="icon quiet" id="refreshBtn" aria-label="Refresh">—</button></div>
           <div class="meta" id="exitSummary"></div>
           <div class="meta" id="handshake"></div>
-          <div class="note" id="primaryNote"></div>
         </div>
       </div>
       <div class="hero-actions">
@@ -1026,6 +1037,10 @@ if (isTunnelEditorWindow) {
           </div>
           <div class="hero-traffic-busy" id="busyLabel" role="status" hidden></div>
         </div>
+      </div>
+      <div class="primary-notice" id="primaryNotice" hidden>
+        <div class="primary-notice-text" id="primaryNote" role="status"></div>
+        <button class="icon quiet" type="button" id="primaryNoticeClose" data-action="dismiss-primary-notice" aria-label="Close notice">×</button>
       </div>
     </section>
 
@@ -1629,7 +1644,7 @@ function syncHeroCompact() {
   hero.classList.toggle('compact', next);
   if (next && y < collapseAt) contentScroller.scrollTop = collapseAt;
   if (!next && view === 'dashboard' && heroMotion.matches) {
-    for (const detail of hero.querySelectorAll('.status .dot, .status-main, .meta, .note, .hero-traffic:not([hidden])')) {
+    for (const detail of hero.querySelectorAll('.status .dot, .status-main, .meta, .hero-traffic:not([hidden])')) {
       detail.animate([{opacity: 0}, {opacity: 1}], {duration: 180, easing: 'ease-out'});
     }
   }
@@ -2041,6 +2056,32 @@ function renderAdvanced() {
   driver.appendChild(driverActions);
 }
 
+function dismissPrimaryNotice() {
+  const notice = $('primaryNotice');
+  const hadFocus = notice.contains(document.activeElement);
+  notice.hidden = true;
+  if (hadFocus && view === 'dashboard') {
+    ($('dashboardTabs').querySelector('[aria-selected="true"]') || $('navDashboard')).focus({preventScroll: true});
+  }
+}
+
+function renderPrimaryNotice(primary) {
+  const notice = $('primaryNotice');
+  const message = primary.note || '';
+  const key = message ? JSON.stringify([state.mode, primary.selected, primary.name, primary.profileKey, message]) : '';
+  if (notice.dataset.key === key) return;
+  notice.dataset.key = key;
+  if (message) {
+    const close = $('primaryNoticeClose');
+    close.title = t('Close notice', 'Закрыть уведомление');
+    close.setAttribute('aria-label', close.title);
+    notice.hidden = false;
+  } else {
+    dismissPrimaryNotice();
+  }
+  showDialogMessage('primaryNote', message);
+}
+
 function render() {
   if (!state) return;
   applyView();
@@ -2060,7 +2101,6 @@ function render() {
     ? t('Current exit: ', 'Текущий выход: ') + primary.exitSummary
     : t('No active exit', 'Нет активного выхода');
   $('handshake').textContent = primary.available && state.mode === 'panel' ? handshakeText() : '';
-  $('primaryNote').textContent = primary.note || '';
 
   const connect = $('connectBtn');
   const connected = primary.state === 'connected';
@@ -2081,6 +2121,7 @@ function render() {
   setup.disabled = busy();
 
   renderDashboardTabs();
+  renderPrimaryNotice(primary);
   renderNav();
   renderTunnelPicker();
   renderAccount();
@@ -4740,6 +4781,7 @@ async function saveTunnelEditor() {
 // ---- events -------------------------------------------------------------
 
 const actions = {
+  'dismiss-primary-notice': dismissPrimaryNotice,
   'pin-exit': (node) => post('/api/exits/pin', {id: Number(node.dataset.id)}),
   'move-exit': (node) => post('/api/exits/move', {id: Number(node.dataset.id), delta: Number(node.dataset.delta)}),
   'apply-exits': () => post('/api/exits/apply'),
