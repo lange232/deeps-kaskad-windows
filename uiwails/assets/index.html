@@ -187,8 +187,6 @@ if (isTunnelEditorWindow) {
   #advancedNotice:empty { visibility: hidden; }
   #banners:empty { display: none; }
   #dashboardView { flex-shrink: 0; gap: 0; }
-  /* Keep a little scroll range if shrinking the card makes a short tab fit. */
-  #dashboardView:has(.hero.compact) { min-height: calc(100% + 24px); }
   .dashboard-header {
     position: sticky; top: 0; z-index: 5;
     display: grid; gap: 8px; min-width: 0;
@@ -1617,9 +1615,14 @@ let heroCompact = false;
 function syncHeroCompact() {
   const y = contentScroller.scrollTop;
   const collapseAt = 24;
+  // Short tabs never collapse the card: there is nothing to make room for.
+  // The length gate applies only when entering compact mode; while compact,
+  // shrinking the card itself would shrink the measured overflow and flap.
+  const longEnough = !heroCompact &&
+    contentScroller.scrollHeight - contentScroller.clientHeight > 300;
   const next = view === 'dashboard' && (heroCompact
     ? y >= 12
-    : y > 0 && (y >= collapseAt || y + contentScroller.clientHeight >= contentScroller.scrollHeight - 1));
+    : longEnough && y > 0 && (y >= collapseAt || y + contentScroller.clientHeight >= contentScroller.scrollHeight - 1));
   if (next === heroCompact) return;
   const hero = document.querySelector('.hero');
   heroCompact = next;
