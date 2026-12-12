@@ -895,7 +895,7 @@ if (isTunnelEditorWindow) {
   .accent { color: var(--ui-text-accent); }
 
   /* ── Narrow window: move the sidebar controls into the current view ── */
-  @media (max-width: 860px) {
+  @media (max-width: 720px) {
     /* Let the focused tab move to the title bar before hiding its old parent. */
     .sidebar:not(:has(.nav)) { display: none; }
     .window-brand { display: none; }
@@ -5055,7 +5055,7 @@ if (isTunnelEditorWindow) {
     if (event.key === 'Escape' && !tunnelEditor?.busy) run(closeTunnelEditor);
   });
 } else {
-  const narrowWindow = matchMedia('(max-width: 860px)');
+  const narrowWindow = matchMedia('(max-width: 720px)');
   function placeMainNavigation() {
     const nav = $('mainNav');
     const next = $(narrowWindow.matches ? 'windowDrag' : 'sidebarTunnelsLabel');
