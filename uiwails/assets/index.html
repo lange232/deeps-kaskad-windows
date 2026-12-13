@@ -763,6 +763,9 @@ if (isTunnelEditorWindow) {
   .account-action { display: grid; min-width: 96px; }
   .account-action > button { grid-area: 1 / 1; }
   #deviceEditDescription { margin: 0; overflow-wrap: anywhere; }
+  .vpn-link-dialog { height: min(360px, calc(100vh - 24px)); }
+  .vpn-link-hint { margin: 0 0 8px; color: var(--ui-text-muted); font-size: var(--ui-fs-xs); }
+  #vpnLinkInput { min-height: 120px; font-family: var(--ui-font-mono); font-size: var(--ui-fs-xs); }
   .work-dialog .dialog-head { padding: 8px 16px; border-bottom: 1px solid var(--ui-border-muted); }
   .work-dialog .dialog-title {
     margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -1199,6 +1202,7 @@ if (isTunnelEditorWindow) {
           <button class="primary" data-action="panel-setup" id="setupBtn" inert>—</button>
           <button class="icon md" data-action="add-tunnel" id="advAdd">—</button>
           <button class="icon md" data-action="advanced-import" id="advImport">—</button>
+          <button class="icon md" data-action="import-vpn-link" id="advLink">—</button>
           <button class="icon md" data-action="advanced-export" id="advExport">—</button>
         </div>
         <div class="section-body adv-details" id="advTunnelDetails"></div>
@@ -1362,6 +1366,27 @@ if (isTunnelEditorWindow) {
   </div>
 </dialog>
 
+<dialog class="work-dialog vpn-link-dialog" id="vpnLinkDialog" aria-labelledby="vpnLinkTitle">
+  <div class="dialog-head">
+    <h2 class="dialog-title" id="vpnLinkTitle">—</h2>
+    <button class="icon md quiet dialog-close" data-action="close-vpn-link">×</button>
+  </div>
+  <div class="dialog-body">
+    <form id="vpnLinkForm">
+      <p class="vpn-link-hint" id="vpnLinkHint"></p>
+      <label class="field">
+        <span id="vpnLinkLabel">—</span>
+        <textarea id="vpnLinkInput" spellcheck="false" autocomplete="off" placeholder="vpn://…"></textarea>
+      </label>
+    </form>
+  </div>
+  <div class="dialog-foot">
+    <p class="dialog-message" id="vpnLinkStatus" role="status"></p>
+    <button data-action="close-vpn-link" id="vpnLinkCancel">—</button>
+    <button class="primary" type="submit" form="vpnLinkForm" id="vpnLinkImport">—</button>
+  </div>
+</dialog>
+
 <section class="tunnel-editor-window" id="tunnelEditorWindow" hidden>
   <div class="tunnel-editor-fields" id="tunnelEditorFields" inert>
     <div class="tunnel-editor-identity">
@@ -1508,6 +1533,7 @@ const icons = {
   chevron: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>',
   play: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4.6 11 8l-5 3.4z"/></svg>',
   stop: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.6 5.6h4.8v4.8H5.6z"/></svg>',
+  link: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.6 9.4 9.4 6.6"/><path d="M7.3 5.2 8.5 4a2.5 2.5 0 0 1 3.5 3.5l-1.2 1.2M8.7 10.8 7.5 12A2.5 2.5 0 0 1 4 8.5l1.2-1.2"/></svg>',
   refresh: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.7-3.8M13 2.6V5.2h-2.6"/></svg>',
   user: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5.4" r="2.6"/><path d="M3.4 13.2c.6-2.5 2.4-3.8 4.6-3.8s4 1.3 4.6 3.8"/></svg>',
 };
@@ -2066,6 +2092,8 @@ function renderAdvanced() {
   $('advAdd').disabled = !state.isAdmin || busy();
   paintIcon($('advImport'), 'import', t('Import…', 'Импорт…'));
   $('advImport').disabled = !state.isAdmin || busy();
+  paintIcon($('advLink'), 'link', t('Import vpn:// link', 'Импорт ссылки vpn://'));
+  $('advLink').disabled = !state.isAdmin || busy();
   paintIcon($('advExport'), 'export', t('Export…', 'Экспорт…'));
   $('advExport').disabled = !state.isAdmin || busy() || !(state.tunnels || []).length;
 
@@ -4185,6 +4213,56 @@ appRowMenu.addEventListener('toggle', () => {
 contentScroller.addEventListener('scroll', () => closeAppRowMenu(), {passive: true});
 window.addEventListener('resize', () => closeAppRowMenu());
 
+// ---- AmneziaVPN link import ---------------------------------------------
+
+function openVpnLinkDialog() {
+  const dialog = $('vpnLinkDialog');
+  if (!state?.isAdmin || busy() || dialog.open) return;
+  $('vpnLinkTitle').textContent = t('Import vpn:// link', 'Импорт ссылки vpn://');
+  $('vpnLinkLabel').textContent = t('AmneziaVPN link', 'Ссылка AmneziaVPN');
+  $('vpnLinkHint').textContent = t(
+    'Only the AmneziaWG part of a link is imported. OpenVPN, X-Ray and Shadowsocks are not supported.',
+    'Из ссылки импортируется только AmneziaWG. OpenVPN, X-Ray и Shadowsocks не поддерживаются.');
+  $('vpnLinkCancel').textContent = t('Cancel', 'Отмена');
+  $('vpnLinkImport').textContent = t('Import', 'Импортировать');
+  $('vpnLinkImport').disabled = !$('vpnLinkInput').value.trim();
+  showDialogMessage('vpnLinkStatus', '');
+  showWorkDialog(dialog);
+  $('vpnLinkInput').focus();
+}
+
+function closeVpnLinkDialog() {
+  const dialog = $('vpnLinkDialog');
+  if (dialog.open && !dialog.hasAttribute('data-working')) dialog.close();
+}
+
+async function submitVpnLink(event) {
+  event.preventDefault();
+  const dialog = $('vpnLinkDialog');
+  const input = $('vpnLinkInput');
+  const link = input.value.trim();
+  if (!dialog.open || dialog.hasAttribute('data-working') || !link) return;
+  setWorkDialogBusy(dialog, true);
+  showDialogMessage('vpnLinkStatus', t('Importing…', 'Импорт…'));
+  let error = '';
+  try {
+    await post('/api/advanced/import-link', {link});
+  } catch (err) {
+    error = err.message;
+  } finally {
+    if (dialog.open) setWorkDialogBusy(dialog, false);
+  }
+  if (error) {
+    showDialogMessage('vpnLinkStatus', error, true);
+    input.focus({preventScroll: true});
+  } else {
+    // The link carries private keys: drop it from the field right away.
+    input.value = '';
+    $('vpnLinkImport').disabled = true;
+    dialog.close();
+  }
+}
+
 // ---- Application groups -------------------------------------------------
 
 function appKey(path) { return String(path || '').toLowerCase(); }
@@ -5078,6 +5156,8 @@ const actions = {
     return post('/api/advanced/delete', {name: details.name});
   },
   'advanced-import': () => post('/api/advanced/import'),
+  'import-vpn-link': openVpnLinkDialog,
+  'close-vpn-link': closeVpnLinkDialog,
   'advanced-export': () => post('/api/advanced/export'),
   'advanced-log-copy': () => {
     const node = $('logView');
@@ -5188,6 +5268,14 @@ $('deviceName').addEventListener('input', () => {
 });
 $('deviceEditDialog').addEventListener('close', () => {
   if (!$('deviceEditDialog').open) deviceEdit = null;
+});
+$('vpnLinkForm').addEventListener('submit', submitVpnLink);
+$('vpnLinkInput').addEventListener('input', () => {
+  $('vpnLinkImport').disabled = !$('vpnLinkInput').value.trim();
+});
+$('vpnLinkDialog').addEventListener('close', () => {
+  $('vpnLinkInput').value = '';
+  showDialogMessage('vpnLinkStatus', '');
 });
 $('deviceExitsDialog').addEventListener('cancel', (event) => {
   event.preventDefault();

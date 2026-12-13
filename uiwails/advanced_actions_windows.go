@@ -20,6 +20,7 @@ import (
 	"deepskaskad/windows/ringlogger"
 	"deepskaskad/windows/tunnelfiles"
 	"deepskaskad/windows/uiwails/dashboard"
+	"deepskaskad/windows/vpnlink"
 
 	"github.com/amnezia-vpn/amneziawg-windows/v3/conf"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -243,6 +244,86 @@ func (host *dashboardHost) handleAdvancedImport(w http.ResponseWriter, r *http.R
 	}
 	host.refreshLocal()
 	writeState(w, host)
+}
+
+func (host *dashboardHost) handleAdvancedImportLink(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Link string `json:"link"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	host.mu.Lock()
+	host.advancedNotice = nil
+	if !host.isAdmin || host.busy != "" {
+		host.mu.Unlock()
+		writeState(w, host)
+		return
+	}
+	host.mu.Unlock()
+
+	result, err := vpnlink.Parse(body.Link)
+	if err != nil {
+		host.writeImportLinkProblem(w, err)
+		return
+	}
+
+	tunnels, err := manager.IPCClientTunnels()
+	if err != nil {
+		host.setAdvancedNotice(dashboard.MessageWarning, localizeProblem(err).Message)
+		writeState(w, host)
+		return
+	}
+	used := make(map[string]bool, len(tunnels))
+	for _, tunnel := range tunnels {
+		used[strings.ToLower(tunnel.Name)] = true
+	}
+	name := vpnlink.SuggestName(result.Name, func(candidate string) bool {
+		return used[strings.ToLower(candidate)]
+	})
+
+	config, err := conf.FromWgQuickWithUnknownEncoding(result.Config, name)
+	if err != nil {
+		writeProblem(w, fmt.Errorf(ktext("The AmneziaWG configuration is invalid: %v",
+			"Конфигурация AmneziaWG некорректна: %v"), err), http.StatusBadRequest)
+		return
+	}
+	if _, err := manager.IPCClientNewTunnel(config); err != nil {
+		writeProblem(w, err, http.StatusBadGateway)
+		return
+	}
+	host.setAdvancedNotice(dashboard.MessageInfo, fmt.Sprintf(
+		ktext("Imported the tunnel “%s”.", "Импортирован туннель «%s»."), name))
+	host.refreshLocal()
+	writeState(w, host)
+}
+
+// writeImportLinkProblem explains a failed vpn:// import in the interface
+// language instead of leaking the parser's wording.
+func (host *dashboardHost) writeImportLinkProblem(w http.ResponseWriter, err error) {
+	var failure *vpnlink.Error
+	if errors.As(err, &failure) {
+		switch failure.Kind {
+		case vpnlink.KindTooLarge:
+			writeProblem(w, errors.New(ktext("The vpn:// link is too large.",
+				"Ссылка vpn:// слишком большая.")), http.StatusBadRequest)
+			return
+		case vpnlink.KindNoAmneziaWG:
+			found := strings.Join(failure.Protocols, ", ")
+			if found == "" {
+				found = ktext("none", "нет")
+			}
+			writeProblem(w, fmt.Errorf(ktext("The link has no AmneziaWG configuration. Found: %s",
+				"В ссылке нет конфигурации AmneziaWG. Найдены: %s"), found), http.StatusBadRequest)
+			return
+		case vpnlink.KindNoConfig:
+			writeProblem(w, errors.New(ktext("The AmneziaWG container has no configuration.",
+				"В контейнере AmneziaWG нет конфигурации.")), http.StatusBadRequest)
+			return
+		}
+	}
+	writeProblem(w, errors.New(ktext("The vpn:// link is damaged.", "Ссылка vpn:// повреждена.")),
+		http.StatusBadRequest)
 }
 
 func (host *dashboardHost) handleAdvancedExport(w http.ResponseWriter, r *http.Request) {

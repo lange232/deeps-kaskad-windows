@@ -136,6 +136,7 @@ func (host *dashboardHost) handler() http.Handler {
 	mux.HandleFunc("/api/advanced/tunnel", host.handleAdvancedTunnel)
 	mux.HandleFunc("/api/advanced/delete", host.handleAdvancedDelete)
 	mux.HandleFunc("/api/advanced/import", host.handleAdvancedImport)
+	mux.HandleFunc("/api/advanced/import-link", host.handleAdvancedImportLink)
 	mux.HandleFunc("/api/advanced/export", host.handleAdvancedExport)
 	mux.HandleFunc("/api/advanced/log/copy", host.handleLogCopy)
 	mux.HandleFunc("/api/advanced/log/save", host.handleLogSave)
