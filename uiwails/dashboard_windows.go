@@ -776,17 +776,21 @@ func (host *dashboardHost) snapshot() dashboard.State {
 }
 
 // syncPanelRouteLocked points the panel client at the in-tunnel address while
-// this PC's panel profile is connected. It runs on every snapshot, so recovery
-// after a reconnect needs no extra wiring.
+// this PC's panel profile is connected. The choice follows that profile, not
+// the tunnel currently selected as primary: another tunnel can be in focus
+// while the panel profile keeps running. It runs on every snapshot, so
+// recovery after a reconnect needs no extra wiring.
 func (host *dashboardHost) syncPanelRouteLocked() {
 	client := host.client
 	if client == nil {
 		return
 	}
 	gateway := ""
-	if host.panelMode() && host.local != nil && host.localState == manager.TunnelStarted &&
-		host.settings.OwnTunnelName != "" && strings.EqualFold(host.local.Name, host.settings.OwnTunnelName) {
-		gateway = strings.TrimSpace(host.own.Gateway)
+	if host.own.ID > 0 {
+		if name := strings.TrimSpace(host.settings.OwnTunnelName); name != "" &&
+			host.tunnelStates[strings.ToLower(name)] == manager.TunnelStarted {
+			gateway = strings.TrimSpace(host.own.Gateway)
+		}
 	}
 	if gateway == "" {
 		host.panelRouteUp = false
