@@ -219,6 +219,7 @@ func (host *dashboardHost) handleAdvancedEditSave(w http.ResponseWriter, r *http
 		Apps               []string `json:"apps"`
 		VPNOnly            bool     `json:"vpnOnly"`
 		AppRoutingDisabled bool     `json:"appRoutingDisabled"`
+		ConfirmReconnect   bool     `json:"confirmReconnect"`
 	}
 	if !decodeBody(w, r, &body) {
 		return
@@ -305,7 +306,7 @@ func (host *dashboardHost) handleAdvancedEditSave(w http.ResponseWriter, r *http
 			}
 			return
 		}
-		host.finishTunnelEdit("", newName, "", ktext("Tunnel created.", "Туннель создан."))
+		host.finishTunnelEdit("", newName, "", dashboard.MessageInfo, ktext("Tunnel created.", "Туннель создан."))
 		writeState(w, host)
 		return
 	}
@@ -351,18 +352,27 @@ func (host *dashboardHost) handleAdvancedEditSave(w http.ResponseWriter, r *http
 	if config.Interface.PrivateKey != stored.Interface.PrivateKey {
 		replaceKey = ""
 	}
-	saved, _, err := tunnel.ReplaceConfig(replaceKey, config)
-	if err != nil {
-		if !strings.EqualFold(body.Name, newName) {
-			if tunnels, listErr := manager.IPCClientTunnels(); listErr == nil && tunnelExists(tunnels, newName) {
-				fail(conflict(), http.StatusBadRequest)
-				return
-			}
-		}
-		fail(err, http.StatusBadRequest)
+	saved, _, err := tunnel.ReplaceConfig(replaceKey, config, body.ConfirmReconnect)
+	if errors.Is(err, manager.ErrRestartApproval) ||
+		(err != nil && strings.Contains(err.Error(), manager.ErrRestartApproval.Error())) {
+		w.Header().Set("X-Kaskad-Confirm", "reconnect")
+		fail(errors.New(ktext(
+			"The VPN is connected. Saving this tunnel will reconnect it and interrupt current connections. Continue?",
+			"VPN подключён. Сохранение переподключит его и оборвёт текущие соединения. Продолжить?")),
+			http.StatusConflict)
 		return
 	}
 	if !saved {
+		if err != nil {
+			if !strings.EqualFold(body.Name, newName) {
+				if tunnels, listErr := manager.IPCClientTunnels(); listErr == nil && tunnelExists(tunnels, newName) {
+					fail(conflict(), http.StatusBadRequest)
+					return
+				}
+			}
+			fail(err, http.StatusBadRequest)
+			return
+		}
 		fail(errors.New(ktext("The tunnel was not saved.", "Туннель не сохранён.")), http.StatusBadRequest)
 		return
 	}
@@ -372,7 +382,14 @@ func (host *dashboardHost) handleAdvancedEditSave(w http.ResponseWriter, r *http
 		savedName = body.Name
 	}
 	savedKey := config.Interface.PrivateKey.Public().String()
-	host.finishTunnelEdit(body.Name, savedName, savedKey, ktext("Tunnel saved.", "Туннель сохранён."))
+	if err != nil {
+		message := fmt.Sprintf(ktext("The profile was saved, but the VPN did not reconnect: %v",
+			"Профиль сохранён, но VPN не переподключился: %v"), localizeProblem(err).Message)
+		host.finishTunnelEdit(body.Name, savedName, savedKey, dashboard.MessageWarning, message)
+		writeState(w, host)
+		return
+	}
+	host.finishTunnelEdit(body.Name, savedName, savedKey, dashboard.MessageInfo, ktext("Tunnel saved.", "Туннель сохранён."))
 	writeState(w, host)
 }
 
@@ -403,12 +420,15 @@ func applyBlockChoice(config *conf.Config, block bool) {
 // existing local tunnel was edited, remember its new name and key if it is the
 // selected manual primary tunnel; the panel profile binding is never changed
 // here.
-func (host *dashboardHost) finishTunnelEdit(oldName, savedName, savedKey, message string) {
+func (host *dashboardHost) finishTunnelEdit(oldName, savedName, savedKey, kind, message string) {
 	host.mu.Lock()
 	host.busy = ""
 	host.advancedDetails = nil
-	host.advancedNotice = &dashboard.Message{Kind: dashboard.MessageInfo, Message: message}
+	host.advancedNotice = &dashboard.Message{Kind: kind, Message: message}
 	host.problems = nil
+	if kind == dashboard.MessageWarning {
+		host.problems = []dashboard.Problem{{Kind: dashboard.KindTunnel, Message: message}}
+	}
 	host.invalidateTunnelKeysLocked()
 	if oldName != "" && savedName != "" && savedKey != "" &&
 		host.settings.MainTunnelName != "" &&

@@ -845,6 +845,11 @@ func (host *dashboardHost) rememberPanelPin(client *kaskad.Client, gateway, pin 
 	}
 }
 
+func errOperationBusy() error {
+	return errors.New(ktext("Wait for the current operation to finish.",
+		"Дождитесь завершения текущей операции."))
+}
+
 func problemOrNil(err error) *dashboard.Problem {
 	if err == nil {
 		return nil

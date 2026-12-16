@@ -435,7 +435,7 @@ func (s *ManagerService) changeConfig(name, updatedName string, allowRestart boo
 	return true, err == nil, err
 }
 
-func (s *ManagerService) replaceConfig(name, expectedKey string, updated *conf.Config) (saved, restarted bool, err error) {
+func (s *ManagerService) replaceConfig(name, expectedKey string, updated *conf.Config, allowRestart bool) (saved, restarted bool, err error) {
 	if !s.adminUI {
 		return false, false, windows.ERROR_ACCESS_DENIED
 	}
@@ -488,11 +488,11 @@ func (s *ManagerService) replaceConfig(name, expectedKey string, updated *conf.C
 		return nil
 	}
 	if appsChanged {
-		return s.changeConfig(name, updated.Name, true, func() error {
+		return s.changeConfig(name, updated.Name, allowRestart, func() error {
 			return saveOfflineAppSelection(name, updated, save)
 		})
 	}
-	return s.changeConfig(name, updated.Name, true, save)
+	return s.changeConfig(name, updated.Name, allowRestart, save)
 }
 
 func (s *ManagerService) setSharedSubnets(name, expectedKey string, subnets []string) error {
@@ -785,10 +785,12 @@ func (s *ManagerService) ServeConn(reader io.Reader, writer io.Writer) {
 		case ReplaceConfigMethodType:
 			var name, expectedKey string
 			var config conf.Config
-			if decoder.Decode(&name) != nil || decoder.Decode(&expectedKey) != nil || decoder.Decode(&config) != nil {
+			var allowRestart bool
+			if decoder.Decode(&name) != nil || decoder.Decode(&expectedKey) != nil ||
+				decoder.Decode(&config) != nil || decoder.Decode(&allowRestart) != nil {
 				return
 			}
-			saved, restarted, retErr := s.replaceConfig(name, expectedKey, &config)
+			saved, restarted, retErr := s.replaceConfig(name, expectedKey, &config, allowRestart)
 			if encoder.Encode(saved) != nil || encoder.Encode(restarted) != nil || encoder.Encode(errToString(retErr)) != nil {
 				return
 			}

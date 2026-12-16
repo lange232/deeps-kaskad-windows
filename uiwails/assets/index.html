@@ -4233,6 +4233,33 @@ window.addEventListener('resize', () => closeAppRowMenu());
 // ---- Confirmation dialog -------------------------------------------------
 
 let confirmAction = null;
+let confirmQuestion = null;
+
+function settleConfirmQuestion(answer) {
+  const resolve = confirmQuestion;
+  confirmQuestion = null;
+  if (resolve) resolve(answer);
+}
+
+function openConfirmQuestion({title, message, okLabel}) {
+  return new Promise((resolve) => {
+    const dialog = $('confirmDialog');
+    if (dialog.open) {
+      resolve(false);
+      return;
+    }
+    confirmQuestion = resolve;
+    confirmAction = {kind: 'question'};
+    $('confirmTitle').textContent = title;
+    $('confirmMessage').textContent = message;
+    $('confirmCancel').textContent = t('Cancel', 'Отмена');
+    $('confirmOk').textContent = okLabel;
+    $('confirmOk').className = 'primary';
+    showDialogMessage('confirmStatus', '');
+    showWorkDialog(dialog);
+    $('confirmCancel').focus({preventScroll: true});
+  });
+}
 
 function openDeleteTunnelDialog(name) {
   const dialog = $('confirmDialog');
@@ -4259,6 +4286,14 @@ async function runConfirm() {
   const dialog = $('confirmDialog');
   const action = confirmAction;
   if (!dialog.open || !action || dialog.hasAttribute('data-working')) return;
+  if (action.kind === 'question') {
+    const resolve = confirmQuestion;
+    confirmQuestion = null;
+    confirmAction = null;
+    dialog.close();
+    if (resolve) resolve(true);
+    return;
+  }
   setWorkDialogBusy(dialog, true);
   showDialogMessage('confirmStatus', t('Deleting…', 'Удаление…'));
   let error = '';
@@ -5060,24 +5095,45 @@ async function saveTunnelEditor() {
   const focused = document.activeElement;
   setTunnelEditorBusy(true);
   showTunnelEditorStatus(t('Saving tunnel…', 'Сохранение туннеля…'));
+  let confirmReconnect = false;
   try {
-    const response = await fetch('/api/advanced/edit/save', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        name: tunnelEditor.name,
-        newName: tunnelEditor.newName,
-        config: tunnelEditor.config,
-        expectedKey: tunnelEditor.publicKey,
-        blockUntunneled: tunnelEditor.blockChecked,
-        blockTouched: tunnelEditor.blockTouched,
-        apps: tunnelEditor.apps,
-        vpnOnly: tunnelEditor.vpnOnly,
-        appRoutingDisabled: !tunnelEditor.routingEnabled,
-      }),
-    });
-    if (!response.ok) throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
-    await closeTunnelEditor();
+    while (true) {
+      const response = await fetch('/api/advanced/edit/save', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          name: tunnelEditor.name,
+          newName: tunnelEditor.newName,
+          config: tunnelEditor.config,
+          expectedKey: tunnelEditor.publicKey,
+          blockUntunneled: tunnelEditor.blockChecked,
+          blockTouched: tunnelEditor.blockTouched,
+          apps: tunnelEditor.apps,
+          vpnOnly: tunnelEditor.vpnOnly,
+          appRoutingDisabled: !tunnelEditor.routingEnabled,
+          confirmReconnect,
+        }),
+      });
+      if (response.status === 409 && !confirmReconnect &&
+          response.headers.get('X-Kaskad-Confirm') === 'reconnect') {
+        confirmReconnect = await openConfirmQuestion({
+          title: t('Reconnect the VPN?', 'Переподключить VPN?'),
+          message: t(
+            'The VPN is connected. Saving this tunnel will reconnect it and interrupt current connections. Continue?',
+            'VPN подключён. Сохранение переподключит его и оборвёт текущие соединения. Продолжить?'),
+          okLabel: t('Save and reconnect', 'Сохранить и переподключить'),
+        });
+        if (!confirmReconnect) {
+          showTunnelEditorStatus(t('Save canceled.', 'Сохранение отменено.'));
+          return;
+        }
+        showTunnelEditorStatus(t('Saving tunnel…', 'Сохранение туннеля…'));
+        continue;
+      }
+      if (!response.ok) throw new Error((await response.text()).trim() || ('HTTP ' + response.status));
+      await closeTunnelEditor();
+      return;
+    }
   } catch (err) {
     showTunnelEditorStatus(err.message, true);
   } finally {
@@ -5343,6 +5399,7 @@ $('confirmDialog').addEventListener('close', () => {
   if ($('confirmDialog').open) return;
   confirmAction = null;
   showDialogMessage('confirmStatus', '');
+  settleConfirmQuestion(false);
 });
 $('deviceExitsDialog').addEventListener('cancel', (event) => {
   event.preventDefault();

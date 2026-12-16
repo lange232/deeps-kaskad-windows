@@ -110,53 +110,54 @@ func (host *dashboardHost) handleAdvancedDelete(w http.ResponseWriter, r *http.R
 
 	host.mu.Lock()
 	host.advancedNotice = nil
-	if host.busy != "" || !host.isAdmin {
+	if !host.isAdmin {
 		host.mu.Unlock()
-		writeState(w, host)
+		writeProblem(w, errAdminRequired, http.StatusForbidden)
+		return
+	}
+	if host.busy != "" {
+		host.mu.Unlock()
+		writeProblem(w, errOperationBusy(), http.StatusConflict)
 		return
 	}
 	own := host.settings.OwnTunnelName != "" && strings.EqualFold(body.Name, host.settings.OwnTunnelName)
-	if own || !tunnelExists(host.tunnels, body.Name) {
+	if own {
 		host.mu.Unlock()
-		writeState(w, host)
+		writeProblem(w, errors.New(ktext("The panel profile cannot be deleted here.",
+			"Профиль панели нельзя удалить здесь.")), http.StatusBadRequest)
 		return
 	}
-	host.mu.Unlock()
-
+	if !tunnelExists(host.tunnels, body.Name) {
+		host.mu.Unlock()
+		writeProblem(w, errors.New(ktext("The tunnel was not found. Refresh the list.",
+			"Туннель не найден. Обновите список.")), http.StatusNotFound)
+		return
+	}
 	// The client window asks for confirmation; a request without it must not
 	// delete anything.
 	if !body.Confirm {
+		host.mu.Unlock()
 		writeProblem(w, errors.New(ktext("Confirm the deletion in the client window.",
 			"Подтвердите удаление в окне клиента.")), http.StatusBadRequest)
-		return
-	}
-
-	host.mu.Lock()
-	if host.busy != "" || !tunnelExists(host.tunnels, body.Name) {
-		host.mu.Unlock()
-		writeState(w, host)
 		return
 	}
 	tunnel := manager.Tunnel{Name: body.Name}
 	host.busy = "delete"
 	host.mu.Unlock()
 
-	go func() {
-		err := tunnel.Delete()
-		host.mu.Lock()
-		host.busy = ""
-		if err == nil {
-			host.invalidateTunnelKeysLocked()
-		}
-		host.mu.Unlock()
-
-		host.refreshLocal()
-		if err != nil {
-			host.setAdvancedNotice(dashboard.MessageWarning, fmt.Sprintf(
-				ktext("Unable to delete the tunnel: %v", "Не удалось удалить туннель: %v"), err))
-			host.setProblem(localizeProblem(err))
-		}
-	}()
+	err := tunnel.Delete()
+	host.mu.Lock()
+	host.busy = ""
+	if err == nil {
+		host.invalidateTunnelKeysLocked()
+	}
+	host.mu.Unlock()
+	host.refreshLocal()
+	if err != nil {
+		writeProblem(w, fmt.Errorf(ktext("Unable to delete the tunnel: %v",
+			"Не удалось удалить туннель: %v"), localizeProblem(err).Message), http.StatusInternalServerError)
+		return
+	}
 	writeState(w, host)
 }
 
@@ -165,12 +166,17 @@ func (host *dashboardHost) handleAdvancedImport(w http.ResponseWriter, r *http.R
 		return
 	}
 	host.mu.Lock()
-	host.advancedNotice = nil
-	if !host.isAdmin || host.busy != "" {
+	if !host.isAdmin {
 		host.mu.Unlock()
-		writeState(w, host)
+		writeProblem(w, errAdminRequired, http.StatusForbidden)
 		return
 	}
+	if host.busy != "" {
+		host.mu.Unlock()
+		writeProblem(w, errOperationBusy(), http.StatusConflict)
+		return
+	}
+	host.advancedNotice = nil
 	host.busy = "import"
 	host.mu.Unlock()
 
@@ -278,12 +284,17 @@ func (host *dashboardHost) handleAdvancedImportLink(w http.ResponseWriter, r *ht
 		return
 	}
 	host.mu.Lock()
-	host.advancedNotice = nil
-	if !host.isAdmin || host.busy != "" {
+	if !host.isAdmin {
 		host.mu.Unlock()
-		writeState(w, host)
+		writeProblem(w, errAdminRequired, http.StatusForbidden)
 		return
 	}
+	if host.busy != "" {
+		host.mu.Unlock()
+		writeProblem(w, errOperationBusy(), http.StatusConflict)
+		return
+	}
+	host.advancedNotice = nil
 	host.busy = "import-link"
 	host.mu.Unlock()
 

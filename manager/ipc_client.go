@@ -364,8 +364,8 @@ func (t *Tunnel) SetSharedSubnets(key string, subnets []string) error {
 	return rpcDecodeError()
 }
 
-func (t *Tunnel) ReplaceConfig(key string, config *conf.Config) (saved, restarted bool, err error) {
-	return t.updateConfig(ReplaceConfigMethodType, key, config)
+func (t *Tunnel) ReplaceConfig(key string, config *conf.Config, allowRestart bool) (saved, restarted bool, err error) {
+	return t.updateConfig(ReplaceConfigMethodType, key, config, allowRestart)
 }
 
 func (t *Tunnel) updateConfig(method MethodType, key string, args ...any) (saved, restarted bool, err error) {
