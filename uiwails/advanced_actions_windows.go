@@ -101,7 +101,8 @@ func (host *dashboardHost) handleAdvancedTunnel(w http.ResponseWriter, r *http.R
 
 func (host *dashboardHost) handleAdvancedDelete(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Name string `json:"name"`
+		Name    string `json:"name"`
+		Confirm bool   `json:"confirm"`
 	}
 	if !decodeBody(w, r, &body) {
 		return
@@ -122,12 +123,11 @@ func (host *dashboardHost) handleAdvancedDelete(w http.ResponseWriter, r *http.R
 	}
 	host.mu.Unlock()
 
-	if !host.confirm(
-		fmt.Sprintf(ktext("Delete tunnel “%s”", "Удалить туннель «%s»"), body.Name),
-		fmt.Sprintf(ktext("Are you sure you would like to delete tunnel “%s”? You cannot undo this action.",
-			"Удалить туннель «%s»? Это действие нельзя отменить."), body.Name),
-		ktext("Delete", "Удалить"), ktext("Cancel", "Отмена")) {
-		writeState(w, host)
+	// The client window asks for confirmation; a request without it must not
+	// delete anything.
+	if !body.Confirm {
+		writeProblem(w, errors.New(ktext("Confirm the deletion in the client window.",
+			"Подтвердите удаление в окне клиента.")), http.StatusBadRequest)
 		return
 	}
 
@@ -145,6 +145,9 @@ func (host *dashboardHost) handleAdvancedDelete(w http.ResponseWriter, r *http.R
 		err := tunnel.Delete()
 		host.mu.Lock()
 		host.busy = ""
+		if err == nil {
+			host.invalidateTunnelKeysLocked()
+		}
 		host.mu.Unlock()
 
 		host.refreshLocal()
@@ -168,16 +171,30 @@ func (host *dashboardHost) handleAdvancedImport(w http.ResponseWriter, r *http.R
 		writeState(w, host)
 		return
 	}
+	host.busy = "import"
 	host.mu.Unlock()
+
+	fail := func(kind, message string) {
+		host.mu.Lock()
+		host.busy = ""
+		host.advancedNotice = &dashboard.Message{Kind: kind, Message: message}
+		host.mu.Unlock()
+		writeState(w, host)
+	}
+	cancel := func() {
+		host.mu.Lock()
+		host.busy = ""
+		host.mu.Unlock()
+		writeState(w, host)
+	}
 
 	paths, err := host.pickConfigFiles()
 	if err != nil {
-		host.setAdvancedNotice(dashboard.MessageWarning, err.Error())
-		writeState(w, host)
+		fail(dashboard.MessageWarning, err.Error())
 		return
 	}
 	if len(paths) == 0 {
-		writeState(w, host)
+		cancel()
 		return
 	}
 
@@ -186,9 +203,8 @@ func (host *dashboardHost) handleAdvancedImport(w http.ResponseWriter, r *http.R
 		if readErr == nil {
 			readErr = errors.New(ktext("no configuration files were found", "не найдено ни одного файла конфигурации"))
 		}
-		host.setAdvancedNotice(dashboard.MessageWarning, fmt.Sprintf(
+		fail(dashboard.MessageWarning, fmt.Sprintf(
 			ktext("Could not import the selected configuration: %v", "Не удалось импортировать выбранную конфигурацию: %v"), readErr))
-		writeState(w, host)
 		return
 	}
 
@@ -200,8 +216,7 @@ func (host *dashboardHost) handleAdvancedImport(w http.ResponseWriter, r *http.R
 
 	existing, listErr := manager.IPCClientTunnels()
 	if listErr != nil {
-		host.setAdvancedNotice(dashboard.MessageWarning, localizeProblem(listErr).Message)
-		writeState(w, host)
+		fail(dashboard.MessageWarning, localizeProblem(listErr).Message)
 		return
 	}
 	used := make(map[string]bool, len(existing))
@@ -222,7 +237,7 @@ func (host *dashboardHost) handleAdvancedImport(w http.ResponseWriter, r *http.R
 			lastErr = err
 			continue
 		}
-		if _, err := manager.IPCClientNewTunnel(config); err != nil {
+		if _, err := manager.IPCClientImportNewTunnel(config); err != nil {
 			lastErr = err
 			continue
 		}
@@ -231,17 +246,26 @@ func (host *dashboardHost) handleAdvancedImport(w http.ResponseWriter, r *http.R
 	}
 
 	total := len(configs)
+	kind, message := dashboard.MessageWarning, ""
 	switch {
 	case total == 1 && imported != total:
-		host.setAdvancedNotice(dashboard.MessageWarning, fmt.Sprintf(
-			ktext("Unable to import the configuration: %v", "Не удалось импортировать конфигурацию: %v"), lastErr))
+		message = fmt.Sprintf(
+			ktext("Unable to import the configuration: %v", "Не удалось импортировать конфигурацию: %v"), lastErr)
 	case imported == total:
-		host.setAdvancedNotice(dashboard.MessageInfo, fmt.Sprintf(
-			ktext("Imported %d tunnels.", "Импортировано туннелей: %d."), imported))
+		kind = dashboard.MessageInfo
+		message = fmt.Sprintf(
+			ktext("Imported %d tunnels.", "Импортировано туннелей: %d."), imported)
 	default:
-		host.setAdvancedNotice(dashboard.MessageWarning, fmt.Sprintf(
-			ktext("Imported %d of %d tunnels: %v", "Импортировано %d из %d туннелей: %v"), imported, total, lastErr))
+		message = fmt.Sprintf(
+			ktext("Imported %d of %d tunnels: %v", "Импортировано %d из %d туннелей: %v"), imported, total, lastErr)
 	}
+	host.mu.Lock()
+	host.busy = ""
+	host.advancedNotice = &dashboard.Message{Kind: kind, Message: message}
+	if imported > 0 {
+		host.invalidateTunnelKeysLocked()
+	}
+	host.mu.Unlock()
 	host.refreshLocal()
 	writeState(w, host)
 }
@@ -260,18 +284,32 @@ func (host *dashboardHost) handleAdvancedImportLink(w http.ResponseWriter, r *ht
 		writeState(w, host)
 		return
 	}
+	host.busy = "import-link"
 	host.mu.Unlock()
+
+	clearBusy := func() {
+		host.mu.Lock()
+		host.busy = ""
+		host.mu.Unlock()
+	}
+	failState := func(message string) {
+		host.mu.Lock()
+		host.busy = ""
+		host.advancedNotice = &dashboard.Message{Kind: dashboard.MessageWarning, Message: message}
+		host.mu.Unlock()
+		writeState(w, host)
+	}
 
 	result, err := vpnlink.Parse(body.Link)
 	if err != nil {
+		clearBusy()
 		host.writeImportLinkProblem(w, err)
 		return
 	}
 
 	tunnels, err := manager.IPCClientTunnels()
 	if err != nil {
-		host.setAdvancedNotice(dashboard.MessageWarning, localizeProblem(err).Message)
-		writeState(w, host)
+		failState(localizeProblem(err).Message)
 		return
 	}
 	used := make(map[string]bool, len(tunnels))
@@ -284,16 +322,51 @@ func (host *dashboardHost) handleAdvancedImportLink(w http.ResponseWriter, r *ht
 
 	config, err := conf.FromWgQuickWithUnknownEncoding(result.Config, name)
 	if err != nil {
+		clearBusy()
 		writeProblem(w, fmt.Errorf(ktext("The AmneziaWG configuration is invalid: %v",
 			"Конфигурация AmneziaWG некорректна: %v"), err), http.StatusBadRequest)
 		return
 	}
-	if _, err := manager.IPCClientNewTunnel(config); err != nil {
-		writeProblem(w, err, http.StatusBadGateway)
-		return
+
+	// Profiles are created without overwrite. If another session takes the
+	// chosen name between the listing and the create call, pick the next
+	// available suffix and try again.
+	const maxImportAttempts = 5
+	createdName := ""
+	for attempt := 0; ; attempt++ {
+		if _, createErr := manager.IPCClientImportNewTunnel(config); createErr != nil {
+			tunnels, listErr := manager.IPCClientTunnels()
+			if listErr != nil || attempt >= maxImportAttempts-1 || !tunnelExists(tunnels, name) {
+				clearBusy()
+				writeProblem(w, createErr, http.StatusBadGateway)
+				return
+			}
+			used = make(map[string]bool, len(tunnels))
+			for _, tunnel := range tunnels {
+				used[strings.ToLower(tunnel.Name)] = true
+			}
+			name = vpnlink.SuggestName(result.Name, func(candidate string) bool {
+				return used[strings.ToLower(candidate)]
+			})
+			parsed, parseErr := conf.FromWgQuickWithUnknownEncoding(result.Config, name)
+			if parseErr != nil {
+				clearBusy()
+				writeProblem(w, fmt.Errorf(ktext("The AmneziaWG configuration is invalid: %v",
+					"Конфигурация AmneziaWG некорректна: %v"), parseErr), http.StatusBadRequest)
+				return
+			}
+			config = parsed
+			continue
+		}
+		createdName = name
+		break
 	}
-	host.setAdvancedNotice(dashboard.MessageInfo, fmt.Sprintf(
-		ktext("Imported the tunnel “%s”.", "Импортирован туннель «%s»."), name))
+	host.mu.Lock()
+	host.busy = ""
+	host.advancedNotice = &dashboard.Message{Kind: dashboard.MessageInfo, Message: fmt.Sprintf(
+		ktext("Imported the tunnel “%s”.", "Импортирован туннель «%s»."), createdName)}
+	host.invalidateTunnelKeysLocked()
+	host.mu.Unlock()
 	host.refreshLocal()
 	writeState(w, host)
 }

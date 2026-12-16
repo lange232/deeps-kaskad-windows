@@ -129,7 +129,12 @@ func (tray *trayController) start() {
 		}
 		tray.refresh()
 	})
-	tray.tunnelsChanged = manager.IPCClientRegisterTunnelsChange(tray.refresh)
+	tray.tunnelsChanged = manager.IPCClientRegisterTunnelsChange(func() {
+		// Profile creation, replacement, rename or deletion can change the
+		// cached public keys; re-read them on the next local refresh.
+		tray.host.invalidateTunnelKeys()
+		tray.refresh()
+	})
 	go tray.loop()
 	go tray.watch()
 	tray.refresh()

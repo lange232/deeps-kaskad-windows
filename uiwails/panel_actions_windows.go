@@ -247,6 +247,7 @@ func (host *dashboardHost) prepareDevice(client *kaskad.Client, account kaskad.A
 		host.own = settings.OwnConfig
 		host.account = account
 	}
+	host.invalidateTunnelKeysLocked()
 	host.mu.Unlock()
 
 	if err != nil {

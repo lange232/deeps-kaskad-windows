@@ -764,6 +764,8 @@ if (isTunnelEditorWindow) {
   .account-action > button { grid-area: 1 / 1; }
   #deviceEditDescription { margin: 0; overflow-wrap: anywhere; }
   .vpn-link-dialog { height: min(360px, calc(100vh - 24px)); }
+  .confirm-dialog { height: min(200px, calc(100vh - 24px)); }
+  .confirm-message { margin: 0; font-size: var(--ui-fs-sm); overflow-wrap: anywhere; }
   .vpn-link-hint { margin: 0 0 8px; color: var(--ui-text-muted); font-size: var(--ui-fs-xs); }
   #vpnLinkInput { min-height: 120px; font-family: var(--ui-font-mono); font-size: var(--ui-fs-xs); }
   .work-dialog .dialog-head { padding: 8px 16px; border-bottom: 1px solid var(--ui-border-muted); }
@@ -1384,6 +1386,21 @@ if (isTunnelEditorWindow) {
     <p class="dialog-message" id="vpnLinkStatus" role="status"></p>
     <button data-action="close-vpn-link" id="vpnLinkCancel">—</button>
     <button class="primary" type="submit" form="vpnLinkForm" id="vpnLinkImport">—</button>
+  </div>
+</dialog>
+
+<dialog class="work-dialog confirm-dialog" id="confirmDialog" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
+  <div class="dialog-head">
+    <h2 class="dialog-title" id="confirmTitle">—</h2>
+    <button class="icon md quiet dialog-close" data-action="close-confirm">×</button>
+  </div>
+  <div class="dialog-body">
+    <p class="confirm-message" id="confirmMessage"></p>
+  </div>
+  <div class="dialog-foot">
+    <p class="dialog-message" id="confirmStatus" role="status"></p>
+    <button data-action="close-confirm" id="confirmCancel">—</button>
+    <button class="danger" data-action="confirm-ok" id="confirmOk">—</button>
   </div>
 </dialog>
 
@@ -4213,6 +4230,53 @@ appRowMenu.addEventListener('toggle', () => {
 contentScroller.addEventListener('scroll', () => closeAppRowMenu(), {passive: true});
 window.addEventListener('resize', () => closeAppRowMenu());
 
+// ---- Confirmation dialog -------------------------------------------------
+
+let confirmAction = null;
+
+function openDeleteTunnelDialog(name) {
+  const dialog = $('confirmDialog');
+  if (!name || dialog.open || busy()) return;
+  confirmAction = {kind: 'delete-tunnel', name};
+  $('confirmTitle').textContent = t('Delete tunnel', 'Удалить туннель');
+  $('confirmMessage').textContent = t(
+    `Delete the tunnel “${name}”? This cannot be undone.`,
+    `Удалить туннель «${name}»? Это действие нельзя отменить.`);
+  $('confirmCancel').textContent = t('Cancel', 'Отмена');
+  $('confirmOk').textContent = t('Delete', 'Удалить');
+  $('confirmOk').className = 'danger';
+  showDialogMessage('confirmStatus', '');
+  showWorkDialog(dialog);
+  $('confirmCancel').focus({preventScroll: true});
+}
+
+function closeConfirmDialog() {
+  const dialog = $('confirmDialog');
+  if (dialog.open && !dialog.hasAttribute('data-working')) dialog.close();
+}
+
+async function runConfirm() {
+  const dialog = $('confirmDialog');
+  const action = confirmAction;
+  if (!dialog.open || !action || dialog.hasAttribute('data-working')) return;
+  setWorkDialogBusy(dialog, true);
+  showDialogMessage('confirmStatus', t('Deleting…', 'Удаление…'));
+  let error = '';
+  try {
+    await post('/api/advanced/delete', {name: action.name, confirm: true});
+  } catch (err) {
+    error = err.message;
+  } finally {
+    if (dialog.open) setWorkDialogBusy(dialog, false);
+  }
+  if (error) {
+    showDialogMessage('confirmStatus', error, true);
+    $('confirmOk').focus({preventScroll: true});
+  } else {
+    dialog.close();
+  }
+}
+
 // ---- AmneziaVPN link import ---------------------------------------------
 
 function openVpnLinkDialog() {
@@ -5150,11 +5214,9 @@ const actions = {
     name: node.dataset.name,
     action: node.dataset.start === '1' ? 'start' : 'stop',
   }),
-  'advanced-delete': () => {
-    const details = state.advanced && state.advanced.details;
-    if (!details) return;
-    return post('/api/advanced/delete', {name: details.name});
-  },
+  'advanced-delete': () => openDeleteTunnelDialog(state.advanced?.details?.name),
+  'close-confirm': closeConfirmDialog,
+  'confirm-ok': runConfirm,
   'advanced-import': () => post('/api/advanced/import'),
   'import-vpn-link': openVpnLinkDialog,
   'close-vpn-link': closeVpnLinkDialog,
@@ -5276,6 +5338,11 @@ $('vpnLinkInput').addEventListener('input', () => {
 $('vpnLinkDialog').addEventListener('close', () => {
   $('vpnLinkInput').value = '';
   showDialogMessage('vpnLinkStatus', '');
+});
+$('confirmDialog').addEventListener('close', () => {
+  if ($('confirmDialog').open) return;
+  confirmAction = null;
+  showDialogMessage('confirmStatus', '');
 });
 $('deviceExitsDialog').addEventListener('cancel', (event) => {
   event.preventDefault();

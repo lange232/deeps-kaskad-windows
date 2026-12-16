@@ -67,6 +67,7 @@ type dashboardHost struct {
 	tunnelFailures      map[string]bool
 	tunnelStatesChecked time.Time
 	tunnelKeys          map[string]string
+	tunnelKeysRevision  uint64
 	tunnelTraffic       map[string]dashboard.TunnelTraffic
 	trafficChecked      time.Time
 	primaryView
@@ -395,36 +396,49 @@ func (host *dashboardHost) refreshLocal() {
 	host.syncDraftsLocked(profileKey)
 }
 
-// knownKeys caches public keys: they only change when a profile is replaced.
+// knownKeys caches public keys for the tunnels that currently exist. The cache
+// is invalidated after every profile change, and names that disappeared are
+// dropped on each refresh.
 func (host *dashboardHost) knownKeys(tunnels []manager.Tunnel) map[string]string {
 	host.mu.Lock()
+	revision := host.tunnelKeysRevision
+	cached := host.tunnelKeys
 	keys := make(map[string]string, len(tunnels))
-	for name, key := range host.tunnelKeys {
-		keys[name] = key
+	var missing []manager.Tunnel
+	for _, tunnel := range tunnels {
+		if key := cached[tunnel.Name]; key != "" {
+			keys[tunnel.Name] = key
+		} else {
+			missing = append(missing, tunnel)
+		}
 	}
 	host.mu.Unlock()
 
-	missing := false
-	for _, tunnel := range tunnels {
-		if _, ok := keys[tunnel.Name]; !ok {
-			missing = true
-			break
+	for _, tunnel := range missing {
+		if key, err := tunnel.PublicKey(); err == nil && key != "" {
+			keys[tunnel.Name] = key
 		}
 	}
-	if missing {
-		for _, tunnel := range tunnels {
-			if _, ok := keys[tunnel.Name]; ok {
-				continue
-			}
-			if key, err := tunnel.PublicKey(); err == nil {
-				keys[tunnel.Name] = key
-			}
-		}
-		host.mu.Lock()
+
+	host.mu.Lock()
+	if host.tunnelKeysRevision == revision {
 		host.tunnelKeys = keys
-		host.mu.Unlock()
 	}
+	host.mu.Unlock()
 	return keys
+}
+
+func (host *dashboardHost) invalidateTunnelKeysLocked() {
+	host.tunnelKeys = make(map[string]string)
+	host.tunnelKeysRevision++
+}
+
+// invalidateTunnelKeys makes the next local refresh re-read public keys, e.g.
+// after a profile was created, renamed, replaced or deleted.
+func (host *dashboardHost) invalidateTunnelKeys() {
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	host.invalidateTunnelKeysLocked()
 }
 
 func tunnelExists(tunnels []manager.Tunnel, name string) bool {
