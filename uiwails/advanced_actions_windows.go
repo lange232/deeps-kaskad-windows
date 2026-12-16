@@ -86,7 +86,14 @@ func (host *dashboardHost) handleAdvancedTunnel(w http.ResponseWriter, r *http.R
 	host.mu.Unlock()
 
 	go func() {
-		err := tunnel.SetRunningForKey("", start)
+		var err error
+		key := ""
+		if start {
+			key, err = tunnel.PublicKey()
+		}
+		if err == nil {
+			err = host.runTunnelAction(context.Background(), &tunnel, key, start)
+		}
 		host.mu.Lock()
 		host.busy = ""
 		host.mu.Unlock()

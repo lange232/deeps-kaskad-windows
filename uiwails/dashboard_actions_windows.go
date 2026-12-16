@@ -395,21 +395,12 @@ func (host *dashboardHost) handleTunnelsToggle(w http.ResponseWriter, r *http.Re
 		writeState(w, host)
 		return
 	}
-	client, own := host.client, host.own
-	panelOwn := start && host.panelMode() && host.isAdmin && client != nil && own.ID > 0 &&
-		strings.EqualFold(target.Name, host.settings.OwnTunnelName)
 	host.busy = "tunnel"
 	host.problems = nil
 	host.mu.Unlock()
 
 	go func() {
-		var err error
-		if panelOwn {
-			err = syncAppVPNSubnets(context.Background(), client, own, target, key)
-		}
-		if err == nil {
-			err = target.SetRunningForKey(key, start)
-		}
+		err := host.runTunnelAction(context.Background(), target, key, start)
 		host.mu.Lock()
 		host.busy = ""
 		if err != nil {
@@ -462,21 +453,12 @@ func (host *dashboardHost) handleTunnel(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	tunnel, key := host.local, host.primaryKey()
-	client, own := host.client, host.own
-	syncSubnets := start && client != nil && host.panelMode() && own.ID > 0 && host.isAdmin &&
-		host.profile != nil && host.profile.VPNOnly && !host.profile.AppRoutingDisabled
 	host.busy = "tunnel"
 	host.problems = nil
 	host.mu.Unlock()
 
 	go func() {
-		var err error
-		if syncSubnets {
-			err = syncAppVPNSubnets(context.Background(), client, own, tunnel, key)
-		}
-		if err == nil {
-			err = tunnel.SetRunningForKey(key, start)
-		}
+		err := host.runTunnelAction(context.Background(), tunnel, key, start)
 		host.mu.Lock()
 		host.busy = ""
 		if err != nil {
@@ -486,6 +468,31 @@ func (host *dashboardHost) handleTunnel(w http.ResponseWriter, r *http.Request) 
 		host.refreshLocal()
 	}()
 	writeState(w, host)
+}
+
+// syncPanelTunnelStart refreshes the VPN-only subnet policy before connecting
+// this PC's panel profile, regardless of which tunnel is selected as primary.
+func (host *dashboardHost) syncPanelTunnelStart(ctx context.Context, tunnel *manager.Tunnel, key string) error {
+	host.mu.Lock()
+	client := host.client
+	own := host.own
+	isAdmin := host.isAdmin
+	ownName := host.settings.OwnTunnelName
+	host.mu.Unlock()
+	if !isAdmin || client == nil || own.ID <= 0 || ownName == "" ||
+		!strings.EqualFold(tunnel.Name, ownName) {
+		return nil
+	}
+	return syncAppVPNSubnets(ctx, client, own, tunnel, key)
+}
+
+func (host *dashboardHost) runTunnelAction(ctx context.Context, tunnel *manager.Tunnel, key string, start bool) error {
+	if start {
+		if err := host.syncPanelTunnelStart(ctx, tunnel, key); err != nil {
+			return err
+		}
+	}
+	return tunnel.SetRunningForKey(key, start)
 }
 
 // syncAppVPNSubnets refreshes the VPN-only subnet policy before connecting. It
@@ -564,7 +571,7 @@ func (host *dashboardHost) handleExitPin(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	host.mu.Lock()
-	if host.busy == "device-exits" {
+	if host.busy != "" {
 		host.mu.Unlock()
 		writeState(w, host)
 		return
@@ -589,7 +596,7 @@ func (host *dashboardHost) handleExitMove(w http.ResponseWriter, r *http.Request
 		return
 	}
 	host.mu.Lock()
-	if host.busy == "device-exits" {
+	if host.busy != "" {
 		host.mu.Unlock()
 		writeState(w, host)
 		return
@@ -657,6 +664,7 @@ func (host *dashboardHost) handleExitApply(w http.ResponseWriter, r *http.Reques
 		if host.client == client && host.own.ID == id {
 			host.exits = draft
 			host.exitsErr = err
+			host.exitOrderRevision++
 		}
 		host.mu.Unlock()
 		if err == nil {
@@ -674,9 +682,11 @@ func (host *dashboardHost) handleSubnetToggle(w http.ResponseWriter, r *http.Req
 		return
 	}
 	host.mu.Lock()
-	if index := slices.IndexFunc(host.subnets.Rows, func(row kaskad.Subnet) bool { return row.ID == body.ID }); index >= 0 {
-		host.subnets.Toggle(host.subnets.Rows[index])
-		host.subnetsErr = nil
+	if host.busy == "" {
+		if index := slices.IndexFunc(host.subnets.Rows, func(row kaskad.Subnet) bool { return row.ID == body.ID }); index >= 0 {
+			host.subnets.Toggle(host.subnets.Rows[index])
+			host.subnetsErr = nil
+		}
 	}
 	host.mu.Unlock()
 	writeState(w, host)
@@ -806,6 +816,7 @@ func (host *dashboardHost) handleSubnetApply(w http.ResponseWriter, r *http.Requ
 			host.mu.Unlock()
 			return
 		}
+		host.subnetRevision++
 		if serverErr != nil {
 			host.subnetsErr = serverErr
 			host.mu.Unlock()
@@ -1033,7 +1044,12 @@ func (host *dashboardHost) handleRouteApply(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	host.mu.Lock()
-	host.startRouteApplyLocked(host.routes.Draft, body.Restart)
+	_, err := host.startRouteApplyLocked(host.routes.Draft, body.Restart)
+	if err != nil && !errors.Is(err, errRouteReconnectCanceled) {
+		host.mu.Lock()
+		host.routeErr = err
+		host.mu.Unlock()
+	}
 	writeState(w, host)
 }
 

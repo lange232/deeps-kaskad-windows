@@ -99,6 +99,7 @@ type dashboardHost struct {
 	subnetsLoaded  bool
 	subnetsErr     error
 	subnetsPending bool
+	subnetRevision uint64
 
 	catalog        kaskad.PresetCatalog
 	catalogETag    string
