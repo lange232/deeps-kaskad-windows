@@ -229,19 +229,26 @@ func (host *dashboardHost) handleDevicesAdd(w http.ResponseWriter, r *http.Reque
 	}
 	host.mu.Lock()
 	client := host.client
-	before := make(map[int]bool, len(host.account.Configs))
-	for _, config := range host.account.Configs {
-		if config.ID > 0 {
-			before[config.ID] = true
-		}
-	}
 	host.mu.Unlock()
 	if client == nil {
 		writeJSON(w, devicesView{Error: ktext("Sign in with the panel account first.", "Сначала войдите с аккаунтом панели.")})
 		return
 	}
+	// Use a fresh baseline so a device added by another session is not
+	// mistaken for ours if the create response is lost.
+	account, err := host.reloadAccountAfterDeviceChange(client, "")
+	if err != nil {
+		host.setDeviceError(client, err)
+		writeJSON(w, host.devicesSnapshot())
+		return
+	}
+	before := make(map[int]bool, len(account.Configs))
+	for _, config := range account.Configs {
+		if config.ID > 0 {
+			before[config.ID] = true
+		}
+	}
 	added, needRefresh := false, true
-	var err error
 	for attempt := 0; attempt < 2; attempt++ {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		_, err = client.CreateNamed(ctx, body.Name)

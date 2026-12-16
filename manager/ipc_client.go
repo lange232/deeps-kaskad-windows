@@ -126,7 +126,7 @@ func InitializeIPCClient(reader, writer, events *os.File) {
 				}
 				var retErr error
 				if len(errStr) > 0 {
-					retErr = errors.New(errStr)
+					retErr = ipcErrorFromString(errStr)
 				}
 				if state == TunnelUnknown {
 					continue
@@ -149,6 +149,29 @@ func InitializeIPCClient(reader, writer, events *os.File) {
 	}()
 }
 
+// ipcErrorFromString restores the package errors that callers identify with
+// errors.Is after they crossed the string-only IPC protocol.
+func ipcErrorFromString(text string) error {
+	switch text {
+	case ErrProfileIdentity.Error():
+		return ErrProfileIdentity
+	case ErrPanelKeyChanged.Error():
+		return ErrPanelKeyChanged
+	case ErrRestartApproval.Error():
+		return ErrRestartApproval
+	case ErrTunnelChanging.Error():
+		return ErrTunnelChanging
+	case ErrAppRoutingActive.Error():
+		return ErrAppRoutingActive
+	case ErrServiceStopTimeout.Error():
+		return ErrServiceStopTimeout
+	case ErrManagerAlreadyRunning.Error():
+		return ErrManagerAlreadyRunning
+	default:
+		return errors.New(text)
+	}
+}
+
 func rpcDecodeError() error {
 	var str string
 	err := rpcDecoder.Decode(&str)
@@ -158,7 +181,7 @@ func rpcDecodeError() error {
 	if len(str) == 0 {
 		return nil
 	}
-	return errors.New(str)
+	return ipcErrorFromString(str)
 }
 
 func (t *Tunnel) StoredConfig() (c conf.Config, err error) {
@@ -364,8 +387,8 @@ func (t *Tunnel) SetSharedSubnets(key string, subnets []string) error {
 	return rpcDecodeError()
 }
 
-func (t *Tunnel) ReplaceConfig(key string, config *conf.Config, allowRestart bool) (saved, restarted bool, err error) {
-	return t.updateConfig(ReplaceConfigMethodType, key, config, allowRestart)
+func (t *Tunnel) ReplaceConfig(key string, config *conf.Config) (saved, restarted bool, err error) {
+	return t.updateConfig(ReplaceConfigMethodType, key, config)
 }
 
 func (t *Tunnel) updateConfig(method MethodType, key string, args ...any) (saved, restarted bool, err error) {

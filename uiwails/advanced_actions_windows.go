@@ -310,13 +310,6 @@ func (host *dashboardHost) handleAdvancedImportLink(w http.ResponseWriter, r *ht
 		host.busy = ""
 		host.mu.Unlock()
 	}
-	failState := func(message string) {
-		host.mu.Lock()
-		host.busy = ""
-		host.advancedNotice = &dashboard.Message{Kind: dashboard.MessageWarning, Message: message}
-		host.mu.Unlock()
-		writeState(w, host)
-	}
 
 	result, err := vpnlink.Parse(body.Link)
 	if err != nil {
@@ -327,7 +320,8 @@ func (host *dashboardHost) handleAdvancedImportLink(w http.ResponseWriter, r *ht
 
 	tunnels, err := manager.IPCClientTunnels()
 	if err != nil {
-		failState(localizeProblem(err).Message)
+		clearBusy()
+		writeProblem(w, err, http.StatusBadGateway)
 		return
 	}
 	used := make(map[string]bool, len(tunnels))

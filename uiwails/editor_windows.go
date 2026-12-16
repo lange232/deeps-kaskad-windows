@@ -352,9 +352,12 @@ func (host *dashboardHost) handleAdvancedEditSave(w http.ResponseWriter, r *http
 	if config.Interface.PrivateKey != stored.Interface.PrivateKey {
 		replaceKey = ""
 	}
-	saved, _, err := tunnel.ReplaceConfig(replaceKey, config, body.ConfirmReconnect)
-	if errors.Is(err, manager.ErrRestartApproval) ||
-		(err != nil && strings.Contains(err.Error(), manager.ErrRestartApproval.Error())) {
+	tunnelState, err := tunnel.State()
+	if err != nil {
+		fail(err, http.StatusBadRequest)
+		return
+	}
+	if tunnelState == manager.TunnelStarted && !body.ConfirmReconnect {
 		w.Header().Set("X-Kaskad-Confirm", "reconnect")
 		fail(errors.New(ktext(
 			"The VPN is connected. Saving this tunnel will reconnect it and interrupt current connections. Continue?",
@@ -362,6 +365,11 @@ func (host *dashboardHost) handleAdvancedEditSave(w http.ResponseWriter, r *http
 			http.StatusConflict)
 		return
 	}
+	if tunnelState != manager.TunnelStarted && tunnelState != manager.TunnelStopped {
+		fail(manager.ErrTunnelChanging, http.StatusConflict)
+		return
+	}
+	saved, _, err := tunnel.ReplaceConfig(replaceKey, config)
 	if !saved {
 		if err != nil {
 			if !strings.EqualFold(body.Name, newName) {
@@ -438,9 +446,11 @@ func (host *dashboardHost) finishTunnelEdit(oldName, savedName, savedKey, kind, 
 		if updated.MainTunnelName != savedName || updated.MainTunnelKey != savedKey {
 			updated.MainTunnelName, updated.MainTunnelKey = savedName, savedKey
 			if err := updated.Save(); err != nil {
-				host.advancedNotice = &dashboard.Message{Kind: dashboard.MessageWarning, Message: fmt.Sprintf(
+				warning := fmt.Sprintf(
 					ktext("The tunnel was saved, but the main tunnel selection could not be stored: %v",
-						"Туннель сохранён, но выбор основного туннеля сохранить не удалось: %v"), err)}
+						"Туннель сохранён, но выбор основного туннеля сохранить не удалось: %v"), err)
+				host.advancedNotice = &dashboard.Message{Kind: dashboard.MessageWarning, Message: warning}
+				host.problems = []dashboard.Problem{{Kind: dashboard.KindTunnel, Message: warning}}
 			} else {
 				host.settings = updated
 			}
