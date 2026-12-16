@@ -238,13 +238,18 @@ func (host *dashboardHost) prepareDevice(client *kaskad.Client, account kaskad.A
 		account.Configs = append(account.Configs, cfg)
 	}
 	local, key, err := profiles.Resolve(ctx, client, cfg, settings, downloaded, allowProvision)
-	provision.RememberDevice(&settings, cfg, provision.LocalTunnelName(local), key)
-	saveErr := settings.Save()
 
+	var saveErr error
 	host.mu.Lock()
 	if host.client == client {
-		host.settings = settings
-		host.own = settings.OwnConfig
+		// Apply the remembered device to the current settings under the lock,
+		// so a certificate pin or session update made while provisioning was
+		// running is not replaced by our earlier snapshot.
+		updated := host.settings
+		provision.RememberDevice(&updated, cfg, provision.LocalTunnelName(local), key)
+		saveErr = updated.Save()
+		host.settings = updated
+		host.own = updated.OwnConfig
 		host.account = account
 	}
 	host.invalidateTunnelKeysLocked()

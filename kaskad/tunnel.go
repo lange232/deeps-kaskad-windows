@@ -35,12 +35,21 @@ func (c *Client) ConfigureTunnel(gateway, pin string, savePin func(gateway, pin 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if gateway == "" {
+		if c.tunnel != nil && c.tunnel.http != nil {
+			c.tunnel.http.CloseIdleConnections()
+		}
 		c.tunnel = nil
 		return
 	}
-	if current := c.tunnel; current != nil && current.gateway == gateway && current.pin == pin {
+	if current := c.tunnel; current != nil && current.gateway == gateway &&
+		(current.pin == pin || (pin == "" && current.pin != "")) {
+		// The settings snapshot can lag behind a pin learned by an in-flight
+		// handshake; do not replace the learned pin with its old empty copy.
 		current.save = savePin
 		return
+	}
+	if c.tunnel != nil && c.tunnel.http != nil {
+		c.tunnel.http.CloseIdleConnections()
 	}
 	address := "https://" + gateway
 	if c.port != "" {

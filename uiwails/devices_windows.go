@@ -76,11 +76,15 @@ func (host *dashboardHost) devicesSnapshot() devicesView {
 	return view
 }
 
-func (host *dashboardHost) refreshAccountAfterDeviceChange(client *kaskad.Client, refreshFailed string) {
+// reloadAccountAfterDeviceChange reloads the account after a device change.
+// It returns the fresh account when this request is still the current one.
+func (host *dashboardHost) reloadAccountAfterDeviceChange(client *kaskad.Client, refreshFailed string) (kaskad.Account, error) {
+	stale := errors.New(ktext("The account changed while the request was running. Refresh the device list.",
+		"Аккаунт изменился во время запроса. Обновите список устройств."))
 	host.mu.Lock()
 	if host.client != client {
 		host.mu.Unlock()
-		return
+		return kaskad.Account{}, stale
 	}
 	// Any account fetch started before the device change may contain old rows.
 	host.accountRevision++
@@ -92,15 +96,41 @@ func (host *dashboardHost) refreshAccountAfterDeviceChange(client *kaskad.Client
 	defer cancel()
 	account, err := client.Me(ctx)
 	host.mu.Lock()
-	if host.client == client && host.accountRevision == revision {
-		if err != nil {
+	defer host.mu.Unlock()
+	if host.client != client || host.accountRevision != revision {
+		return kaskad.Account{}, stale
+	}
+	if err != nil {
+		if refreshFailed != "" {
 			host.devicesRefreshErr = fmt.Errorf(refreshFailed, localizeProblem(err).Message)
-		} else {
-			host.account = account
-			host.devicesRefreshErr = nil
+		}
+		return kaskad.Account{}, err
+	}
+	host.account = account
+	host.devicesRefreshErr = nil
+	return account, nil
+}
+
+func (host *dashboardHost) refreshAccountAfterDeviceChange(client *kaskad.Client, refreshFailed string) {
+	_, _ = host.reloadAccountAfterDeviceChange(client, refreshFailed)
+}
+
+func deviceByID(configs []kaskad.Config, id int) (kaskad.Config, bool) {
+	for _, config := range configs {
+		if config.ID == id {
+			return config, true
 		}
 	}
-	host.mu.Unlock()
+	return kaskad.Config{}, false
+}
+
+func hasNewDevice(before map[int]bool, configs []kaskad.Config) bool {
+	for _, config := range configs {
+		if config.ID > 0 && !before[config.ID] {
+			return true
+		}
+	}
+	return false
 }
 
 func (host *dashboardHost) handleDevicesList(w http.ResponseWriter, _ *http.Request) {
@@ -199,20 +229,52 @@ func (host *dashboardHost) handleDevicesAdd(w http.ResponseWriter, r *http.Reque
 	}
 	host.mu.Lock()
 	client := host.client
+	before := make(map[int]bool, len(host.account.Configs))
+	for _, config := range host.account.Configs {
+		if config.ID > 0 {
+			before[config.ID] = true
+		}
+	}
 	host.mu.Unlock()
 	if client == nil {
 		writeJSON(w, devicesView{Error: ktext("Sign in with the panel account first.", "Сначала войдите с аккаунтом панели.")})
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	if _, err := client.CreateNamed(ctx, body.Name); err != nil {
+	added, needRefresh := false, true
+	var err error
+	for attempt := 0; attempt < 2; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		_, err = client.CreateNamed(ctx, body.Name)
+		cancel()
+		if err == nil {
+			added = true
+			break
+		}
+		if !errors.Is(err, kaskad.ErrRequestResultUnknown) {
+			break
+		}
+		// The create response was lost after the request may have reached the
+		// panel. Reload the account before deciding whether to send it again.
+		account, reloadErr := host.reloadAccountAfterDeviceChange(client, "")
+		if reloadErr != nil {
+			err = reloadErr
+			break
+		}
+		if hasNewDevice(before, account.Configs) {
+			added, err, needRefresh = true, nil, false
+			break
+		}
+		// Fresh state confirms that no device was created; retry once.
+	}
+	if !added {
 		host.setDeviceError(client, err)
 		writeJSON(w, host.devicesSnapshot())
 		return
 	}
-	host.refreshAccountAfterDeviceChange(client, ktext("Device added, but the list could not be refreshed: %s",
-		"Устройство добавлено, но список не удалось обновить: %s"))
+	if needRefresh {
+		host.refreshAccountAfterDeviceChange(client, ktext("Device added, but the list could not be refreshed: %s",
+			"Устройство добавлено, но список не удалось обновить: %s"))
+	}
 	view := host.devicesSnapshot()
 	view.Changed = true
 	writeJSON(w, view)
@@ -232,15 +294,38 @@ func (host *dashboardHost) handleDevicesDelete(w http.ResponseWriter, r *http.Re
 		writeJSON(w, host.devicesSnapshot())
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	if err := client.Delete(ctx, body.ID); err != nil {
+	deleted, needRefresh := false, true
+	var err error
+	for attempt := 0; attempt < 2; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		err = client.Delete(ctx, body.ID)
+		cancel()
+		if err == nil {
+			deleted = true
+			break
+		}
+		if !errors.Is(err, kaskad.ErrRequestResultUnknown) {
+			break
+		}
+		account, reloadErr := host.reloadAccountAfterDeviceChange(client, "")
+		if reloadErr != nil {
+			err = reloadErr
+			break
+		}
+		if _, exists := deviceByID(account.Configs, body.ID); !exists {
+			deleted, err, needRefresh = true, nil, false
+			break
+		}
+	}
+	if !deleted {
 		host.setDeviceError(client, err)
 		writeJSON(w, host.devicesSnapshot())
 		return
 	}
-	host.refreshAccountAfterDeviceChange(client, ktext("Device deleted, but the list could not be refreshed: %s",
-		"Устройство удалено, но список не удалось обновить: %s"))
+	if needRefresh {
+		host.refreshAccountAfterDeviceChange(client, ktext("Device deleted, but the list could not be refreshed: %s",
+			"Устройство удалено, но список не удалось обновить: %s"))
+	}
 	view := host.devicesSnapshot()
 	view.Changed = true
 	writeJSON(w, view)
@@ -255,16 +340,51 @@ func (host *dashboardHost) handleDevicesToggle(w http.ResponseWriter, r *http.Re
 	}
 	host.mu.Lock()
 	client := host.client
+	before, found := deviceByID(host.account.Configs, body.ID)
 	host.mu.Unlock()
 	if client == nil || body.ID <= 0 {
 		writeJSON(w, host.devicesSnapshot())
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	if err := client.Toggle(ctx, body.ID); err != nil {
+	toggled, needRefresh := false, true
+	var err error
+	for attempt := 0; attempt < 2; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		err = client.Toggle(ctx, body.ID)
+		cancel()
+		if err == nil {
+			toggled = true
+			break
+		}
+		if !errors.Is(err, kaskad.ErrRequestResultUnknown) {
+			break
+		}
+		// Reload before repeating a toggle: a lost response may hide a
+		// successful switch, and a second toggle would switch it back.
+		account, reloadErr := host.reloadAccountAfterDeviceChange(client, "")
+		if reloadErr != nil {
+			err = reloadErr
+			break
+		}
+		if !found {
+			needRefresh = false
+			break
+		}
+		current, exists := deviceByID(account.Configs, body.ID)
+		if !exists {
+			needRefresh = false
+			break
+		}
+		if current.Enabled != before.Enabled {
+			toggled, err, needRefresh = true, nil, false
+			break
+		}
+		// The state is unchanged, so the first toggle did not take effect;
+		// retry once.
+	}
+	if !toggled {
 		host.setDeviceError(client, err)
-	} else {
+	} else if needRefresh {
 		host.refreshAccountAfterDeviceChange(client, ktext("Device status changed, but the list could not be refreshed: %s",
 			"Состояние устройства изменилось, но список не удалось обновить: %s"))
 	}

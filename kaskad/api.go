@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"deepskaskad/windows/version"
@@ -142,21 +145,106 @@ func New(server, token string) (*Client, error) {
 
 func (c *Client) Server() string { return c.base }
 
+const tunnelAttemptTimeout = 8 * time.Second
+
+// ErrRequestResultUnknown reports a write whose response was lost after the
+// request may already have reached the panel. Callers must reload the changed
+// state before retrying.
+var ErrRequestResultUnknown = errors.New("the panel may have processed the request")
+
+func safeRequestMethod(method string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return true
+	default:
+		return false
+	}
+}
+
+func resultUnknown(err error) error {
+	if errors.Is(err, ErrRequestResultUnknown) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrRequestResultUnknown, err)
+}
+
+// resetOutput clears a reused response value before a retry so fields from a
+// partial failed decode cannot remain.
+func resetOutput(out any) {
+	if out == nil {
+		return
+	}
+	value := reflect.ValueOf(out)
+	if value.Kind() != reflect.Pointer || value.IsNil() {
+		return
+	}
+	value.Elem().Set(reflect.Zero(value.Elem().Type()))
+}
+
+// tunnelAttemptContext bounds the in-tunnel attempt to a share of the caller's
+// remaining time, leaving the public address a chance to answer.
+func tunnelAttemptContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if deadline, ok := ctx.Deadline(); ok {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return context.WithCancel(ctx)
+		}
+		budget := remaining / 2
+		if budget > tunnelAttemptTimeout {
+			budget = tunnelAttemptTimeout
+		}
+		return context.WithTimeout(ctx, budget)
+	}
+	return context.WithTimeout(ctx, tunnelAttemptTimeout)
+}
+
+func traceRequestWrite(ctx context.Context) (context.Context, *atomic.Bool) {
+	var wrote atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		WroteHeaders: func() { wrote.Store(true) },
+	})
+	return ctx, &wrote
+}
+
 func (c *Client) request(ctx context.Context, method, path string, query, form url.Values, out any) error {
 	var lastErr error
+	safe := safeRequestMethod(method)
 	for _, target := range c.requestTargets() {
-		err := c.requestBase(ctx, target.http, target.base+path, method, path, query, form, out)
+		attemptCtx := ctx
+		cancel := func() {}
+		if target.tunnel {
+			attemptCtx, cancel = tunnelAttemptContext(ctx)
+		}
+		tracedCtx, wroteHeaders := traceRequestWrite(attemptCtx)
+		resetOutput(out)
+		err := c.requestBase(tracedCtx, target.http, target.base+path, method, path, query, form, out)
+		cancel()
 		if err == nil {
 			return nil
 		}
 		lastErr = err
 		var httpErr *HTTPError
-		if !target.tunnel || errors.As(err, &httpErr) || ctx.Err() != nil {
-			return err
+		httpFailure := errors.As(err, &httpErr)
+		if target.tunnel && !httpFailure {
+			if ctx.Err() != nil {
+				if !safe && wroteHeaders.Load() {
+					return resultUnknown(err)
+				}
+				return err
+			}
+			// The in-tunnel address is preferred but not required: remember it
+			// as broken and retry over the public address. A write that may
+			// already have reached the panel is not repeated automatically.
+			c.failTunnel(err)
+			if !safe && wroteHeaders.Load() {
+				return resultUnknown(err)
+			}
+			continue
 		}
-		// The in-tunnel address is preferred but not required: remember it as
-		// broken and retry the same call over the public address.
-		c.failTunnel(err)
+		if !httpFailure && !safe && wroteHeaders.Load() {
+			return resultUnknown(err)
+		}
+		return err
 	}
 	if lastErr == nil {
 		lastErr = errors.New("cannot reach the Kaskad panel")

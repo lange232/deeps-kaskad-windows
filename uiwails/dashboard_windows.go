@@ -925,6 +925,11 @@ func localizeProblem(err error) dashboard.Problem {
 	if errors.As(err, &httpErr) {
 		return panelProblem(httpErr)
 	}
+	if errors.Is(err, kaskad.ErrRequestResultUnknown) {
+		return dashboard.Problem{Kind: dashboard.KindPanelUnreachable,
+			Message: ktext("The panel connection broke before the result was confirmed. Refresh the state before retrying.",
+				"Связь с панелью прервалась до подтверждения результата. Обновите состояние перед повтором.")}
+	}
 	if strings.Contains(err.Error(), "cannot reach the Kaskad panel") {
 		return dashboard.Problem{Kind: dashboard.KindPanelUnreachable,
 			Message: ktext("The panel is unreachable. The last known state is kept.",
