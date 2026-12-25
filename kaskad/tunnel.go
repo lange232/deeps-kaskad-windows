@@ -22,16 +22,21 @@ import (
 // PanelPinKey identifies a saved certificate pin. Pins are per panel address
 // and gateway, so a different server or network starts from scratch.
 func PanelPinKey(server, gateway string) string {
-	return strings.TrimSuffix(strings.TrimSpace(server), "/") + "|" + strings.ToLower(strings.TrimSpace(gateway))
+	return strings.TrimSuffix(strings.TrimSpace(server), "/") + "|" + strings.ToLower(gatewayHost(gateway))
+}
+
+func gatewayHost(gateway string) string {
+	gateway = strings.TrimSpace(gateway)
+	if host, _, err := net.SplitHostPort(gateway); err == nil {
+		return host
+	}
+	return gateway
 }
 
 // ConfigureTunnel prepares the in-tunnel address. An empty gateway disables it.
 // pin is the saved certificate key; savePin persists a newly learned one.
 func (c *Client) ConfigureTunnel(gateway, pin string, savePin func(gateway, pin string)) {
-	gateway = strings.TrimSpace(gateway)
-	if host, _, err := net.SplitHostPort(gateway); err == nil {
-		gateway = host
-	}
+	gateway = gatewayHost(gateway)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if gateway == "" {
@@ -70,8 +75,8 @@ func (c *Client) ConfigureTunnel(gateway, pin string, savePin func(gateway, pin 
 				// pinned key replaces the name check.
 				InsecureSkipVerify: true,
 				ServerName:         c.host,
-				VerifyConnection: func(state tls.ConnectionState) error {
-					return c.verifyTunnelCertificate(state)
+				VerifyConnection: func(conn tls.ConnectionState) error {
+					return c.verifyTunnelCertificate(state, conn)
 				},
 			},
 		},
@@ -139,7 +144,7 @@ type tunnelState struct {
 
 // verifyTunnelCertificate pins the panel's public key. The first successful
 // handshake stores it; later handshakes must present the same key.
-func (c *Client) verifyTunnelCertificate(state tls.ConnectionState) error {
+func (c *Client) verifyTunnelCertificate(current *tunnelState, state tls.ConnectionState) error {
 	if len(state.PeerCertificates) == 0 {
 		return errors.New("the panel certificate is missing")
 	}
@@ -148,18 +153,22 @@ func (c *Client) verifyTunnelCertificate(state tls.ConnectionState) error {
 		return errors.New("cannot read the panel certificate key")
 	}
 	c.mu.Lock()
-	current := c.tunnel
-	if current == nil {
+	if c.tunnel != current || !c.tunnelUp || current.broken {
 		c.mu.Unlock()
-		return nil
+		return errPanelTunnelChanged
 	}
 	if current.pin == "" {
 		current.pin = got
 		save := current.save
-		gateway := current.gateway
 		c.mu.Unlock()
 		if save != nil {
-			save(gateway, got)
+			// Saving needs the dashboard lock and can race a disconnect.
+			save(current.gateway, got)
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if c.tunnel != current || !c.tunnelUp || current.broken {
+				return errPanelTunnelChanged
+			}
 		}
 		return nil
 	}
@@ -170,6 +179,8 @@ func (c *Client) verifyTunnelCertificate(state tls.ConnectionState) error {
 	}
 	return nil
 }
+
+var errPanelTunnelChanged = errors.New("panel tunnel changed during certificate verification")
 
 // ErrPanelCertificateChanged reports a pinned certificate that no longer
 // matches. The request falls back to the public address.
@@ -188,7 +199,7 @@ func spkiPin(cert *x509.Certificate) string {
 type requestTarget struct {
 	base   string
 	http   *http.Client
-	tunnel bool
+	tunnel *tunnelState
 }
 
 func (c *Client) requestTargets() []requestTarget {
@@ -196,17 +207,17 @@ func (c *Client) requestTargets() []requestTarget {
 	defer c.mu.Unlock()
 	targets := make([]requestTarget, 0, 2)
 	if t := c.tunnel; t != nil && c.tunnelUp && !t.broken {
-		targets = append(targets, requestTarget{base: t.base, http: t.http, tunnel: true})
+		targets = append(targets, requestTarget{base: t.base, http: t.http, tunnel: t})
 	}
 	targets = append(targets, requestTarget{base: c.base, http: c.http})
 	return targets
 }
 
 // failTunnel stops using the in-tunnel address until the next connection.
-func (c *Client) failTunnel(err error) {
+func (c *Client) failTunnel(target *tunnelState, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.tunnel == nil {
+	if c.tunnel == nil || c.tunnel != target || !c.tunnelUp {
 		return
 	}
 	c.tunnel.broken = true

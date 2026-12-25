@@ -477,10 +477,9 @@ func (host *dashboardHost) syncPanelTunnelStart(ctx context.Context, tunnel *man
 	client := host.client
 	own := host.own
 	isAdmin := host.isAdmin
-	ownName := host.settings.OwnTunnelName
+	ownProfile := host.settings.MatchesOwnTunnel(tunnel.Name, key)
 	host.mu.Unlock()
-	if !isAdmin || client == nil || own.ID <= 0 || ownName == "" ||
-		!strings.EqualFold(tunnel.Name, ownName) {
+	if !isAdmin || client == nil || own.ID <= 0 || !ownProfile {
 		return nil
 	}
 	return syncAppVPNSubnets(ctx, client, own, tunnel, key)

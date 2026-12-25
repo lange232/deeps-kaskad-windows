@@ -212,7 +212,7 @@ func (c *Client) request(ctx context.Context, method, path string, query, form u
 	for _, target := range c.requestTargets() {
 		attemptCtx := ctx
 		cancel := func() {}
-		if target.tunnel {
+		if target.tunnel != nil {
 			attemptCtx, cancel = tunnelAttemptContext(ctx)
 		}
 		tracedCtx, wroteHeaders := traceRequestWrite(attemptCtx)
@@ -225,7 +225,7 @@ func (c *Client) request(ctx context.Context, method, path string, query, form u
 		lastErr = err
 		var httpErr *HTTPError
 		httpFailure := errors.As(err, &httpErr)
-		if target.tunnel && !httpFailure {
+		if target.tunnel != nil && !httpFailure {
 			if ctx.Err() != nil {
 				if !safe && wroteHeaders.Load() {
 					return resultUnknown(err)
@@ -235,7 +235,7 @@ func (c *Client) request(ctx context.Context, method, path string, query, form u
 			// The in-tunnel address is preferred but not required: remember it
 			// as broken and retry over the public address. A write that may
 			// already have reached the panel is not repeated automatically.
-			c.failTunnel(err)
+			c.failTunnel(target.tunnel, err)
 			if !safe && wroteHeaders.Load() {
 				return resultUnknown(err)
 			}

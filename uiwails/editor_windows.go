@@ -352,12 +352,9 @@ func (host *dashboardHost) handleAdvancedEditSave(w http.ResponseWriter, r *http
 	if config.Interface.PrivateKey != stored.Interface.PrivateKey {
 		replaceKey = ""
 	}
-	tunnelState, err := tunnel.State()
-	if err != nil {
-		fail(err, http.StatusBadRequest)
-		return
-	}
-	if tunnelState == manager.TunnelStarted && !body.ConfirmReconnect {
+	// The service checks the live state under the same lock as the update.
+	saved, _, err := tunnel.ReplaceConfig(replaceKey, config, body.ConfirmReconnect)
+	if !saved && errors.Is(err, manager.ErrRestartApproval) {
 		w.Header().Set("X-Kaskad-Confirm", "reconnect")
 		fail(errors.New(ktext(
 			"The VPN is connected. Saving this tunnel will reconnect it and interrupt current connections. Continue?",
@@ -365,11 +362,10 @@ func (host *dashboardHost) handleAdvancedEditSave(w http.ResponseWriter, r *http
 			http.StatusConflict)
 		return
 	}
-	if tunnelState != manager.TunnelStarted && tunnelState != manager.TunnelStopped {
+	if !saved && errors.Is(err, manager.ErrTunnelChanging) {
 		fail(manager.ErrTunnelChanging, http.StatusConflict)
 		return
 	}
-	saved, _, err := tunnel.ReplaceConfig(replaceKey, config)
 	if !saved {
 		if err != nil {
 			if !strings.EqualFold(body.Name, newName) {

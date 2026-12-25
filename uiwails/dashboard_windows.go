@@ -257,6 +257,9 @@ func (host *dashboardHost) recordTunnelChange(name string, state manager.TunnelS
 	host.tunnelStatesChecked = time.Now()
 	key := strings.ToLower(name)
 	host.tunnelStates[key] = state
+	if strings.EqualFold(name, host.settings.OwnTunnelName) {
+		host.syncPanelRouteLocked()
+	}
 	if err != nil {
 		host.tunnelFailures[key] = true
 	} else {
@@ -370,6 +373,7 @@ func (host *dashboardHost) refreshLocal() {
 	host.tunnels = tunnels
 	host.tunnelStates = states
 	host.tunnelStatesChecked = refreshStarted
+	host.syncPanelRouteLocked()
 	for name := range host.tunnelFailures {
 		if state, exists := states[name]; !exists || state == manager.TunnelStarted || state == manager.TunnelStarting {
 			delete(host.tunnelFailures, name)
@@ -432,6 +436,7 @@ func (host *dashboardHost) knownKeys(tunnels []manager.Tunnel) map[string]string
 func (host *dashboardHost) invalidateTunnelKeysLocked() {
 	host.tunnelKeys = make(map[string]string)
 	host.tunnelKeysRevision++
+	host.syncPanelRouteLocked()
 }
 
 // invalidateTunnelKeys makes the next local refresh re-read public keys, e.g.
@@ -789,10 +794,12 @@ func (host *dashboardHost) syncPanelRouteLocked() {
 		return
 	}
 	gateway := ""
-	if host.own.ID > 0 {
-		if name := strings.TrimSpace(host.settings.OwnTunnelName); name != "" &&
-			host.tunnelStates[strings.ToLower(name)] == manager.TunnelStarted {
-			gateway = strings.TrimSpace(host.own.Gateway)
+	if host.own.ID > 0 && host.tunnelStates[strings.ToLower(host.settings.OwnTunnelName)] == manager.TunnelStarted {
+		for name, key := range host.tunnelKeys {
+			if host.settings.MatchesOwnTunnel(name, key) {
+				gateway = strings.TrimSpace(host.own.Gateway)
+				break
+			}
 		}
 	}
 	if gateway == "" {
@@ -822,7 +829,7 @@ func (host *dashboardHost) rememberPanelPin(client *kaskad.Client, gateway, pin 
 		return
 	}
 	key := kaskad.PanelPinKey(client.Server(), gateway)
-	if host.settings.PanelPins[key] == pin {
+	if host.settings.PanelPins[key] != "" {
 		return
 	}
 	if host.settings.PanelPins == nil {
