@@ -76,7 +76,13 @@ func (host *dashboardHost) devicesSnapshot() devicesView {
 	return view
 }
 
-func (host *dashboardHost) refreshAccountAfterDeviceChange(client *kaskad.Client, refreshFailed string) {
+// A refreshed list cannot prove whether this request or another session
+// changed a device. Preserve an unknown result and never replay the write.
+func (host *dashboardHost) finishDeviceChange(client *kaskad.Client, changeErr error, refreshFailed string) {
+	if changeErr != nil && !errors.Is(changeErr, kaskad.ErrRequestResultUnknown) {
+		host.setDeviceError(client, changeErr)
+		return
+	}
 	host.mu.Lock()
 	if host.client != client {
 		host.mu.Unlock()
@@ -85,22 +91,25 @@ func (host *dashboardHost) refreshAccountAfterDeviceChange(client *kaskad.Client
 	// Any account fetch started before the device change may contain old rows.
 	host.accountRevision++
 	revision := host.accountRevision
-	host.devicesErr = nil
+	host.devicesErr = changeErr
+	host.devicesRefreshErr = nil
 	host.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	account, err := client.Me(ctx)
 	host.mu.Lock()
-	if host.client == client && host.accountRevision == revision {
-		if err != nil {
-			host.devicesRefreshErr = fmt.Errorf(refreshFailed, localizeProblem(err).Message)
-		} else {
-			host.account = account
-			host.devicesRefreshErr = nil
-		}
+	defer host.mu.Unlock()
+	if host.client != client || host.accountRevision != revision {
+		return
 	}
-	host.mu.Unlock()
+	if err != nil {
+		if changeErr == nil {
+			host.devicesRefreshErr = fmt.Errorf(refreshFailed, localizeProblem(err).Message)
+		}
+		return
+	}
+	host.account = account
 }
 
 func (host *dashboardHost) handleDevicesList(w http.ResponseWriter, _ *http.Request) {
@@ -205,16 +214,12 @@ func (host *dashboardHost) handleDevicesAdd(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	if _, err := client.CreateNamed(ctx, body.Name); err != nil {
-		host.setDeviceError(client, err)
-		writeJSON(w, host.devicesSnapshot())
-		return
-	}
-	host.refreshAccountAfterDeviceChange(client, ktext("Device added, but the list could not be refreshed: %s",
+	_, err := client.CreateNamed(ctx, body.Name)
+	cancel()
+	host.finishDeviceChange(client, err, ktext("Device added, but the list could not be refreshed: %s",
 		"Устройство добавлено, но список не удалось обновить: %s"))
 	view := host.devicesSnapshot()
-	view.Changed = true
+	view.Changed = err == nil
 	writeJSON(w, view)
 }
 
@@ -233,16 +238,12 @@ func (host *dashboardHost) handleDevicesDelete(w http.ResponseWriter, r *http.Re
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	if err := client.Delete(ctx, body.ID); err != nil {
-		host.setDeviceError(client, err)
-		writeJSON(w, host.devicesSnapshot())
-		return
-	}
-	host.refreshAccountAfterDeviceChange(client, ktext("Device deleted, but the list could not be refreshed: %s",
+	err := client.Delete(ctx, body.ID)
+	cancel()
+	host.finishDeviceChange(client, err, ktext("Device deleted, but the list could not be refreshed: %s",
 		"Устройство удалено, но список не удалось обновить: %s"))
 	view := host.devicesSnapshot()
-	view.Changed = true
+	view.Changed = err == nil
 	writeJSON(w, view)
 }
 
@@ -261,13 +262,10 @@ func (host *dashboardHost) handleDevicesToggle(w http.ResponseWriter, r *http.Re
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	if err := client.Toggle(ctx, body.ID); err != nil {
-		host.setDeviceError(client, err)
-	} else {
-		host.refreshAccountAfterDeviceChange(client, ktext("Device status changed, but the list could not be refreshed: %s",
-			"Состояние устройства изменилось, но список не удалось обновить: %s"))
-	}
+	err := client.Toggle(ctx, body.ID)
+	cancel()
+	host.finishDeviceChange(client, err, ktext("Device status changed, but the list could not be refreshed: %s",
+		"Состояние устройства изменилось, но список не удалось обновить: %s"))
 	writeJSON(w, host.devicesSnapshot())
 }
 

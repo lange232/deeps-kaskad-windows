@@ -67,6 +67,7 @@ type dashboardHost struct {
 	tunnelFailures      map[string]bool
 	tunnelStatesChecked time.Time
 	tunnelKeys          map[string]string
+	tunnelKeysRevision  uint64
 	tunnelTraffic       map[string]dashboard.TunnelTraffic
 	trafficChecked      time.Time
 	primaryView
@@ -85,6 +86,9 @@ type dashboardHost struct {
 	panelBusy      bool
 	panelErr       error
 	panelRefreshed time.Time
+	// panelRouteUp remembers whether the panel's in-tunnel address was used on
+	// the previous snapshot, so a reconnect clears the previous failure.
+	panelRouteUp bool
 
 	exits             kaskad.ExitDraft
 	exitsLoaded       bool
@@ -95,6 +99,7 @@ type dashboardHost struct {
 	subnetsLoaded  bool
 	subnetsErr     error
 	subnetsPending bool
+	subnetRevision uint64
 
 	catalog        kaskad.PresetCatalog
 	catalogETag    string
@@ -252,6 +257,9 @@ func (host *dashboardHost) recordTunnelChange(name string, state manager.TunnelS
 	host.tunnelStatesChecked = time.Now()
 	key := strings.ToLower(name)
 	host.tunnelStates[key] = state
+	if strings.EqualFold(name, host.settings.OwnTunnelName) {
+		host.syncPanelRouteLocked()
+	}
 	if err != nil {
 		host.tunnelFailures[key] = true
 	} else {
@@ -365,6 +373,7 @@ func (host *dashboardHost) refreshLocal() {
 	host.tunnels = tunnels
 	host.tunnelStates = states
 	host.tunnelStatesChecked = refreshStarted
+	host.syncPanelRouteLocked()
 	for name := range host.tunnelFailures {
 		if state, exists := states[name]; !exists || state == manager.TunnelStarted || state == manager.TunnelStarting {
 			delete(host.tunnelFailures, name)
@@ -392,36 +401,50 @@ func (host *dashboardHost) refreshLocal() {
 	host.syncDraftsLocked(profileKey)
 }
 
-// knownKeys caches public keys: they only change when a profile is replaced.
+// knownKeys caches public keys for the tunnels that currently exist. The cache
+// is invalidated after every profile change, and names that disappeared are
+// dropped on each refresh.
 func (host *dashboardHost) knownKeys(tunnels []manager.Tunnel) map[string]string {
 	host.mu.Lock()
+	revision := host.tunnelKeysRevision
+	cached := host.tunnelKeys
 	keys := make(map[string]string, len(tunnels))
-	for name, key := range host.tunnelKeys {
-		keys[name] = key
+	var missing []manager.Tunnel
+	for _, tunnel := range tunnels {
+		if key := cached[tunnel.Name]; key != "" {
+			keys[tunnel.Name] = key
+		} else {
+			missing = append(missing, tunnel)
+		}
 	}
 	host.mu.Unlock()
 
-	missing := false
-	for _, tunnel := range tunnels {
-		if _, ok := keys[tunnel.Name]; !ok {
-			missing = true
-			break
+	for _, tunnel := range missing {
+		if key, err := tunnel.PublicKey(); err == nil && key != "" {
+			keys[tunnel.Name] = key
 		}
 	}
-	if missing {
-		for _, tunnel := range tunnels {
-			if _, ok := keys[tunnel.Name]; ok {
-				continue
-			}
-			if key, err := tunnel.PublicKey(); err == nil {
-				keys[tunnel.Name] = key
-			}
-		}
-		host.mu.Lock()
+
+	host.mu.Lock()
+	if host.tunnelKeysRevision == revision {
 		host.tunnelKeys = keys
-		host.mu.Unlock()
 	}
+	host.mu.Unlock()
 	return keys
+}
+
+func (host *dashboardHost) invalidateTunnelKeysLocked() {
+	host.tunnelKeys = make(map[string]string)
+	host.tunnelKeysRevision++
+	host.syncPanelRouteLocked()
+}
+
+// invalidateTunnelKeys makes the next local refresh re-read public keys, e.g.
+// after a profile was created, renamed, replaced or deleted.
+func (host *dashboardHost) invalidateTunnelKeys() {
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	host.invalidateTunnelKeysLocked()
 }
 
 func tunnelExists(tunnels []manager.Tunnel, name string) bool {
@@ -578,6 +601,7 @@ func (host *dashboardHost) language() string {
 func (host *dashboardHost) snapshot() dashboard.State {
 	host.mu.Lock()
 	defer host.mu.Unlock()
+	host.syncPanelRouteLocked()
 
 	host.revision++
 	state := dashboard.State{
@@ -595,6 +619,13 @@ func (host *dashboardHost) snapshot() dashboard.State {
 	}
 	if host.update != nil {
 		state.UpdateTag = host.update.Tag
+	}
+	if host.client != nil {
+		state.PanelVersion = host.account.Panel.Version
+		state.PanelRoute = "public"
+		if host.client.UsingTunnel() {
+			state.PanelRoute = "tunnel"
+		}
 	}
 	if host.panelMode() {
 		state.Mode = "panel"
@@ -752,6 +783,69 @@ func (host *dashboardHost) snapshot() dashboard.State {
 	return state
 }
 
+// syncPanelRouteLocked points the panel client at the in-tunnel address while
+// this PC's panel profile is connected. The choice follows that profile, not
+// the tunnel currently selected as primary: another tunnel can be in focus
+// while the panel profile keeps running. It runs on every snapshot, so
+// recovery after a reconnect needs no extra wiring.
+func (host *dashboardHost) syncPanelRouteLocked() {
+	client := host.client
+	if client == nil {
+		return
+	}
+	gateway := ""
+	if host.own.ID > 0 && host.tunnelStates[strings.ToLower(host.settings.OwnTunnelName)] == manager.TunnelStarted {
+		for name, key := range host.tunnelKeys {
+			if host.settings.MatchesOwnTunnel(name, key) {
+				gateway = strings.TrimSpace(host.own.Gateway)
+				break
+			}
+		}
+	}
+	if gateway == "" {
+		host.panelRouteUp = false
+		client.ConfigureTunnel("", "", nil)
+		client.SetTunnelUp(false)
+		return
+	}
+	if !host.panelRouteUp {
+		// A fresh connection means the gateway route may work again.
+		client.ResetTunnel()
+	}
+	host.panelRouteUp = true
+	pin := host.settings.PanelPins[kaskad.PanelPinKey(client.Server(), gateway)]
+	client.ConfigureTunnel(gateway, pin, func(gateway, pin string) {
+		host.rememberPanelPin(client, gateway, pin)
+	})
+	client.SetTunnelUp(true)
+}
+
+// rememberPanelPin stores the certificate key learned on the first in-tunnel
+// connection. The client calls it without holding its own lock.
+func (host *dashboardHost) rememberPanelPin(client *kaskad.Client, gateway, pin string) {
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	if host.client != client || pin == "" {
+		return
+	}
+	key := kaskad.PanelPinKey(client.Server(), gateway)
+	if host.settings.PanelPins[key] != "" {
+		return
+	}
+	if host.settings.PanelPins == nil {
+		host.settings.PanelPins = make(map[string]string)
+	}
+	host.settings.PanelPins[key] = pin
+	if err := host.settings.Save(); err != nil {
+		host.logger.Warn("cannot save the panel certificate pin", "error", err)
+	}
+}
+
+func errOperationBusy() error {
+	return errors.New(ktext("Wait for the current operation to finish.",
+		"Дождитесь завершения текущей операции."))
+}
+
 func problemOrNil(err error) *dashboard.Problem {
 	if err == nil {
 		return nil
@@ -831,6 +925,11 @@ func localizeProblem(err error) dashboard.Problem {
 	var httpErr *kaskad.HTTPError
 	if errors.As(err, &httpErr) {
 		return panelProblem(httpErr)
+	}
+	if errors.Is(err, kaskad.ErrRequestResultUnknown) {
+		return dashboard.Problem{Kind: dashboard.KindPanelUnreachable,
+			Message: ktext("The panel connection broke before the result was confirmed. Refresh the state before retrying.",
+				"Связь с панелью прервалась до подтверждения результата. Обновите состояние перед повтором.")}
 	}
 	if strings.Contains(err.Error(), "cannot reach the Kaskad panel") {
 		return dashboard.Problem{Kind: dashboard.KindPanelUnreachable,

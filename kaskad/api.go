@@ -7,10 +7,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"deepskaskad/windows/version"
@@ -36,9 +40,17 @@ type Config struct {
 	Gateway string `json:"gateway"`
 }
 
+// Panel carries the release of the panel the client talks to. Version and
+// commit may be "dev" or empty on non-release builds.
+type Panel struct {
+	Version string `json:"version"`
+	Commit  string `json:"commit"`
+}
+
 type Account struct {
 	Email   string   `json:"email"`
 	Configs []Config `json:"configs"`
+	Panel   Panel    `json:"panel"`
 }
 
 type Session struct {
@@ -107,8 +119,14 @@ func (e *HTTPError) Error() string {
 
 type Client struct {
 	base  string
+	host  string
+	port  string
 	token string
 	http  *http.Client
+
+	mu       sync.Mutex
+	tunnel   *tunnelState
+	tunnelUp bool
 }
 
 func New(server, token string) (*Client, error) {
@@ -118,7 +136,7 @@ func New(server, token string) (*Client, error) {
 		return nil, errors.New("enter the panel address as https://host[:port], without a path")
 	}
 	return &Client{
-		base: "https://" + u.Host, token: token,
+		base: "https://" + u.Host, host: u.Hostname(), port: u.Port(), token: token,
 		http: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		}},
@@ -127,8 +145,114 @@ func New(server, token string) (*Client, error) {
 
 func (c *Client) Server() string { return c.base }
 
+const tunnelAttemptTimeout = 8 * time.Second
+
+// ErrRequestResultUnknown reports a write whose response was lost after the
+// request may already have reached the panel. Callers must reload the changed
+// state before retrying.
+var ErrRequestResultUnknown = errors.New("the panel may have processed the request")
+
+func safeRequestMethod(method string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return true
+	default:
+		return false
+	}
+}
+
+func resultUnknown(err error) error {
+	if errors.Is(err, ErrRequestResultUnknown) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrRequestResultUnknown, err)
+}
+
+// resetOutput clears a reused response value before a retry so fields from a
+// partial failed decode cannot remain.
+func resetOutput(out any) {
+	if out == nil {
+		return
+	}
+	value := reflect.ValueOf(out)
+	if value.Kind() != reflect.Pointer || value.IsNil() {
+		return
+	}
+	value.Elem().Set(reflect.Zero(value.Elem().Type()))
+}
+
+// tunnelAttemptContext bounds the in-tunnel attempt to a share of the caller's
+// remaining time, leaving the public address a chance to answer.
+func tunnelAttemptContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if deadline, ok := ctx.Deadline(); ok {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return context.WithCancel(ctx)
+		}
+		budget := remaining / 2
+		if budget > tunnelAttemptTimeout {
+			budget = tunnelAttemptTimeout
+		}
+		return context.WithTimeout(ctx, budget)
+	}
+	return context.WithTimeout(ctx, tunnelAttemptTimeout)
+}
+
+func traceRequestWrite(ctx context.Context) (context.Context, *atomic.Bool) {
+	var wrote atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		WroteHeaders: func() { wrote.Store(true) },
+	})
+	return ctx, &wrote
+}
+
 func (c *Client) request(ctx context.Context, method, path string, query, form url.Values, out any) error {
-	address := c.base + path
+	var lastErr error
+	safe := safeRequestMethod(method)
+	for _, target := range c.requestTargets() {
+		attemptCtx := ctx
+		cancel := func() {}
+		if target.tunnel != nil {
+			attemptCtx, cancel = tunnelAttemptContext(ctx)
+		}
+		tracedCtx, wroteHeaders := traceRequestWrite(attemptCtx)
+		resetOutput(out)
+		err := c.requestBase(tracedCtx, target.http, target.base+path, method, path, query, form, out)
+		cancel()
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+		var httpErr *HTTPError
+		httpFailure := errors.As(err, &httpErr)
+		if target.tunnel != nil && !httpFailure {
+			if ctx.Err() != nil {
+				if !safe && wroteHeaders.Load() {
+					return resultUnknown(err)
+				}
+				return err
+			}
+			// The in-tunnel address is preferred but not required: remember it
+			// as broken and retry over the public address. A write that may
+			// already have reached the panel is not repeated automatically.
+			c.failTunnel(target.tunnel, err)
+			if !safe && wroteHeaders.Load() {
+				return resultUnknown(err)
+			}
+			continue
+		}
+		if !httpFailure && !safe && wroteHeaders.Load() {
+			return resultUnknown(err)
+		}
+		return err
+	}
+	if lastErr == nil {
+		lastErr = errors.New("cannot reach the Kaskad panel")
+	}
+	return lastErr
+}
+
+func (c *Client) requestBase(ctx context.Context, httpClient *http.Client, address, method, path string, query, form url.Values, out any) error {
 	if len(query) != 0 {
 		address += "?" + query.Encode()
 	}
@@ -147,7 +271,7 @@ func (c *Client) request(ctx context.Context, method, path string, query, form u
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
-	resp, err := c.http.Do(req)
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("cannot reach the Kaskad panel: %w", err)
 	}

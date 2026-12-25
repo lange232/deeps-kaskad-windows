@@ -23,6 +23,39 @@ func testClient(t *testing.T, server *httptest.Server, token string) *Client {
 	return c
 }
 
+func TestMeReadsPanelVersion(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method+" "+r.URL.Path != "GET /api/me" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		fmt.Fprint(w, `{"email":"user@example.com","configs":[],"panel":{"version":"0.5.12","commit":"abc1234"}}`)
+	}))
+	defer server.Close()
+	account, err := testClient(t, server, "session").Me(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if account.Panel.Version != "0.5.12" || account.Panel.Commit != "abc1234" {
+		t.Fatalf("panel = %+v", account.Panel)
+	}
+}
+
+func TestMeWithoutPanelBlock(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"email":"user@example.com","configs":[]}`)
+	}))
+	defer server.Close()
+	account, err := testClient(t, server, "session").Me(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if account.Panel.Version != "" {
+		t.Fatalf("panel version = %q, want empty", account.Panel.Version)
+	}
+}
+
 func TestUpdateExitOrder(t *testing.T) {
 	tests := []struct {
 		name        string

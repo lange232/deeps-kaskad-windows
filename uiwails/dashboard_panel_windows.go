@@ -44,6 +44,7 @@ func (host *dashboardHost) refreshPanel(forceCatalog bool) {
 	settings := host.settings
 	accountRevision := host.accountRevision
 	exitOrderRevision := host.exitOrderRevision
+	subnetRevision := host.subnetRevision
 	host.mu.Unlock()
 	if client == nil {
 		return
@@ -134,12 +135,14 @@ func (host *dashboardHost) refreshPanel(forceCatalog bool) {
 		}
 		host.exitsErr = exitsErr
 	}
-	if subnetsErr == nil {
-		host.subnets.Refresh(subnets)
-		host.subnetsLoaded = own.ID > 0
-		host.subnetsErr = nil
-	} else {
-		host.subnetsErr = subnetsErr
+	if ownChanged || host.subnetRevision == subnetRevision {
+		if subnetsErr == nil {
+			host.subnets.Refresh(subnets)
+			host.subnetsLoaded = own.ID > 0
+			host.subnetsErr = nil
+		} else {
+			host.subnetsErr = subnetsErr
+		}
 	}
 	if catalogFetched {
 		host.catalog = catalog

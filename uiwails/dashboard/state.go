@@ -30,17 +30,22 @@ type Problem struct {
 // State is the single JSON document the dashboard polls. Every endpoint
 // returns it, so the frontend never merges partial responses.
 type State struct {
-	Revision  uint64 `json:"revision"`
-	Language  string `json:"language"`
-	Version   string `json:"version"`
-	Mode      string `json:"mode"`
-	SignedIn  bool   `json:"signedIn"`
-	Email     string `json:"email,omitempty"`
-	Server    string `json:"server,omitempty"`
-	ExpiresAt int64  `json:"expiresAt,omitempty"`
-	IsAdmin   bool   `json:"isAdmin"`
-	Busy      string `json:"busy,omitempty"`
-	UpdateTag string `json:"updateTag,omitempty"`
+	Revision uint64 `json:"revision"`
+	Language string `json:"language"`
+	Version  string `json:"version"`
+	// PanelVersion is the release of the panel this account talks to.
+	PanelVersion string `json:"panelVersion,omitempty"`
+	// PanelRoute is "tunnel" or "public": the address currently used to reach
+	// the panel. Empty when no session is open.
+	PanelRoute string `json:"panelRoute,omitempty"`
+	Mode       string `json:"mode"`
+	SignedIn   bool   `json:"signedIn"`
+	Email      string `json:"email,omitempty"`
+	Server     string `json:"server,omitempty"`
+	ExpiresAt  int64  `json:"expiresAt,omitempty"`
+	IsAdmin    bool   `json:"isAdmin"`
+	Busy       string `json:"busy,omitempty"`
+	UpdateTag  string `json:"updateTag,omitempty"`
 
 	Primary  Primary   `json:"primary"`
 	Tunnels  []Tunnel  `json:"tunnels"`

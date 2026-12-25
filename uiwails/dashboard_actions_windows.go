@@ -89,6 +89,7 @@ func (host *dashboardHost) handler() http.Handler {
 	mux.HandleFunc("/api/refresh", host.handleRefresh)
 	mux.HandleFunc("/api/primary", host.handlePrimary)
 	mux.HandleFunc("/api/tunnel", host.handleTunnel)
+	mux.HandleFunc("/api/tunnels/toggle", host.handleTunnelsToggle)
 
 	mux.HandleFunc("/api/exits/pin", host.handleExitPin)
 	mux.HandleFunc("/api/exits/move", host.handleExitMove)
@@ -135,6 +136,7 @@ func (host *dashboardHost) handler() http.Handler {
 	mux.HandleFunc("/api/advanced/tunnel", host.handleAdvancedTunnel)
 	mux.HandleFunc("/api/advanced/delete", host.handleAdvancedDelete)
 	mux.HandleFunc("/api/advanced/import", host.handleAdvancedImport)
+	mux.HandleFunc("/api/advanced/import-link", host.handleAdvancedImportLink)
 	mux.HandleFunc("/api/advanced/export", host.handleAdvancedExport)
 	mux.HandleFunc("/api/advanced/log/copy", host.handleLogCopy)
 	mux.HandleFunc("/api/advanced/log/save", host.handleLogSave)
@@ -309,6 +311,107 @@ func (host *dashboardHost) handlePrimary(w http.ResponseWriter, r *http.Request)
 	writeState(w, host)
 }
 
+// handleTunnelsToggle starts or stops one named tunnel without touching the
+// primary selection; the sidebar's quick action uses it.
+func (host *dashboardHost) handleTunnelsToggle(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name   string `json:"name"`
+		Action string `json:"action"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	start := body.Action == "start"
+	if !start && body.Action != "stop" {
+		invalidRequest(w)
+		return
+	}
+
+	tunnels, err := manager.IPCClientTunnels()
+	if err != nil {
+		host.setProblem(localizeProblem(err))
+		writeState(w, host)
+		return
+	}
+	index := slices.IndexFunc(tunnels, func(tunnel manager.Tunnel) bool {
+		return strings.EqualFold(tunnel.Name, body.Name)
+	})
+	if index < 0 {
+		invalidRequest(w)
+		return
+	}
+	target := &tunnels[index]
+	key, err := target.PublicKey()
+	if err != nil || key == "" {
+		host.setProblem(dashboard.Problem{Kind: dashboard.KindTunnel, Message: ktext(
+			"Could not read the selected tunnel's public key.",
+			"Не удалось прочитать открытый ключ выбранного туннеля.")})
+		writeState(w, host)
+		return
+	}
+	state, err := target.State()
+	if err != nil {
+		host.setProblem(localizeProblem(err))
+		writeState(w, host)
+		return
+	}
+	switch state {
+	case manager.TunnelStarting, manager.TunnelStopping:
+		host.setProblem(dashboard.Problem{Kind: dashboard.KindBusy, Message: ktext(
+			"Wait for the current operation to finish.", "Дождитесь завершения текущей операции.")})
+		writeState(w, host)
+		return
+	case manager.TunnelStarted:
+		if start {
+			writeState(w, host)
+			return
+		}
+	case manager.TunnelStopped:
+		if !start {
+			writeState(w, host)
+			return
+		}
+	}
+	if start {
+		if stored, err := target.StoredConfig(); err == nil {
+			profile := profileFromConfig(stored)
+			if len(profile.Apps) > 0 && !profile.VPNOnly && !profile.AppRoutingDisabled {
+				if name := splitTunnelConflict(); name != "" {
+					host.setProblem(splitTunnelConflictProblem(name))
+					writeState(w, host)
+					return
+				}
+			}
+		}
+	}
+
+	host.mu.Lock()
+	if host.busy != "" {
+		host.problems = []dashboard.Problem{{
+			Kind:    dashboard.KindBusy,
+			Message: ktext("Wait for the current operation to finish.", "Дождитесь завершения текущей операции."),
+		}}
+		host.mu.Unlock()
+		writeState(w, host)
+		return
+	}
+	host.busy = "tunnel"
+	host.problems = nil
+	host.mu.Unlock()
+
+	go func() {
+		err := host.runTunnelAction(context.Background(), target, key, start)
+		host.mu.Lock()
+		host.busy = ""
+		if err != nil {
+			host.problems = []dashboard.Problem{localizeProblem(err)}
+		}
+		host.mu.Unlock()
+		host.refreshLocal()
+	}()
+	writeState(w, host)
+}
+
 func (host *dashboardHost) handleTunnel(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Action string `json:"action"`
@@ -350,21 +453,12 @@ func (host *dashboardHost) handleTunnel(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	tunnel, key := host.local, host.primaryKey()
-	client, own := host.client, host.own
-	syncSubnets := start && client != nil && host.panelMode() && own.ID > 0 && host.isAdmin &&
-		host.profile != nil && host.profile.VPNOnly && !host.profile.AppRoutingDisabled
 	host.busy = "tunnel"
 	host.problems = nil
 	host.mu.Unlock()
 
 	go func() {
-		var err error
-		if syncSubnets {
-			err = syncAppVPNSubnets(context.Background(), client, own, tunnel, key)
-		}
-		if err == nil {
-			err = tunnel.SetRunningForKey(key, start)
-		}
+		err := host.runTunnelAction(context.Background(), tunnel, key, start)
 		host.mu.Lock()
 		host.busy = ""
 		if err != nil {
@@ -374,6 +468,30 @@ func (host *dashboardHost) handleTunnel(w http.ResponseWriter, r *http.Request) 
 		host.refreshLocal()
 	}()
 	writeState(w, host)
+}
+
+// syncPanelTunnelStart refreshes the VPN-only subnet policy before connecting
+// this PC's panel profile, regardless of which tunnel is selected as primary.
+func (host *dashboardHost) syncPanelTunnelStart(ctx context.Context, tunnel *manager.Tunnel, key string) error {
+	host.mu.Lock()
+	client := host.client
+	own := host.own
+	isAdmin := host.isAdmin
+	ownProfile := host.settings.MatchesOwnTunnel(tunnel.Name, key)
+	host.mu.Unlock()
+	if !isAdmin || client == nil || own.ID <= 0 || !ownProfile {
+		return nil
+	}
+	return syncAppVPNSubnets(ctx, client, own, tunnel, key)
+}
+
+func (host *dashboardHost) runTunnelAction(ctx context.Context, tunnel *manager.Tunnel, key string, start bool) error {
+	if start {
+		if err := host.syncPanelTunnelStart(ctx, tunnel, key); err != nil {
+			return err
+		}
+	}
+	return tunnel.SetRunningForKey(key, start)
 }
 
 // syncAppVPNSubnets refreshes the VPN-only subnet policy before connecting. It
@@ -452,7 +570,7 @@ func (host *dashboardHost) handleExitPin(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	host.mu.Lock()
-	if host.busy == "device-exits" {
+	if host.busy != "" {
 		host.mu.Unlock()
 		writeState(w, host)
 		return
@@ -477,7 +595,7 @@ func (host *dashboardHost) handleExitMove(w http.ResponseWriter, r *http.Request
 		return
 	}
 	host.mu.Lock()
-	if host.busy == "device-exits" {
+	if host.busy != "" {
 		host.mu.Unlock()
 		writeState(w, host)
 		return
@@ -545,6 +663,7 @@ func (host *dashboardHost) handleExitApply(w http.ResponseWriter, r *http.Reques
 		if host.client == client && host.own.ID == id {
 			host.exits = draft
 			host.exitsErr = err
+			host.exitOrderRevision++
 		}
 		host.mu.Unlock()
 		if err == nil {
@@ -562,9 +681,11 @@ func (host *dashboardHost) handleSubnetToggle(w http.ResponseWriter, r *http.Req
 		return
 	}
 	host.mu.Lock()
-	if index := slices.IndexFunc(host.subnets.Rows, func(row kaskad.Subnet) bool { return row.ID == body.ID }); index >= 0 {
-		host.subnets.Toggle(host.subnets.Rows[index])
-		host.subnetsErr = nil
+	if host.busy == "" {
+		if index := slices.IndexFunc(host.subnets.Rows, func(row kaskad.Subnet) bool { return row.ID == body.ID }); index >= 0 {
+			host.subnets.Toggle(host.subnets.Rows[index])
+			host.subnetsErr = nil
+		}
 	}
 	host.mu.Unlock()
 	writeState(w, host)
@@ -694,6 +815,7 @@ func (host *dashboardHost) handleSubnetApply(w http.ResponseWriter, r *http.Requ
 			host.mu.Unlock()
 			return
 		}
+		host.subnetRevision++
 		if serverErr != nil {
 			host.subnetsErr = serverErr
 			host.mu.Unlock()
@@ -921,7 +1043,12 @@ func (host *dashboardHost) handleRouteApply(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	host.mu.Lock()
-	host.startRouteApplyLocked(host.routes.Draft, body.Restart)
+	_, err := host.startRouteApplyLocked(host.routes.Draft, body.Restart)
+	if err != nil && !errors.Is(err, errRouteReconnectCanceled) {
+		host.mu.Lock()
+		host.routeErr = err
+		host.mu.Unlock()
+	}
 	writeState(w, host)
 }
 

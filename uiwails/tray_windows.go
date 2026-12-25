@@ -3,6 +3,7 @@
 package uiwails
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -129,7 +130,12 @@ func (tray *trayController) start() {
 		}
 		tray.refresh()
 	})
-	tray.tunnelsChanged = manager.IPCClientRegisterTunnelsChange(tray.refresh)
+	tray.tunnelsChanged = manager.IPCClientRegisterTunnelsChange(func() {
+		// Profile creation, replacement, rename or deletion can change the
+		// cached public keys; re-read them on the next local refresh.
+		tray.host.invalidateTunnelKeys()
+		tray.refresh()
+	})
 	go tray.loop()
 	go tray.watch()
 	tray.refresh()
@@ -362,20 +368,36 @@ func (tray *trayController) recreateWindow() {
 }
 
 func (tray *trayController) togglePrimary() {
-	tray.host.mu.Lock()
+	host := tray.host
+	host.mu.Lock()
 	name := ""
-	if tray.host.local != nil {
-		name = tray.host.local.Name
+	if host.local != nil {
+		name = host.local.Name
 	}
-	tray.host.mu.Unlock()
-	if name == "" {
+	if name == "" || host.busy != "" {
+		host.mu.Unlock()
 		tray.refresh()
 		return
 	}
-	if err := toggleTunnel(name); err != nil {
-		tray.logger.Warn("cannot toggle the primary tunnel", "tunnel", name, "error", err)
-	} else {
-		tray.logger.Info("toggled the primary tunnel from the tray", "tunnel", name)
-	}
+	host.busy = "tunnel"
+	host.problems = nil
+	host.mu.Unlock()
+
+	go func() {
+		err := host.toggleTunnel(context.Background(), name)
+		host.mu.Lock()
+		host.busy = ""
+		host.mu.Unlock()
+		if err != nil {
+			tray.logger.Warn("cannot toggle the primary tunnel", "tunnel", name, "error", err)
+		} else {
+			tray.logger.Info("toggled the primary tunnel from the tray", "tunnel", name)
+		}
+		host.refreshLocal()
+		if err != nil {
+			host.setProblem(localizeProblem(err))
+		}
+		tray.refresh()
+	}()
 	tray.refresh()
 }

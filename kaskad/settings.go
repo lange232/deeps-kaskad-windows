@@ -1,5 +1,7 @@
 package kaskad
 
+import "strings"
+
 // Settings is the locally stored client state: the panel session, this PC's
 // panel configuration, the chosen primary tunnel and the split-tunnelling
 // choices. The type lives outside the Windows-only file so the dashboard rules
@@ -34,6 +36,17 @@ type Settings struct {
 	MainTunnelSource string
 	MainTunnelName   string
 	MainTunnelKey    string
+
+	// PanelPins remembers the certificate key of each in-tunnel panel address,
+	// keyed by PanelPinKey(server, gateway). The panel is reached by gateway IP
+	// where a public certificate names only the domain, so the pinned key is
+	// the trust anchor once the tunnel has authenticated the server.
+	PanelPins map[string]string
+}
+
+// MatchesOwnTunnel requires a verified key even when the name is unchanged.
+func (s Settings) MatchesOwnTunnel(name, key string) bool {
+	return name != "" && key != "" && strings.EqualFold(s.OwnTunnelName, name) && s.OwnTunnelKey == key
 }
 
 // AppGroup is a named set of executables shown as one unit in the dashboard.
