@@ -133,6 +133,7 @@ func buildMainWindow(app *application.App, holder *windowHolder, logger *slog.Lo
 		MinHeight:        windowLimits.MinHeight,
 		BackgroundColour: application.NewRGB(0x16, 0x16, 0x16),
 		InitialPosition:  application.WindowCentered,
+		Hidden:           true,
 		Frameless:        true,
 		Windows: application.WindowsWindow{
 			Theme:                      application.Dark,
