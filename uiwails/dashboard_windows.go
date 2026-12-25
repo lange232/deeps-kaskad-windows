@@ -621,18 +621,6 @@ func (host *dashboardHost) snapshot() dashboard.State {
 		if host.client.UsingTunnel() {
 			state.PanelRoute = "tunnel"
 		}
-		if host.client.TunnelError() != nil {
-			message := ktext("The panel's in-tunnel address is unavailable; the public address is used instead.",
-				"Внутренний адрес панели недоступен — используется публичный адрес.")
-			if errors.Is(host.client.TunnelError(), kaskad.ErrPanelCertificateChanged) {
-				message = ktext("The in-tunnel panel certificate differs from the saved one; the public address is used instead.",
-					"Сертификат панели по внутреннему адресу отличается от сохранённого — используется публичный адрес.")
-			}
-			state.Problems = append(state.Problems, dashboard.Problem{
-				Kind:    dashboard.KindPanelUnreachable,
-				Message: message,
-			})
-		}
 	}
 	if host.panelMode() {
 		state.Mode = "panel"
