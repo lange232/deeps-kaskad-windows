@@ -1,0 +1,191 @@
+  /* ── Buttons ─────────────────────────────────────────────────────── */
+  button.small {
+    height: var(--ui-control-sm); padding: 0 9px;
+    border-radius: var(--ui-radius-sm); font-size: var(--ui-fs-xs);
+  }
+  button.toggle {
+    position: relative; flex: none;
+    width: 32px; height: 18px; padding: 0;
+    border-radius: var(--ui-radius-sm);
+    background: var(--ui-bg-layer-4);
+    box-shadow: inset 0 0 0 1px var(--ui-border-strong);
+  }
+  button.toggle::before {
+    content: "";
+    position: absolute; left: 3px; top: 3px;
+    width: 12px; height: 12px;
+    border-radius: var(--ui-radius-xs); background: var(--ui-text-contrast);
+  }
+  button.toggle:is([aria-checked="true"], [aria-pressed="true"]) {
+    background-color: #a65326;
+  }
+  button.toggle:is([aria-checked="true"], [aria-pressed="true"])::before {
+    transform: translateX(14px);
+    background: var(--ui-text-contrast);
+  }
+  button.toggle:is([aria-checked="mixed"], [aria-pressed="mixed"]) { background-color: var(--ui-brand-accent); }
+  button.toggle:is([aria-checked="mixed"], [aria-pressed="mixed"])::before { transform: translateX(7px); }
+  @media (prefers-reduced-motion: no-preference) {
+    button.toggle::before { transition: transform 90ms ease-out; }
+  }
+  button.toggle::after { content: ""; position: absolute; inset: -6px -4px; }
+  .toggle-pending {
+    position: absolute; top: -3px; right: -3px; width: 8px; height: 8px;
+    border: 1px solid var(--ui-bg-layer-1); border-radius: var(--ui-radius-full);
+    background: var(--ui-state-progress-fg);
+  }
+
+  /* Icon-only actions keep the compact height and carry a tooltip. */
+  button.icon { width: var(--ui-control-sm); min-width: var(--ui-control-sm); padding: 0; }
+  button.icon.md { width: var(--ui-control-md); min-width: var(--ui-control-md); }
+  button.icon svg {
+    width: 14px; height: 14px; flex: none;
+    fill: none; stroke: currentColor; stroke-width: 1.6;
+    stroke-linecap: round; stroke-linejoin: round; pointer-events: none;
+  }
+  button.pin.on {
+    background: var(--ui-state-info-bg); background-image: none;
+    color: var(--ui-state-info-fg);
+    box-shadow: inset 0 0 0 1px var(--ui-state-info-border);
+  }
+
+  /* ── Notices and alerts ──────────────────────────────────────────── */
+  .banner {
+    padding: 10px 12px;
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-state-warning-bg);
+    box-shadow: inset 0 0 0 1px var(--ui-state-warning-border);
+    color: var(--ui-state-warning-fg);
+    font-size: var(--ui-fs-sm);
+  }
+  .banner button { margin-left: 10px; }
+  .notice {
+    padding: 10px 12px; margin-bottom: 12px;
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-bg-layer-2);
+    box-shadow: inset 0 0 0 1px var(--ui-border-muted);
+    font-size: var(--ui-fs-sm);
+  }
+  .notice.warning {
+    background: var(--ui-state-warning-bg);
+    box-shadow: inset 0 0 0 1px var(--ui-state-warning-border);
+    color: var(--ui-state-warning-fg);
+  }
+  .notice.info {
+    background: var(--ui-state-info-bg);
+    box-shadow: inset 0 0 0 1px var(--ui-state-info-border);
+    color: var(--ui-state-info-fg);
+  }
+
+  /* ── Sections, rows, tables ──────────────────────────────────────── */
+  .section {
+    border: 1px solid var(--ui-border-muted);
+    border-radius: var(--ui-radius-lg);
+    background: var(--ui-bg-layer-1);
+  }
+  .section-head {
+    position: relative; display: flex; align-items: center; gap: 8px;
+    min-height: calc(var(--ui-control-md) + 18px); padding: 8px 12px;
+    border-bottom: 1px solid var(--ui-border-muted);
+  }
+  .section-head > button { flex: none; }
+  .section-head .hint { position: static; }
+  .section-head .hint::after {
+    top: calc(100% + 4px); inset-inline-end: 12px;
+    max-width: min(320px, calc(100% - 24px));
+  }
+  .dashboard-list-head {
+    margin-top: 8px; border: 1px solid var(--ui-border-muted);
+    border-radius: var(--ui-radius-lg) var(--ui-radius-lg) 0 0;
+    background: var(--ui-bg-layer-1);
+  }
+  .dashboard-list {
+    border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0;
+  }
+  .section-title {
+    flex: 1; min-width: 0; margin: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: var(--ui-fs-sm); font-weight: var(--ui-fw-bold);
+    line-height: var(--ui-lh-compact); color: var(--ui-text-base);
+  }
+  .section-body { display: flex; flex-direction: column; }
+  .row {
+    display: flex; align-items: center; gap: 10px;
+    min-height: 44px; padding: 9px 12px;
+    border-bottom: 1px solid var(--ui-border-muted);
+  }
+  .row:last-child { border-bottom: 0; }
+  /* Sections do not clip (hints must escape), so the last row rounds itself. */
+  .section-body > .row:last-child {
+    border-bottom-left-radius: var(--ui-radius-lg);
+    border-bottom-right-radius: var(--ui-radius-lg);
+  }
+  .row:hover { background: var(--ui-overlay-hover); }
+  .row-main { flex: 1; min-width: 0; }
+  .row-name {
+    font-size: var(--ui-fs-sm); line-height: var(--ui-lh-compact);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .row-meta {
+    margin-top: 2px; color: var(--ui-text-muted); font-size: var(--ui-fs-xs);
+    font-weight: var(--ui-fw-regular); line-height: var(--ui-lh-tight);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .status-error { color: var(--ui-state-danger-fg); }
+  .row-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+  .exit-draggable { cursor: grab; user-select: none; }
+  .exit-drag-source { display: none; }
+  .exit-drag-ghost {
+    position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none;
+    opacity: .93; box-shadow: 0 10px 28px rgba(0,0,0,.55); border-radius: var(--ui-radius-lg);
+  }
+  .exit-drop-gap { border: 1.5px dashed var(--ui-border-focus); border-radius: var(--ui-radius-lg); }
+  .app-draggable { cursor: grab; user-select: none; }
+  .app-drag-source { display: none; }
+  .app-drag-ghost {
+    position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none;
+    opacity: .93; box-shadow: 0 10px 28px rgba(0,0,0,.55); border-radius: var(--ui-radius-lg);
+  }
+  .app-drop-gap { border: 1.5px dashed var(--ui-border-focus); border-radius: var(--ui-radius-lg); }
+  /* Application groups: a header row and indented members. */
+  .group-row { background: var(--ui-bg-layer-2); }
+  .group-row .row-name { display: flex; align-items: center; gap: 6px; }
+  .group-row .row-main[data-action] { cursor: pointer; }
+  .group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .group-count {
+    flex: none; padding: 0 5px; border-radius: var(--ui-radius-sm);
+    background: var(--ui-bg-base); color: var(--ui-text-muted);
+    font-size: var(--ui-fs-2xs); line-height: var(--ui-lh-tight); font-variant-numeric: tabular-nums;
+  }
+  .group-chevron[aria-expanded="true"] { color: var(--ui-brand-accent); }
+  .group-chevron[aria-expanded="true"] svg { transform: rotate(90deg); }
+  @media (prefers-reduced-motion: no-preference) {
+    .group-chevron svg { transition: transform 120ms ease; }
+  }
+  .group-state {
+    flex: none; width: 72px; text-align: right;
+    color: var(--ui-text-muted); font-size: var(--ui-fs-xs); white-space: nowrap;
+  }
+  .group-state.on { color: var(--ui-brand-orange); }
+  .group-state.mixed { color: var(--ui-brand-accent); }
+  .group-members { display: flex; flex-direction: column; margin-left: 12px; border-left: 1px solid var(--ui-border-strong); }
+  .group-members > .row { padding-left: 10px; }
+  .group-members > .row:last-child { border-bottom: 1px solid var(--ui-border-muted); }
+  /* Rare actions stay out of the way until the row is used. The reserved
+     space and keyboard focus keep the layout and tab order stable. An active
+     pin stays visible: it shows which exit is selected. */
+  button.row-action { opacity: 0; pointer-events: none; }
+  .row:hover button.row-action, .row:focus-within button.row-action,
+  button.row-action:focus-visible, button.row-action[aria-expanded="true"],
+  button.row-action.on {
+    opacity: 1; pointer-events: auto;
+  }
+  .app-row-menu {
+    position: fixed; inset: auto; margin: 0; min-width: 144px; padding: 4px;
+    background: var(--ui-bg-layer-2); color: var(--ui-text-base);
+    border: 1px solid var(--ui-border-muted); border-radius: var(--ui-radius-md);
+    box-shadow: var(--ui-shadow-floating);
+  }
+  .app-row-menu > button {
+    display: flex; width: 100%; justify-content: flex-start;
+  }

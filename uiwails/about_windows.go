@@ -39,8 +39,7 @@ func showAbout(app *application.App) {
 }
 
 func (host *dashboardHost) handleAboutOpen(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		w.WriteHeader(http.StatusMethodNotAllowed)
+	if !requireMethod(w, r, http.MethodPost) {
 		return
 	}
 	showAbout(host.app)
@@ -93,8 +92,7 @@ func (host *dashboardHost) checkStartupUpdate(ctx context.Context) {
 }
 
 func (host *dashboardHost) handleAbout(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		w.WriteHeader(http.StatusMethodNotAllowed)
+	if !requireMethod(w, r, http.MethodGet) {
 		return
 	}
 	host.mu.Lock()
@@ -119,8 +117,7 @@ func (host *dashboardHost) handleAbout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (host *dashboardHost) handleAboutUpdate(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		w.WriteHeader(http.StatusMethodNotAllowed)
+	if !requireMethod(w, r, http.MethodGet) {
 		return
 	}
 	update, err := host.checkUpdate(r.Context())
@@ -157,6 +154,10 @@ func (host *dashboardHost) handleAboutRelease(w http.ResponseWriter, r *http.Req
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func writeUpdateBusy(w http.ResponseWriter) {
+	http.Error(w, ktext("An update is already in progress.", "Обновление уже выполняется."), http.StatusConflict)
 }
 
 // installPhase describes a background MSI download for the About window.
@@ -220,13 +221,13 @@ func (host *dashboardHost) handleAboutInstall(w http.ResponseWriter, r *http.Req
 	host.installMu.Lock()
 	defer host.installMu.Unlock()
 	if host.installerBusy.Load() {
-		http.Error(w, ktext("An update is already in progress.", "Обновление уже выполняется."), http.StatusConflict)
+		writeUpdateBusy(w)
 		return
 	}
 	if job := host.installJob; job != nil {
 		switch {
 		case job.phase == installDownloading:
-			http.Error(w, ktext("An update is already in progress.", "Обновление уже выполняется."), http.StatusConflict)
+			writeUpdateBusy(w)
 			return
 		case job.phase == installReady && job.tag == body.Tag:
 			w.WriteHeader(http.StatusNoContent)
@@ -298,8 +299,7 @@ func (host *dashboardHost) stopInstall() {
 }
 
 func (host *dashboardHost) handleAboutInstallState(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		w.WriteHeader(http.StatusMethodNotAllowed)
+	if !requireMethod(w, r, http.MethodGet) {
 		return
 	}
 	host.installMu.Lock()
@@ -347,7 +347,7 @@ func (host *dashboardHost) handleAboutInstallRun(w http.ResponseWriter, r *http.
 	host.installMu.Lock()
 	if host.installerBusy.Load() {
 		host.installMu.Unlock()
-		http.Error(w, ktext("An update is already in progress.", "Обновление уже выполняется."), http.StatusConflict)
+		writeUpdateBusy(w)
 		return
 	}
 	job := host.installJob

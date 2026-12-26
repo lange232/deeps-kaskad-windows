@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
@@ -52,5 +53,30 @@ func TestReconciledRoutesMatchConfigOrder(t *testing.T) {
 	}
 	if !slices.Equal(currentRoutes, expectedRoutes) {
 		t.Fatalf("in-sync routes compare differently: %v vs %v", currentRoutes, expectedRoutes)
+	}
+}
+
+func TestSubnetApplyOutcomeRetriesReconnectWithoutRewriting(t *testing.T) {
+	failure := errors.New("vpn did not start")
+	for _, tc := range []struct {
+		name                      string
+		planChanged, reconnect    bool
+		saved                     bool
+		err                       error
+		pending, reconnectPending bool
+	}{
+		{"saved reconnect failed", true, true, true, failure, false, true},
+		{"local save failed", true, true, false, failure, true, false},
+		{"no plan change reconnect failed", false, true, false, failure, true, true},
+		{"settings save failed", false, false, false, failure, true, false},
+		{"success", true, true, true, nil, false, false},
+		{"server only success", false, false, false, nil, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pending, reconnectPending := SubnetApplyOutcome(tc.planChanged, tc.reconnect, tc.saved, tc.err)
+			if pending != tc.pending || reconnectPending != tc.reconnectPending {
+				t.Fatalf("outcome = (%v, %v), want (%v, %v)", pending, reconnectPending, tc.pending, tc.reconnectPending)
+			}
+		})
 	}
 }

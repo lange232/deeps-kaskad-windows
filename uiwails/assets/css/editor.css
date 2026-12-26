@@ -1,0 +1,68 @@
+  /* ── Config editor ───────────────────────────────────────────────── */
+  .tunnel-editor-page .window-header, .tunnel-editor-page .shell { display: none; }
+  .tunnel-editor-window {
+    display: grid; grid-template-rows: minmax(0, 1fr) auto; flex: 1; min-height: 0;
+  }
+  .tunnel-editor-fields {
+    display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 10px;
+    min-width: 0; padding: 14px 16px 16px;
+  }
+  .tunnel-editor-identity {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 12px;
+  }
+  .tunnel-editor-identity .field { min-width: 0; gap: 6px; margin: 0; }
+  .tunnel-editor-identity input { min-width: 0; width: 100%; }
+  #tunnelEditorPublicKey { font-family: var(--ui-font-mono); font-size: var(--ui-fs-xs); }
+  @media (max-width: 540px) {
+    .tunnel-editor-identity { grid-template-columns: minmax(0, 96px) minmax(0, 1fr); }
+  }
+  #tunnelEditorTabs .subtab:focus-visible { outline-offset: -2px; }
+  .tunnel-editor-panels { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+  .tunnel-editor-panel { grid-area: 1 / 1; min-width: 0; min-height: 0; }
+  /* Keep the inactive panel laid out so its scroll position survives a tab switch. */
+  .tunnel-editor-panel[inert] { visibility: hidden; }
+  .tunnel-editor-routing { padding: 0 4px 4px 2px; overflow: auto; scrollbar-gutter: stable; }
+  .tunnel-editor-routing .check input { flex: none; }
+  .tunnel-editor-routing .app-list { max-height: none; overflow: visible; }
+  .tunnel-editor-routing .editor-routing-note { margin: 2px 0; white-space: normal; }
+  #tunnelEditorAddApp { margin: 6px 0 4px; }
+  .tunnel-editor-apps-title {
+    margin: 10px 0 2px; font-size: var(--ui-fs-sm); font-weight: var(--ui-fw-medium);
+  }
+  .tunnel-editor-window .dialog-foot {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center; background: var(--ui-bg-layer-1);
+  }
+  .tunnel-editor-status {
+    height: calc(2 * var(--ui-lh-tight)); margin: 0 4px 0 0; overflow: auto;
+    overflow-wrap: anywhere; scrollbar-gutter: stable;
+    font-size: var(--ui-fs-xs); line-height: var(--ui-lh-tight);
+  }
+  .tunnel-editor-status.failed { color: var(--ui-state-danger-fg); }
+  .editor-wrap {
+    position: relative;
+    border-radius: var(--ui-radius-md);
+    background: var(--ui-bg-base);
+    box-shadow: var(--ui-shadow-input);
+  }
+  .editor-wrap:focus-within { outline: 1px solid var(--ui-border-focus); outline-offset: -1px; box-shadow: none; }
+  .editor-wrap pre.highlight {
+    position: absolute; inset: 0; margin: 0; padding: 8px; overflow: hidden;
+    pointer-events: none; white-space: pre; tab-size: 4;
+    font-family: var(--ui-font-mono); font-size: 12px; line-height: 1.45;
+    color: var(--ui-text-base);
+  }
+  .editor-wrap textarea {
+    display: block; position: relative; padding: 8px; min-height: 0;
+    height: 100%; resize: none; white-space: pre; overflow-wrap: normal; scrollbar-gutter: stable;
+    background: transparent; color: transparent; caret-color: var(--ui-text-base);
+    font-family: var(--ui-font-mono); font-size: 12px; line-height: 1.45;
+    tab-size: 4; box-shadow: none; border-radius: 0;
+  }
+  .editor-wrap textarea:focus { outline: none; }
+  .editor-wrap textarea::selection { background: color-mix(in srgb, var(--ui-bg-accent) 35%, transparent); }
+  .hl-comment { color: var(--ui-text-faint); }
+  .hl-section { color: var(--ui-text-accent); font-weight: 400; }
+  .hl-key { color: var(--ui-blue-300); }
+  .hl-value { color: var(--ui-state-success-fg); }
+

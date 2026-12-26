@@ -9,13 +9,10 @@ import (
 	"net/http"
 	"os"
 	"slices"
-	"strings"
 	"time"
 
 	"deepskaskad/windows/kaskad"
 	"deepskaskad/windows/uiwails/dashboard"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type deviceView struct {
@@ -139,7 +136,7 @@ func (host *dashboardHost) handleDeviceExits(w http.ResponseWriter, r *http.Requ
 	defer cancel()
 	exits, err := client.Exits(ctx, body.ID)
 	if err != nil {
-		http.Error(w, localizeProblem(err).Message, http.StatusBadGateway)
+		writeProblem(w, err, http.StatusBadGateway)
 		return
 	}
 	writeJSON(w, dashboard.BuildExits(kaskad.NewExitDraft(exits), false))
@@ -163,7 +160,7 @@ func (host *dashboardHost) handleDeviceExitOrder(w http.ResponseWriter, r *http.
 		return
 	case host.busy != "":
 		host.mu.Unlock()
-		http.Error(w, ktext("Wait for the current operation to finish.", "Дождитесь завершения текущей операции."), http.StatusConflict)
+		writeProblem(w, errOperationBusy(), http.StatusConflict)
 		return
 	case host.own.ID == body.ID && host.exits.Dirty():
 		host.mu.Unlock()
@@ -171,7 +168,7 @@ func (host *dashboardHost) handleDeviceExitOrder(w http.ResponseWriter, r *http.
 			"Сначала примените изменения выходов этого ПК на главной."), http.StatusConflict)
 		return
 	}
-	host.busy = "device-exits"
+	host.busy = opDeviceExits
 	host.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
@@ -193,7 +190,7 @@ func (host *dashboardHost) handleDeviceExitOrder(w http.ResponseWriter, r *http.
 		http.Error(w, ktext("The exit list or order changed on the panel. Reopen this editor to load it.",
 			"Список или порядок выходов на панели изменился. Откройте редактор заново."), http.StatusConflict)
 	case err != nil:
-		http.Error(w, localizeProblem(err).Message, http.StatusBadGateway)
+		writeProblem(w, err, http.StatusBadGateway)
 	default:
 		writeState(w, host)
 	}
@@ -363,42 +360,6 @@ func (host *dashboardHost) handleDevicesExport(w http.ResponseWriter, r *http.Re
 	}
 	host.mu.Unlock()
 	writeJSON(w, host.devicesSnapshot())
-}
-
-func (host *dashboardHost) pickConfTarget(name string) (string, error) {
-	filename := "deeps-kaskad.conf"
-	clean := strings.Map(func(r rune) rune {
-		if strings.ContainsRune(`<>:"/\|?*`, r) {
-			return '-'
-		}
-		return r
-	}, strings.TrimSpace(name))
-	if clean != "" {
-		filename = clean + ".conf"
-	}
-	options := &application.SaveFileDialogOptions{
-		Title:    ktext("Export the device configuration", "Экспорт конфигурации устройства"),
-		Filename: filename,
-		Filters: []application.FileFilter{{
-			DisplayName: ktext("Configuration files (*.conf)", "Файлы конфигурации (*.conf)"),
-			Pattern:     "*.conf",
-		}},
-	}
-	if window := host.window(); window != nil {
-		options.Window = window
-	}
-	dialog := host.app.Dialog.SaveFileWithOptions(options)
-	path, err := dialog.PromptForSingleSelection()
-	if dialogCancelled(err) {
-		return "", nil
-	}
-	if err != nil || path == "" {
-		return "", err
-	}
-	if !strings.HasSuffix(strings.ToLower(path), ".conf") {
-		path += ".conf"
-	}
-	return path, nil
 }
 
 func (host *dashboardHost) setDeviceError(client *kaskad.Client, err error) {

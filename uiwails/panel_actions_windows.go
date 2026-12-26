@@ -40,11 +40,10 @@ func (host *dashboardHost) handlePanelSignIn(w http.ResponseWriter, r *http.Requ
 	host.mu.Lock()
 	if host.busy != "" {
 		host.mu.Unlock()
-		writeProblem(w, errors.New(ktext("Wait for the current operation to finish.",
-			"Дождитесь завершения текущей операции.")), http.StatusConflict)
+		writeProblem(w, errOperationBusy(), http.StatusConflict)
 		return
 	}
-	host.busy = "signin"
+	host.busy = opSignIn
 	host.problems = nil
 	host.mu.Unlock()
 
@@ -76,6 +75,7 @@ func (host *dashboardHost) handlePanelSignIn(w http.ResponseWriter, r *http.Requ
 		settings.OwnTunnelName, settings.OwnTunnelKey = "", ""
 		settings.RouteConfigID, settings.RouteOriginalIP = 0, nil
 		settings.SubnetRouteConfigID, settings.SubnetManagedRoutes = 0, nil
+		settings.PendingSubnetRoutes = nil
 		settings.RouteSelection = kaskad.RouteSelection{}
 	}
 	settings.Server, settings.Email = client.Server(), session.Email
@@ -83,7 +83,6 @@ func (host *dashboardHost) handlePanelSignIn(w http.ResponseWriter, r *http.Requ
 	settings.MainTunnelSource = "panel"
 	saveErr := settings.Save()
 	host.settings = settings
-	host.client = authenticated
 	host.account = session.Account
 	host.own = settings.OwnConfig
 	host.catalog, host.catalogETag = loadCachedCatalog(settings)
@@ -92,9 +91,10 @@ func (host *dashboardHost) handlePanelSignIn(w http.ResponseWriter, r *http.Requ
 	clear(host.primaryViews)
 	host.primaryRevision++
 	host.primaryLoading = host.primaryName() != "" || host.primaryKey() != ""
-	host.exitsLoaded, host.subnetsLoaded, host.subnetsPending = false, false, false
+	host.exitsLoaded, host.subnetsLoaded, host.subnetsPending, host.subnetReconnectPending = false, false, false, false
 	host.devicesErr, host.devicesRefreshErr = nil, nil
-	host.busy = "setup"
+	host.setPanelClientLocked(authenticated)
+	host.busy = opSetup
 	host.mu.Unlock()
 	if saveErr != nil {
 		host.finishPanelOperation(saveErr)
@@ -124,7 +124,7 @@ func (host *dashboardHost) handlePanelSignOut(w http.ResponseWriter, r *http.Req
 		writeState(w, host)
 		return
 	}
-	host.busy = "signout"
+	host.busy = opSignOut
 	host.problems = nil
 	host.mu.Unlock()
 
@@ -142,15 +142,15 @@ func (host *dashboardHost) handlePanelSignOut(w http.ResponseWriter, r *http.Req
 		settings.Token, settings.ExpiresAt = "", 0
 		saveErr := settings.Save()
 		host.settings = settings
-		host.client = nil
 		host.account = kaskad.Account{}
 		host.own = settings.OwnConfig
 		host.primaryView = primaryView{}
 		clear(host.primaryViews)
 		host.primaryRevision++
 		host.primaryLoading = host.primaryName() != "" || host.primaryKey() != ""
-		host.exitsLoaded, host.subnetsLoaded, host.subnetsPending = false, false, false
+		host.exitsLoaded, host.subnetsLoaded, host.subnetsPending, host.subnetReconnectPending = false, false, false, false
 		host.devicesErr, host.devicesRefreshErr = nil, nil
+		host.setPanelClientLocked(nil)
 		host.busy = ""
 		host.mu.Unlock()
 
@@ -176,7 +176,7 @@ func (host *dashboardHost) handlePanelSetup(w http.ResponseWriter, r *http.Reque
 		writeState(w, host)
 		return
 	}
-	host.busy = "setup"
+	host.busy = opSetup
 	host.problems = nil
 	host.mu.Unlock()
 

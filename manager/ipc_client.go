@@ -329,10 +329,6 @@ func IPCClientGlobalState() (tunnelState TunnelState, err error) {
 	return
 }
 
-func IPCClientNewTunnel(conf *conf.Config) (tunnel Tunnel, err error) {
-	return ipcClientCreateTunnel(conf, CreateMethodType)
-}
-
 func IPCClientImportNewTunnel(conf *conf.Config) (tunnel Tunnel, err error) {
 	return ipcClientCreateTunnel(conf, CreateWithoutOverwriteMethodType)
 }

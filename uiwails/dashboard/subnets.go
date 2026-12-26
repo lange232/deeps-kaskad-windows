@@ -58,3 +58,15 @@ func PlanSubnets(input SubnetPlanInput) (SubnetPlan, error) {
 		Changed: !slices.Equal(before, routes) || !slices.Equal(input.CurrentShared, input.Desired),
 	}, nil
 }
+
+// SubnetApplyOutcome decides which follow-up work remains after a subnet apply.
+// A saved local change whose reconnect failed only needs the connection
+// resumed; a failed local save needs the full local apply retried.
+func SubnetApplyOutcome(planChanged, reconnect, saved bool, localErr error) (pending, reconnectPending bool) {
+	if localErr == nil {
+		return false, false
+	}
+	pending = !saved
+	reconnectPending = reconnect && (!planChanged || saved)
+	return pending, reconnectPending
+}

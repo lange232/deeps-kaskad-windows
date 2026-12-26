@@ -28,6 +28,7 @@ type Settings struct {
 	RouteOriginalIP     []string
 	SubnetRouteConfigID int
 	SubnetManagedRoutes []string
+	PendingSubnetRoutes *SubnetRouteUpdate `json:",omitempty"`
 	// OwnTunnelName is the last local profile name matched to this PC's
 	// panel configuration, so a renamed tunnel is still found.
 	OwnTunnelName string
@@ -42,6 +43,16 @@ type Settings struct {
 	// where a public certificate names only the domain, so the pinned key is
 	// the trust anchor once the tunnel has authenticated the server.
 	PanelPins map[string]string
+}
+
+// SubnetRouteUpdate records the intended ownership before the service writes
+// the profile. Only a matching profile can adopt the new ownership on retry.
+type SubnetRouteUpdate struct {
+	ConfigID int
+	Key      string
+	Routes   []string
+	Shared   []string
+	Owned    []string
 }
 
 // MatchesOwnTunnel requires a verified key even when the name is unchanged.

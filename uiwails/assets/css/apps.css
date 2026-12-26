@@ -1,0 +1,21 @@
+  /* ── Apps and pickers ────────────────────────────────────────────── */
+  .app-icon { flex: none; border-radius: 3px; }
+  .app-list .app-icon { margin-right: 2px; }
+  .app-list {
+    margin: 10px 0 0; max-height: 46vh; overflow: auto;
+    border: 1px solid var(--ui-border-muted);
+    border-radius: var(--ui-radius-md);
+  }
+  .app-item {
+    display: flex; gap: 10px; align-items: center;
+    padding: 7px 10px; border-bottom: 1px solid var(--ui-border-muted);
+    font-size: var(--ui-fs-sm); cursor: default;
+  }
+  .app-item:last-child { border-bottom: 0; }
+  .app-item:hover { background: var(--ui-overlay-hover); }
+  .app-item.selected { background: var(--ui-bg-layer-2); box-shadow: inset 2px 0 var(--ui-brand-accent); }
+  .app-item .row-name, .app-item .row-meta { display: block; }
+  .app-empty { padding: 12px; color: var(--ui-text-faint); }
+  .route-icon { width: 20px; height: 20px; object-fit: contain; flex: none; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+

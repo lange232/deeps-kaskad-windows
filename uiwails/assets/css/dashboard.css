@@ -1,0 +1,91 @@
+  .hero {
+    position: relative;
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--ui-border-muted);
+    border-radius: var(--ui-radius-lg);
+    background: var(--ui-bg-layer-1);
+  }
+  .hero-summary { min-width: 0; }
+  /* Scrolled down: keep the tunnel and its controls in one row. */
+  .hero.compact {
+    align-items: center; gap: 12px; padding: 8px 14px;
+    box-shadow: 0 6px 16px 0 var(--ui-a-dark-30);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .hero { transition: box-shadow 180ms ease-out; }
+  }
+  .hero.compact .hero-summary {
+    display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0;
+  }
+  .hero.compact .hero-identity { flex: 1; min-width: 0; }
+  .hero.compact .hero-details { display: contents; }
+  .hero.compact h1 {
+    margin: 0;
+    font-size: var(--ui-fs-md); line-height: var(--ui-lh-compact);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .hero.compact .status { margin: 0; flex: none; }
+  .hero.compact .status .dot, .hero.compact .status .status-main { display: none; }
+  .hero.compact .meta { display: none; }
+  .hero.compact .hero-traffic { display: none; }
+  .hero.compact .hero-actions { min-width: 0; flex-direction: row; align-items: center; }
+  h1 { font-size: var(--ui-fs-xl); line-height: 1.2; font-weight: var(--ui-fw-bold); letter-spacing: -0.02em; margin: 0 0 8px; }
+  /* Shared hero elements keep their compact size when expanded. */
+  .hero h1 { margin: 0 0 6px; font-size: var(--ui-fs-md); line-height: var(--ui-lh-compact); }
+  .hero-details .meta:empty { display: none; }
+  .primary-notice {
+    position: absolute; z-index: 6; inset-block-start: calc(100% + 6px); inset-inline-start: 0;
+    display: flex; align-items: flex-start; gap: 8px; max-inline-size: min(100%, 360px);
+    padding: 6px 6px 6px 10px; border: 1px solid var(--ui-border-strong);
+    border-radius: var(--ui-radius-md); background: var(--ui-bg-layer-2);
+    box-shadow: var(--ui-shadow-floating);
+  }
+  .primary-notice-text {
+    min-width: 0; max-height: 96px; padding-block: 4px; overflow: auto;
+    overflow-wrap: anywhere; font-size: var(--ui-fs-sm);
+  }
+  .status { display: flex; align-items: center; gap: 8px; }
+  .status-main { font-size: var(--ui-fs-sm); font-weight: var(--ui-fw-medium); }
+  #statusText { min-inline-size: 19ch; }
+  .meta { color: var(--ui-text-muted); font-size: var(--ui-fs-xs); margin-top: 4px; }
+  .note { color: var(--ui-text-accent); font-size: var(--ui-fs-xs); margin-top: 6px; }
+  .hero-actions { display: flex; flex-direction: column; gap: 8px; min-width: 200px; }
+  .hero-traffic { display: grid; width: 200px; }
+  .hero-traffic > * { grid-area: 1 / 1; min-width: 0; }
+  .hero-traffic-busy {
+    display: grid; place-items: center;
+    background: var(--ui-bg-layer-1);
+    color: var(--ui-text-muted); font-size: var(--ui-fs-xs);
+    pointer-events: none;
+  }
+  .hero-traffic svg { display: block; width: 100%; height: auto; overflow: hidden; }
+  .traffic-area { fill-opacity: 0.5; }
+  .traffic-area--down { fill: var(--ui-state-info-fg); }
+  .traffic-area--up { fill: var(--ui-state-success-fg); }
+  .hero-traffic .traffic-line { stroke-linecap: round; vector-effect: non-scaling-stroke; }
+  @media (prefers-reduced-motion: no-preference) {
+    .hero-traffic circle { display: none; }
+  }
+  .hero-traffic .row-meta { margin: 0; }
+  .hero-traffic .rates {
+    display: grid; grid-template-columns: minmax(0, 1fr) 10ch;
+    grid-auto-rows: 15px; column-gap: 4px;
+    color: var(--ui-text-muted); font-size: var(--ui-fs-2xs); line-height: 15px;
+    font-variant-numeric: tabular-nums;
+  }
+  .hero-traffic .rate-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hero-traffic .rate-value { text-align: right; white-space: nowrap; }
+  #connectBtn { height: 32px; padding: 0 14px; font-size: var(--ui-fs-sm); }
+  #connectBtn:not(.primary) { background-color: var(--ui-bg-contrast); }
+
+  .dot {
+    display: inline-block; vertical-align: middle; flex: none;
+    width: 6px; height: 6px; border-radius: var(--ui-radius-full);
+    background: var(--ui-state-offline-fg);
+  }
+  .dot.on { background: var(--ui-state-success-fg); }
+  .dot.progress { background: var(--ui-state-progress-fg); }
+  .dot.warn { background: var(--ui-state-warning-fg); }
+  .dot.down { background: var(--ui-state-danger-fg); }
+

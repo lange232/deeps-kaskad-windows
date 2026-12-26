@@ -1,0 +1,21 @@
+  /* ── Section tabs ────────────────────────────────────────────────── */
+  .subtabs {
+    display: flex; align-items: stretch; gap: 2px;
+    border-bottom: 1px solid var(--ui-border-muted); overflow-x: auto;
+  }
+  .subtabs::-webkit-scrollbar { display: none; }
+  .subtab {
+    position: relative; height: 36px; padding: 0 10px;
+    border: 0; border-radius: 0; background: transparent; box-shadow: none;
+    color: var(--ui-text-muted);
+    font-size: var(--ui-fs-sm); font-weight: var(--ui-fw-medium);
+  }
+  .subtab:hover:not(.active) { background-image: none; color: var(--ui-text-base); }
+  .subtab.active { color: var(--ui-text-base); background: transparent; }
+  .subtab.active::after {
+    content: ""; position: absolute; left: 6px; right: 6px; bottom: 0;
+    height: 1px; background: var(--ui-text-base);
+  }
+  #dashboardTabs .subtab { flex: 0 0 auto; white-space: nowrap; }
+  #dashboardTabs .subtab:focus-visible { outline-offset: -2px; }
+

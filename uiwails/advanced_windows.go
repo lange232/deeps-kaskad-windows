@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"deepskaskad/windows/installer/app-vpn-driver"
 	"deepskaskad/windows/kaskad"
 	"deepskaskad/windows/manager"
 	"deepskaskad/windows/uiwails/dashboard"
@@ -63,60 +62,4 @@ func endpointString(endpoint conf.Endpoint) string {
 		return endpoint.Host
 	}
 	return net.JoinHostPort(endpoint.Host, strconv.Itoa(int(endpoint.Port)))
-}
-
-// driverStatusLocked builds the test-driver status. Reading the certificate
-// stores is not free, so the answer is cached briefly; a running setup bypasses
-// the cache to show the "Configuring…" notice.
-func (host *dashboardHost) driverStatusLocked() dashboard.DriverStatus {
-	if host.busy != "driver" && time.Since(host.driverChecked) < 15*time.Second {
-		return host.driverStatus
-	}
-
-	status := appvpndriver.ReadStatus()
-	disabling := (status.DisablePending || host.driverDisablePending) && (!status.TestModeKnown || status.TestMode)
-	enabling := status.EnablePending && (!status.TestModeKnown || !status.TestMode)
-
-	view := dashboard.DriverStatus{
-		SecureBoot: status.SecureBoot,
-	}
-	switch {
-	case status.CertificateInstalled:
-		view.Certificate = "installed"
-	case status.CertificatePresent:
-		view.Certificate = "partial"
-	case status.CertificateKnown:
-		view.Certificate = "missing"
-	default:
-		view.Certificate = "unknown"
-	}
-	switch {
-	case disabling:
-		view.TestMode = "willDisable"
-	case enabling:
-		view.TestMode = "willEnable"
-	case status.TestMode:
-		view.TestMode = "active"
-	case status.TestModeKnown:
-		view.TestMode = "off"
-	default:
-		view.TestMode = "unknown"
-	}
-
-	legacySetup := status.CertificatePresent || status.EnablePending
-	view.CanRollback = host.isAdmin && host.busy == "" && legacySetup
-	switch {
-	case host.busy == "driver":
-		view.Notice = ktext("Configuring…", "Выполняется настройка…")
-	case disabling:
-		view.Notice = ktext("Restart Windows to apply the change.",
-			"Перезагрузите Windows, чтобы применить настройку.")
-	case legacySetup && !host.isAdmin:
-		view.Notice = ktext("Administrator rights are required to undo the old setup.",
-			"Для отмены прежней настройки нужны права администратора.")
-	}
-
-	host.driverStatus = view
-	host.driverChecked = time.Now()
-	return view
 }

@@ -14,6 +14,7 @@ import (
 	"deepskaskad/windows/icon"
 	"deepskaskad/windows/l18n"
 	"deepskaskad/windows/manager"
+	"deepskaskad/windows/uiwails/dashboard"
 	"deepskaskad/windows/version"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -374,30 +375,37 @@ func (tray *trayController) togglePrimary() {
 	if host.local != nil {
 		name = host.local.Name
 	}
-	if name == "" || host.busy != "" {
+	key := host.primaryKey()
+	if name == "" || key == "" || host.busy != "" {
 		host.mu.Unlock()
 		tray.refresh()
 		return
 	}
-	host.busy = "tunnel"
-	host.problems = nil
-	host.mu.Unlock()
 
-	go func() {
-		err := host.toggleTunnel(context.Background(), name)
-		host.mu.Lock()
-		host.busy = ""
-		host.mu.Unlock()
+	resolver := func(context.Context) (tunnelChange, bool, error) {
+		target, err := lookupNamedTunnel(name)
+		if err != nil {
+			return tunnelChange{}, false, err
+		}
+		if target.key != key {
+			return tunnelChange{}, false, manager.ErrProfileIdentity
+		}
+		if target.state != manager.TunnelStarted && target.state != manager.TunnelStopped {
+			return tunnelChange{}, false, manager.ErrTunnelChanging
+		}
+		start := target.state == manager.TunnelStopped
+		return resolveTunnelChange(target.tunnel, target.key, target.state, start, func() *dashboard.Profile {
+			return storedTunnelProfile(&target.tunnel)
+		})
+	}
+	host.launchTunnelChangeLocked(resolver, false, func(err error) {
 		if err != nil {
 			tray.logger.Warn("cannot toggle the primary tunnel", "tunnel", name, "error", err)
 		} else {
 			tray.logger.Info("toggled the primary tunnel from the tray", "tunnel", name)
 		}
-		host.refreshLocal()
-		if err != nil {
-			host.setProblem(localizeProblem(err))
-		}
 		tray.refresh()
-	}()
+	})
+	host.mu.Unlock()
 	tray.refresh()
 }

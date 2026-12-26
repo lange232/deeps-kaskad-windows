@@ -11,6 +11,7 @@
 
 # Misc
 /AGENTS.md
+/todo.md
 /docs/build-msi.md
 /docs/test-vm.md
 /locales/*/out.gotext.json

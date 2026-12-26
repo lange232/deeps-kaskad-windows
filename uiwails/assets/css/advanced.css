@@ -1,0 +1,27 @@
+  /* ── Advanced layout ─────────────────────────────────────────────── */
+  .advanced-toolbar { display: flex; align-items: center; flex-shrink: 0; gap: 8px; }
+  .advanced-toolbar > .subtabs { flex: 1; min-width: 0; }
+  .advanced-toolbar .subtab { flex: none; white-space: nowrap; }
+  #setupBtn[inert] { display: none; }
+  .adv-details { padding: 12px 14px; min-width: 0; }
+  .detail-grid { display: grid; grid-template-columns: 104px 1fr; gap: 6px 10px; font-size: var(--ui-fs-sm); }
+  .detail-grid dt { color: var(--ui-text-muted); }
+  .detail-grid dd { margin: 0; overflow-wrap: anywhere; }
+  .detail-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 14px; }
+  .detail-actions [data-action="advanced-connect"] { min-inline-size: 18ch; }
+  #advDriverBody { padding: 12px; gap: 4px; }
+  #advDriverBody .detail-actions { margin-top: 10px; }
+  #advLog {
+    display: flex; flex-direction: column; flex: 1 1 0; min-height: 0;
+  }
+  #advLog > .section-head { flex-shrink: 0; }
+  .log {
+    margin: 0; padding: 12px 14px;
+    border-bottom-left-radius: var(--ui-radius-lg);
+    border-bottom-right-radius: var(--ui-radius-lg);
+    flex: 1 1 auto; min-height: 0;
+    overflow: auto; background: var(--ui-bg-deep); color: var(--ui-text-muted);
+    font: 12px/1.45 var(--ui-font-mono);
+    white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+  }
+

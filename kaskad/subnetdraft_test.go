@@ -51,3 +51,42 @@ func TestSubnetDraftCanApplyEmptySelection(t *testing.T) {
 		t.Fatal("applying the selection should send one write and leave no unsaved changes")
 	}
 }
+
+func TestSubnetDraftCommitSelectionKeepsConfirmedChoice(t *testing.T) {
+	var d SubnetDraft
+	d.Refresh([]Subnet{
+		{ID: 1, Name: "office", Routes: "10.0.0.0/24", Enabled: true},
+		{ID: 2, Name: "lab", Routes: "10.1.0.0/24", Enabled: false},
+	})
+	d.Toggle(d.Rows[1])
+	confirmed := d.SelectedRows()
+
+	// A refresh and a newer switch arrive while the confirmed apply is in
+	// flight. Only the confirmed rows are committed.
+	d.Refresh([]Subnet{
+		{ID: 1, Name: "office", Routes: "10.0.0.0/24", Enabled: true},
+		{ID: 2, Name: "lab", Routes: "10.1.0.0/24", Enabled: false},
+		{ID: 3, Name: "new", Routes: "10.2.0.0/24", Enabled: false},
+	})
+	d.Toggle(d.Rows[0])
+	d.CommitSelection(confirmed)
+
+	if d.Dirty() {
+		t.Fatalf("confirmed rows stayed dirty: IDs=%v changes=%v", d.IDs(), d.changes)
+	}
+	if !slices.Equal(d.IDs(), []int{1, 2}) {
+		t.Fatalf("committed IDs = %v, want confirmed [1 2]", d.IDs())
+	}
+	if !SameSubnetSelection(confirmed, []Subnet{
+		{ID: 2, Routes: "10.1.0.0/24", Enabled: true},
+		{ID: 1, Routes: "10.0.0.0/24", Enabled: true},
+	}) {
+		t.Fatal("same selection in another row order was rejected")
+	}
+	if SameSubnetSelection(confirmed, []Subnet{
+		{ID: 1, Routes: "10.0.0.0/24", Enabled: true},
+		{ID: 2, Routes: "10.1.0.0/24", Enabled: false},
+	}) {
+		t.Fatal("changed switch state was accepted as the confirmed selection")
+	}
+}

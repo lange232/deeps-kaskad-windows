@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"deepskaskad/windows/kaskad"
+	"deepskaskad/windows/manager"
 )
 
 // requestPanelRefresh starts one background refresh at a time. All panel I/O
@@ -98,7 +99,8 @@ func (host *dashboardHost) refreshPanel(forceCatalog bool) {
 			current.OwnConfig = kaskad.Config{}
 			current.OwnTunnelName, current.OwnTunnelKey = "", ""
 			current.RouteConfigID, current.RouteOriginalIP = 0, nil
-			current.SubnetRouteConfigID, current.SubnetManagedRoutes = 0, nil
+				current.SubnetRouteConfigID, current.SubnetManagedRoutes = 0, nil
+				current.PendingSubnetRoutes = nil
 			current.RouteSelection = kaskad.RouteSelection{}
 			changed = true
 		}
@@ -106,6 +108,7 @@ func (host *dashboardHost) refreshPanel(forceCatalog bool) {
 		// A different panel configuration replaces every saved selection.
 		current.RouteConfigID, current.RouteOriginalIP = 0, nil
 		current.SubnetRouteConfigID, current.SubnetManagedRoutes = 0, nil
+		current.PendingSubnetRoutes = nil
 		current.RouteSelection = kaskad.RouteSelection{}
 		current.OwnConfig = own
 		changed = true
@@ -125,6 +128,7 @@ func (host *dashboardHost) refreshPanel(forceCatalog bool) {
 	if ownChanged {
 		host.exits = kaskad.ExitDraft{}
 		host.exitsLoaded = false
+		host.subnetReconnectPending = false
 	}
 
 	// A refresh that started before the order was saved can carry the old order.
@@ -139,7 +143,9 @@ func (host *dashboardHost) refreshPanel(forceCatalog bool) {
 		if subnetsErr == nil {
 			host.subnets.Refresh(subnets)
 			host.subnetsLoaded = own.ID > 0
-			host.subnetsErr = nil
+			if !host.subnetReconnectPending && host.settings.PendingSubnetRoutes == nil {
+				host.subnetsErr = nil
+			}
 		} else {
 			host.subnetsErr = subnetsErr
 		}
@@ -163,6 +169,7 @@ func (host *dashboardHost) refreshPanel(forceCatalog bool) {
 	if host.profile != nil {
 		host.syncDraftsLocked(host.profileID)
 	}
+	host.syncPanelRouteLocked()
 }
 
 // refreshCatalog fetches the preset catalogue with a conditional request.
@@ -203,7 +210,7 @@ func (host *dashboardHost) panelFailed(client *kaskad.Client, accountRevision ui
 	var failure *kaskad.HTTPError
 	if errors.As(err, &failure) && failure.Status == 401 {
 		host.settings.Token, host.settings.ExpiresAt = "", 0
-		host.client = nil
+		host.setPanelClientLocked(nil)
 		host.panelErr = nil
 		_ = host.settings.Save()
 	}
@@ -223,4 +230,80 @@ func ownConfigFor(account kaskad.Account, device string, previousID int) kaskad.
 		}
 	}
 	return kaskad.Config{}
+}
+
+// syncPanelRouteLocked points the panel client at the in-tunnel address while
+// this PC's panel profile is connected. The choice follows that profile, not
+// the tunnel currently selected as primary: another tunnel can be in focus
+// while the panel profile keeps running. Session, profile and tunnel-state
+// handlers call it after changing their state, so snapshots stay read-only.
+func (host *dashboardHost) syncPanelRouteLocked() {
+	client := host.client
+	if client == nil {
+		return
+	}
+	gateway := ""
+	if host.own.ID > 0 && host.tunnelStates[strings.ToLower(host.settings.OwnTunnelName)] == manager.TunnelStarted {
+		for name, key := range host.tunnelKeys {
+			if host.settings.MatchesOwnTunnel(name, key) {
+				gateway = strings.TrimSpace(host.own.Gateway)
+				break
+			}
+		}
+	}
+	if gateway == "" {
+		host.clearPanelRouteLocked(client)
+		return
+	}
+	if !host.panelRouteUp {
+		// A fresh connection means the gateway route may work again.
+		client.ResetTunnel()
+	}
+	host.panelRouteUp = true
+	pin := host.settings.PanelPins[kaskad.PanelPinKey(client.Server(), gateway)]
+	client.ConfigureTunnel(gateway, pin, func(gateway, pin string) {
+		host.rememberPanelPin(client, gateway, pin)
+	})
+	client.SetTunnelUp(true)
+}
+
+// clearPanelRouteLocked detaches a panel client from the in-tunnel address
+// and resets the reconnect marker.
+func (host *dashboardHost) clearPanelRouteLocked(client *kaskad.Client) {
+	if client != nil {
+		client.ConfigureTunnel("", "", nil)
+		client.SetTunnelUp(false)
+	}
+	host.panelRouteUp = false
+}
+
+// setPanelClientLocked swaps the panel session and updates the route from the
+// current tunnel state. The caller holds host.mu.
+func (host *dashboardHost) setPanelClientLocked(client *kaskad.Client) {
+	if host.client != client {
+		host.clearPanelRouteLocked(host.client)
+		host.client = client
+	}
+	host.syncPanelRouteLocked()
+}
+
+// rememberPanelPin stores the certificate key learned on the first in-tunnel
+// connection. The client calls it without holding its own lock.
+func (host *dashboardHost) rememberPanelPin(client *kaskad.Client, gateway, pin string) {
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	if host.client != client || pin == "" {
+		return
+	}
+	key := kaskad.PanelPinKey(client.Server(), gateway)
+	if host.settings.PanelPins[key] != "" {
+		return
+	}
+	if host.settings.PanelPins == nil {
+		host.settings.PanelPins = make(map[string]string)
+	}
+	host.settings.PanelPins[key] = pin
+	if err := host.settings.Save(); err != nil {
+		host.logger.Warn("cannot save the panel certificate pin", "error", err)
+	}
 }

@@ -165,16 +165,6 @@ func (profiles Profiles) Resolve(ctx context.Context, client *kaskad.Client, con
 	return &tunnel, key, nil
 }
 
-// LocalTunnelState returns the state of a tunnel, or Unknown when there is no
-// tunnel or the manager cannot report it.
-func LocalTunnelState(tunnel *manager.Tunnel) manager.TunnelState {
-	if tunnel == nil {
-		return manager.TunnelUnknown
-	}
-	state, _ := tunnel.State()
-	return state
-}
-
 // LocalTunnelName returns the tunnel name, or an empty string for no tunnel.
 func LocalTunnelName(tunnel *manager.Tunnel) string {
 	if tunnel == nil {

@@ -1,0 +1,230 @@
+  /* ── Window header, shell and sidebar ─────────────────────────────── */
+  .window-header {
+    display: flex; align-items: stretch; flex: none; height: 34px;
+    background: var(--ui-bg-base);
+    padding-left: 4px; user-select: none;
+  }
+  .window-header:not(:has(.nav)) { box-shadow: inset 0 -1px var(--ui-border-muted); }
+  .nav { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; }
+  .nav::-webkit-scrollbar { display: none; }
+  button.nav-item {
+    flex: none; height: 26px; padding: 0 10px;
+    border: 0; border-radius: var(--ui-radius-md); background: transparent;
+    color: var(--ui-text-muted); font-weight: var(--ui-fw-medium); box-shadow: none; white-space: nowrap;
+  }
+  button.nav-item.active {
+    background: var(--ui-bg-layer-2); color: var(--ui-text-base);
+  }
+  /* The navigation stays outside the draggable region. */
+  .window-drag {
+    display: flex; align-items: center; flex: 1; min-width: 24px;
+    --wails-non-client-region: caption;
+    --wails-draggable: drag;
+    app-region: drag;
+  }
+  .window-brand {
+    display: flex; align-items: center; gap: 8px; padding-left: 4px;
+    color: var(--ui-brand-text); font-size: 12px; font-weight: var(--ui-fw-medium);
+    letter-spacing: 0.04em; white-space: nowrap; pointer-events: none;
+  }
+  .window-brand img { display: block; width: 20px; height: 20px; }
+  .window-brand-accent { color: var(--ui-brand-orange); }
+  .window-controls { display: flex; flex: none; }
+  .window-update-slot {
+    flex: 0 0 30px;
+    --wails-draggable: drag; app-region: drag;
+  }
+  button.window-update {
+    display: grid; place-items: center; width: 100%; height: 100%; padding: 0;
+    border: 0; border-radius: 0; box-shadow: none; background: transparent;
+    color: var(--ui-brand-accent);
+    --wails-draggable: no-drag; app-region: no-drag;
+  }
+  button.window-update:hover { background: var(--ui-overlay-hover); }
+  .window-update svg { width: 18px; height: 18px; fill: none; stroke: currentColor; }
+  button.window-control {
+    display: grid; place-items: center; width: 46px; height: 100%; padding: 0;
+    border: 0; border-radius: 0; box-shadow: none; background: transparent;
+  }
+  .window-control:focus-visible, .window-update:focus-visible, .nav-item:focus-visible { outline-offset: -2px; }
+  .window-control svg { width: 12px; height: 12px; fill: none; stroke: currentColor; }
+  #windowMinimize { --wails-non-client-region: minimize; }
+  #windowMaximize { --wails-non-client-region: maximize; }
+  #windowClose { --wails-non-client-region: close; }
+  button#windowClose:hover { background: #c42b1c; color: #fff; }
+  #windowMaximize:not(.maximized) .restore-icon, #windowMaximize.maximized .maximize-icon { display: none; }
+
+  .shell { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+  .sidebar {
+    width: 216px; flex: none;
+    background: var(--ui-bg-base);
+    border-right: 1px solid var(--ui-border-muted);
+    display: flex; flex-direction: column; gap: 2px;
+    padding: 8px 6px 8px; overflow-y: auto;
+  }
+  .sidebar .nav {
+    flex: none; flex-direction: column; align-items: stretch; overflow: visible;
+    padding-bottom: 8px; border-bottom: 1px solid var(--ui-border-muted);
+  }
+  .sidebar .nav-item {
+    justify-content: flex-start; height: 32px; padding: 0 8px;
+  }
+  .side-label {
+    color: var(--ui-text-faint); font-size: var(--ui-fs-2xs);
+    font-weight: var(--ui-fw-medium); letter-spacing: 0.08em;
+    text-transform: uppercase; padding: 0 8px; margin: 10px 0 4px;
+  }
+  .side-muted { padding: 0 10px; color: var(--ui-text-faint); font-size: var(--ui-fs-xs); margin-top: 2px; }
+  .side-tunnels {
+    display: flex; flex-direction: column; gap: 1px; margin-top: 2px;
+    max-height: 42vh; overflow-y: auto;
+  }
+  .narrow-controls-slot { display: none; }
+  .side-tunnel {
+    display: flex; align-items: center; gap: 6px; flex: none; height: 34px;
+    padding: 0 4px 0 6px;
+    border-radius: var(--ui-radius-md);
+    color: var(--ui-text-muted); font-size: var(--ui-fs-sm);
+  }
+  .side-tunnel:hover { background: var(--ui-overlay-hover); color: var(--ui-text-base); }
+  .side-tunnel.active {
+    background: var(--ui-bg-layer-2); color: var(--ui-text-base);
+  }
+  .side-tunnel-name {
+    display: flex; align-items: center; justify-content: flex-start; gap: 8px; flex: 1; min-width: 0;
+    height: 100%; padding: 0; border: 0; border-radius: 0;
+    background: transparent; box-shadow: none;
+    color: inherit; font: inherit; text-align: left;
+  }
+  .side-tunnel-name:hover:not(:disabled), .side-tunnel-name:active:not(:disabled) { background-image: none; }
+  .side-tunnel-name:focus-visible { outline-offset: -2px; }
+  .side-tunnel .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The quick action keeps its place, so hover never shifts the tunnel name. */
+  .side-action {
+    display: grid; place-items: center; flex: none;
+    width: 22px; height: 22px; padding: 0;
+    border: 0; border-radius: var(--ui-radius-full);
+    background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-state-success-fg) 35%, transparent);
+    color: var(--ui-state-success-fg);
+    opacity: 0; pointer-events: none;
+  }
+  .side-action svg {
+    width: 12px; height: 12px; flex: none;
+    fill: none; stroke: currentColor; stroke-width: 1.8;
+    stroke-linecap: round; stroke-linejoin: round;
+  }
+  .side-action:disabled { opacity: 0; pointer-events: none; }
+  .side-tunnel:hover .side-action, .side-tunnel:focus-within .side-action {
+    opacity: 1; pointer-events: auto;
+  }
+  .side-action:hover:not(:disabled) { background: color-mix(in srgb, var(--ui-state-success-fg) 12%, transparent); }
+  .side-tunnel:hover .side-action:disabled,
+  .side-tunnel:focus-within .side-action:disabled { opacity: 0.4; pointer-events: none; }
+  @media (hover: none) {
+    .side-action { opacity: 1; pointer-events: auto; }
+    .side-action:disabled { opacity: 0.4; pointer-events: none; }
+  }
+  .side-account {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+    flex: none; gap: 2px 6px; margin-top: 12px; padding: 12px 8px 0;
+    border-top: 1px solid var(--ui-border-muted);
+  }
+  #accountEmail, #accountSignedOut {
+    min-width: 0; flex: 1 1 auto; font-size: var(--ui-fs-sm);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .account-identity {
+    grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; min-width: 0;
+  }
+  /* The panel channel is a dot before the address; details live in its tooltip. */
+  .account-channel {
+    position: relative; flex: none; width: 6px; height: 6px;
+    border-radius: var(--ui-radius-full); background: var(--ui-state-offline-fg);
+    cursor: default;
+  }
+  .account-channel.on { background: var(--ui-state-success-fg); }
+  .account-channel::after {
+    content: attr(data-tip);
+    position: absolute; bottom: calc(100% + 8px); left: -2px; z-index: 40;
+    width: max-content; max-width: 190px; white-space: normal;
+    padding: 8px 10px; border-radius: var(--ui-radius-md);
+    background: var(--ui-bg-layer-2);
+    box-shadow: var(--ui-shadow-floating);
+    color: var(--ui-text-base);
+    font-size: var(--ui-fs-xs); line-height: 1.4; letter-spacing: var(--ui-ls-tight);
+    opacity: 0; pointer-events: none; transition: opacity 120ms ease;
+  }
+  .account-channel:hover::after, .account-channel:focus-visible::after { opacity: 1; }
+  button#accountEmail { display: block; text-align: left; color: var(--ui-text-base); }
+  #sideSignOut { grid-column: 2; grid-row: 2; }
+  #accountSession { grid-column: 1; grid-row: 2; margin: 0; padding: 0; }
+  #accountSession:empty { display: none; }
+  /* App version on the left, the panel release pinned to the right edge. */
+  .side-versions {
+    grid-column: 1 / -1; display: flex; align-items: baseline;
+    justify-content: space-between; gap: 8px; min-width: 0;
+    margin: 0; padding: 0;
+  }
+  #sidebarVersion, #sidebarPanelVersion {
+    flex: 0 1 auto; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  #sidebarVersion:empty, #sidebarPanelVersion:empty { display: none; }
+  #sidebarPanelVersion { flex: 0 1 auto; text-align: right; }
+  .spacer { flex: 1; }
+  button.linklike {
+    height: auto; padding: 0; border: 0; border-radius: var(--ui-radius-sm);
+    background: transparent; box-shadow: none;
+    color: var(--ui-text-muted); font-size: var(--ui-fs-xs);
+  }
+  button.linklike:hover:not(:disabled) { color: var(--ui-text-base); background: transparent; }
+  #sideSignIn { grid-column: 1 / -1; justify-self: start; padding: 2px 0; }
+
+  /* ── Content ─────────────────────────────────────────────────────── */
+  .content {
+    --content-pad-top: 10px;
+    flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 20px;
+    padding: var(--content-pad-top) 12px 20px; overflow-y: auto;
+    overflow-anchor: none;
+  }
+  #dashboardView, #advancedView, #devicesView {
+    display: flex; flex-direction: column; gap: 20px; min-width: 0;
+    width: 100%; max-width: 1040px; margin: 0 auto;
+  }
+  #dashboardView[hidden], #advancedView[hidden], #devicesView[hidden] { display: none; }
+  #advancedView { flex: 1 1 auto; min-height: 0; gap: 8px; }
+  #advancedNotice {
+    flex: none; height: calc(2 * var(--ui-lh-tight) + 8px); margin: 0; padding: 4px 8px;
+    overflow: auto; overflow-wrap: anywhere; scrollbar-gutter: stable; line-height: var(--ui-lh-tight);
+  }
+  #advancedNotice:empty { visibility: hidden; }
+  #banners:empty { display: none; }
+  #dashboardView { flex-shrink: 0; gap: 0; }
+  .dashboard-header {
+    position: sticky; top: 0; z-index: 5;
+    display: grid; gap: 8px; min-width: 0;
+    background: var(--ui-bg-base);
+  }
+  /* Scrolled rows can reach the inset above the sticky header. */
+  .dashboard-header::before, .devices-head::before {
+    content: ""; position: absolute; bottom: 100%; inset-inline: 0;
+    height: var(--content-pad-top); background: var(--ui-bg-base); pointer-events: none;
+  }
+  /* Devices is a single table-like panel: header, rows and a note inside it. */
+  #devicesView {
+    gap: 0;
+    border: 1px solid var(--ui-border-muted);
+    border-radius: var(--ui-radius-lg);
+    background: var(--ui-bg-layer-1);
+  }
+  .devices-head {
+    position: sticky; top: 0; z-index: 5;
+    border-radius: var(--ui-radius-lg) var(--ui-radius-lg) 0 0;
+    background: var(--ui-bg-layer-1);
+  }
+  .devices-head .section-head { border-bottom: 0; }
+  .devices-head #devicesNote {
+    height: calc(var(--ui-lh-tight) + 6px); padding: 0 12px 5px;
+    border-bottom: 1px solid var(--ui-border-muted);
+  }
+

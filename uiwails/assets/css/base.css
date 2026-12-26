@@ -1,0 +1,35 @@
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  html { font-size: var(--ui-fs-md); }
+  body {
+    display: flex; flex-direction: column; overflow: hidden;
+    background: var(--ui-bg-base);
+    color: var(--ui-text-base);
+    font: var(--ui-fw-regular) var(--ui-fs-md)/var(--ui-lh-large) var(--ui-font-sans);
+    letter-spacing: var(--ui-ls-tight);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: geometricPrecision;
+  }
+  ::selection { background: color-mix(in srgb, var(--ui-bg-accent) 35%, transparent); }
+  @media (hover: hover) and (pointer: fine) {
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+    ::-webkit-scrollbar-thumb {
+      min-width: 32px; min-height: 32px;
+      border: 2px solid transparent; border-radius: var(--ui-radius-full);
+      background-color: transparent; background-clip: padding-box;
+    }
+    :hover::-webkit-scrollbar-thumb { background-color: var(--ui-border-muted); }
+    ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active {
+      background-color: var(--ui-border-strong);
+    }
+  }
+  /* Reserve the scrollbar gutter so appearing scrollbars never shift content. */
+  .sidebar, .side-tunnels, .dialog-body,
+  .app-list, .log {
+    scrollbar-gutter: stable;
+  }
+  /* The content column is centered, so keep the gutter on both sides. */
+  .content { scrollbar-gutter: stable both-edges; }
+

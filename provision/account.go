@@ -64,6 +64,9 @@ func RememberDevice(settings *kaskad.Settings, config kaskad.Config, tunnelName,
 	if config.ID != settings.SubnetRouteConfigID || keyChanged {
 		settings.SubnetRouteConfigID, settings.SubnetManagedRoutes = 0, nil
 	}
+	if pending := settings.PendingSubnetRoutes; pending != nil && (config.ID != pending.ConfigID || keyChanged || key != "" && key != pending.Key) {
+		settings.PendingSubnetRoutes = nil
+	}
 	settings.OwnConfig = config
 	if key != "" {
 		settings.OwnTunnelKey = key

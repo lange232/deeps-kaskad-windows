@@ -29,37 +29,6 @@ import (
 //go:embed assets
 var assets embed.FS
 
-// toggleTunnel starts or stops one named tunnel from the tray menu, using the
-// same panel subnet refresh and identity check as the dashboard actions.
-func (host *dashboardHost) toggleTunnel(ctx context.Context, name string) error {
-	tunnels, err := manager.IPCClientTunnels()
-	if err != nil {
-		return err
-	}
-	for i := range tunnels {
-		if !strings.EqualFold(tunnels[i].Name, name) {
-			continue
-		}
-		state, err := tunnels[i].State()
-		if err != nil {
-			return err
-		}
-		switch state {
-		case manager.TunnelStarted:
-			return host.runTunnelAction(ctx, &tunnels[i], "", false)
-		case manager.TunnelStopped:
-			key, err := tunnels[i].PublicKey()
-			if err != nil {
-				return err
-			}
-			return host.runTunnelAction(ctx, &tunnels[i], key, true)
-		default:
-			return manager.ErrTunnelChanging
-		}
-	}
-	return fmt.Errorf("tunnel %q not found", name)
-}
-
 // Run starts the Wails application. It must be called on the UI goroutine after
 // manager.InitializeIPCClient.
 func Run(isAdmin bool) error {

@@ -1,0 +1,65 @@
+  /* ── Hint tooltip ────────────────────────────────────────────────── */
+  .hint {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 16px; height: 16px; flex: none;
+    border-radius: var(--ui-radius-full);
+    box-shadow: inset 0 0 0 1px var(--ui-border-strong);
+    color: var(--ui-text-faint); font-size: var(--ui-fs-2xs); line-height: 1;
+    position: relative; cursor: default; user-select: none;
+  }
+  .hint:hover, .hint:focus-visible { color: var(--ui-text-base); box-shadow: inset 0 0 0 1px var(--ui-icon-muted); }
+  .hint::after {
+    content: attr(data-tip);
+    position: absolute; top: calc(100% + 6px); right: 0; z-index: 40;
+    width: max-content; max-width: 320px; white-space: normal;
+    padding: 8px 10px; border-radius: var(--ui-radius-md);
+    background: var(--ui-bg-layer-2);
+    box-shadow: var(--ui-shadow-floating);
+    color: var(--ui-text-base);
+    font-size: var(--ui-fs-xs); line-height: 1.4; letter-spacing: var(--ui-ls-tight);
+    opacity: 0; pointer-events: none; transition: opacity 120ms ease;
+  }
+  .hint:hover::after, .hint:focus-visible::after { opacity: 1; }
+  .hint:empty { display: none; }
+
+  /* ── Utilities ───────────────────────────────────────────────────── */
+  .muted { color: var(--ui-text-muted); }
+
+  /* ── Narrow window: move the sidebar controls into the current view ── */
+  @media (max-width: 720px) {
+    /* Let the focused tab move to the title bar before hiding its old parent. */
+    .sidebar:not(:has(.nav)) { display: none; }
+    .window-brand { display: none; }
+    .narrow-controls-slot { display: block; min-width: 0; }
+    /* The devices header keeps the account button; switching tunnels lives
+       on the dashboard and in Advanced. */
+    #devicesControls #tunnelSelect { display: none; }
+    .secondary-controls-slot { flex: 0 1 232px; max-width: 42%; }
+    .narrow-controls { display: flex; align-items: center; gap: 8px; }
+    #tunnelSelect { flex: 1; width: 0; min-width: 0; background-color: var(--ui-bg-layer-2); text-overflow: ellipsis; }
+    #panelAccountButton { flex: none; }
+    .hero {
+      display: grid; grid-template-columns: minmax(0, 1fr) min(34%, 200px);
+      grid-template-areas: "picker connect" "details traffic"; gap: 8px 12px;
+    }
+    .hero.compact { grid-template-areas: "picker connect"; }
+    .hero .hero-summary, .hero .hero-actions,
+    .hero.compact .hero-summary, .hero.compact .hero-actions { display: contents; }
+    .hero-identity { grid-area: picker; min-width: 0; }
+    #tunnelTitle { display: none; }
+    .hero-details { grid-area: details; min-width: 0; }
+    .hero.compact .hero-details { display: none; }
+    #connectBtn { grid-area: connect; }
+    .hero-traffic { grid-area: traffic; width: 100%; }
+    #heroControls #tunnelSelect, #heroControls #panelAccountButton { height: 32px; }
+    #heroControls #panelAccountButton { width: 32px; }
+    .content { --content-pad-top: 8px; padding: var(--content-pad-top) 10px 12px; gap: 16px; }
+  }
+  @media (max-width: 520px) {
+    button.nav-item { padding-inline: 7px; }
+    .window-drag { min-width: 16px; }
+    .advanced-toolbar { flex-direction: column; align-items: stretch; }
+    .advanced-toolbar > .subtabs { flex: none; }
+    #advancedControls { flex: none; width: min(232px, 100%); max-width: none; }
+    #connectBtn { padding-inline: 12px; }
+  }

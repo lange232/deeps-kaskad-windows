@@ -42,8 +42,7 @@ func (host *dashboardHost) handleAdvancedEditOpen(w http.ResponseWriter, r *http
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	if !host.isAdmin {
-		writeProblem(w, errAdminRequired, http.StatusForbidden)
+	if !host.requireAdmin(w) {
 		return
 	}
 	if body.Name != "" && !conf.TunnelNameIsValid(body.Name) {
@@ -97,10 +96,6 @@ func editorAppRouting(config conf.Config) (apps []string, vpnOnly, routingDisabl
 	return apps, vpnOnly, config.AppRoutingDisabled
 }
 
-func writeProblem(w http.ResponseWriter, err error, status int) {
-	http.Error(w, localizeProblem(err).Message, status)
-}
-
 func (host *dashboardHost) handleAdvancedEditLoad(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name string `json:"name"`
@@ -109,14 +104,12 @@ func (host *dashboardHost) handleAdvancedEditLoad(w http.ResponseWriter, r *http
 		return
 	}
 
-	host.mu.Lock()
-	settings := host.settings
-	isAdmin := host.isAdmin
-	host.mu.Unlock()
-	if !isAdmin {
-		writeProblem(w, errAdminRequired, http.StatusForbidden)
+	if !host.requireAdmin(w) {
 		return
 	}
+	host.mu.Lock()
+	settings := host.settings
+	host.mu.Unlock()
 
 	if body.Name == "" {
 		key, err := conf.NewPrivateKey()
@@ -179,11 +172,7 @@ func (host *dashboardHost) handleAdvancedAppsPick(w http.ResponseWriter, r *http
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	host.mu.Lock()
-	isAdmin := host.isAdmin
-	host.mu.Unlock()
-	if !isAdmin {
-		writeProblem(w, errAdminRequired, http.StatusForbidden)
+	if !host.requireAdmin(w) {
 		return
 	}
 	// Match the native picker: exclusions cannot be added while another VPN
@@ -225,11 +214,7 @@ func (host *dashboardHost) handleAdvancedEditSave(w http.ResponseWriter, r *http
 		return
 	}
 
-	host.mu.Lock()
-	isAdmin := host.isAdmin
-	host.mu.Unlock()
-	if !isAdmin {
-		writeProblem(w, errAdminRequired, http.StatusForbidden)
+	if !host.requireAdmin(w) {
 		return
 	}
 
@@ -252,11 +237,10 @@ func (host *dashboardHost) handleAdvancedEditSave(w http.ResponseWriter, r *http
 	host.mu.Lock()
 	if host.busy != "" {
 		host.mu.Unlock()
-		writeProblem(w, errors.New(ktext("Wait for the current operation to finish.",
-			"Дождитесь завершения текущей операции.")), http.StatusConflict)
+		writeProblem(w, errOperationBusy(), http.StatusConflict)
 		return
 	}
-	host.busy = "edit"
+	host.busy = opEdit
 	settings := host.settings
 	host.mu.Unlock()
 

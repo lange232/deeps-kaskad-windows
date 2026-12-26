@@ -13,7 +13,6 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/svc/mgr"
 )
 
 func setAllEnv(env []string) {
@@ -120,57 +119,4 @@ func DoAsSystem(f func() error) error {
 		return impersonationError
 	}
 	return errors.New("unable to find winlogon.exe process")
-}
-
-func DoAsService(serviceName string, f func() error) error {
-	scm, err := mgr.Connect()
-	if err != nil {
-		return err
-	}
-	service, err := scm.OpenService(serviceName)
-	scm.Disconnect()
-	if err != nil {
-		return err
-	}
-	status, err := service.Query()
-	service.Close()
-	if err != nil {
-		return err
-	}
-	if status.ProcessId == 0 {
-		return errors.New("service is not running")
-	}
-	return DoAsSystem(func() error {
-		serviceProcess, err := windows.OpenProcess(windows.PROCESS_QUERY_INFORMATION, false, status.ProcessId)
-		if err != nil {
-			return err
-		}
-		var serviceToken windows.Token
-		err = windows.OpenProcessToken(serviceProcess, windows.TOKEN_IMPERSONATE|windows.TOKEN_DUPLICATE, &serviceToken)
-		windows.CloseHandle(serviceProcess)
-		if err != nil {
-			return err
-		}
-		var duplicatedToken windows.Token
-		err = windows.DuplicateTokenEx(serviceToken, 0, nil, windows.SecurityImpersonation, windows.TokenImpersonation, &duplicatedToken)
-		serviceToken.Close()
-		if err != nil {
-			return err
-		}
-		newEnv, err := duplicatedToken.Environ(false)
-		if err != nil {
-			duplicatedToken.Close()
-			return err
-		}
-		currentEnv := os.Environ()
-		err = windows.SetThreadToken(nil, duplicatedToken)
-		duplicatedToken.Close()
-		if err != nil {
-			return err
-		}
-		setAllEnv(newEnv)
-		err = f()
-		setAllEnv(currentEnv)
-		return err
-	})
 }
