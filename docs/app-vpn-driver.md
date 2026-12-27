@@ -15,6 +15,24 @@ tracks descendant processes, but the manager's fallback rules match selected
 executable paths, not process ancestry. The Windows system resolver still runs
 on the regular network.
 
+### IPv4 UDP and loopback
+
+On Windows x64 the tunnel checks for `FwpmConnectionPolicyAdd0` and
+`FwpmConnectionPolicyDeleteByKey0`. For each enabled executable it requests
+the tunnel interface for outbound IPv4 UDP except `127.0.0.0/8`. This lets
+one socket exchange local and tunneled datagrams. The policies share the
+dynamic Windows Filtering Platform (WFP) session of the tunnel permits and
+are removed when the selection changes or the tunnel stops.
+
+Windows must have IPv4 route policies enabled for these rules to take effect.
+The tunnel reads `netsh interface ipv4 show global store=active` at installation
+time. It does not change the setting. The optional UDP policies are skipped
+if the APIs are missing or the active setting is disabled or unknown (including
+unrecognized localized output). In these cases, or if policy setup fails,
+the tunnel logs a warning and keeps the existing app
+guards. UDP may then time out rather than use the physical interface.
+These policies do not cover IPv6 or unlisted child executables.
+
 The installed driver also registers authorization filters at maximum WFP
 sublayer priority. Validate interface enforcement and reauthorization on
 Windows with the bundled binary before relying on the fallback policy.

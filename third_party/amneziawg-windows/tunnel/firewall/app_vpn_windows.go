@@ -18,19 +18,21 @@ var appVPNArrival = windows.GUID{Data1: 0x618a9b6d, Data2: 0x386b, Data3: 0x4136
 // The IVPN split-tunnel driver rewrites bind(0.0.0.0) at these layers, which
 // breaks loopback for the selected applications (CASC, game launchers). A
 // hard permit with the same weight stops the driver's callout from modifying
-// the bind request; the connect redirect still selects the tunnel for
-// non-local destinations.
+// the bind request. IVPN redirects TCP at connect time; IPv4 UDP uses
+// a connection policy once the destination is known.
 var appVPNBindV4 = windows.GUID{Data1: 0x66978cad, Data2: 0xc704, Data3: 0x42ac, Data4: [8]byte{0x86, 0xac, 0x7c, 0x1a, 0x23, 0x1b, 0xd2, 0x53}}
 var appVPNBindV6 = windows.GUID{Data1: 0xbef02c9c, Data2: 0x606b, Data3: 0x4536, Data4: [8]byte{0x8c, 0x26, 0x1c, 0x2f, 0xc7, 0xb6, 0x31, 0xd4}}
 
 // AppVPNRules owns a dynamic WFP session. Its filters disappear when the
 // owner exits, including when Windows Installer stops the manager.
 type AppVPNRules struct {
-	session uintptr
+	session     uintptr
+	udpPolicies []windows.GUID
 }
 
 func (rules *AppVPNRules) Close() {
 	if rules != nil && rules.session != 0 {
+		rules.removeUDPPolicies()
 		fwpmEngineClose0(rules.session)
 		rules.session = 0
 	}
@@ -44,18 +46,29 @@ func InstallAppVPNRules(paths []string, luid uint64) (*AppVPNRules, error) {
 	if len(paths) == 0 {
 		return nil, nil
 	}
+	if err := ensureAppGuardLayer(); err != nil {
+		return nil, err
+	}
+	return installAppVPNFilters(paths, luid)
+}
+
+func ensureAppGuardLayer() error {
 	// A non-persistent shared sublayer allows two separate dynamic sessions
 	// to reference it. It has no effect after their filters disappear.
 	shared, err := createWfpSessionWithFlags(0)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer fwpmEngineClose0(shared)
 	err = registerSublayer(shared, nil, appVPNGuardLayer, "DEEPS KASKAD app guard", "", ^uint16(0))
 	var layerErr *wfpCodeError
 	if err != nil && !(errors.As(err, &layerErr) && layerErr.code == fwpErrAlreadyExists) {
-		return nil, err
+		return err
 	}
+	return nil
+}
+
+func installAppVPNFilters(paths []string, luid uint64) (*AppVPNRules, error) {
 	session, err := createWfpSession()
 	if err != nil {
 		return nil, err
@@ -78,7 +91,7 @@ func InstallAppVPNRules(paths []string, luid uint64) (*AppVPNRules, error) {
 				}
 				return fmt.Errorf("install VPN-only rules for %q: %w", path, err)
 			}
-			if err := addAppBindPermits(session, path); err != nil {
+			if err := addAppBindPermits(session, path, false); err != nil {
 				return fmt.Errorf("install loopback bind permits for %q: %w", path, err)
 			}
 			if err := addAppLoopbackPermits(session, path); err != nil {
@@ -90,6 +103,14 @@ func InstallAppVPNRules(paths []string, luid uint64) (*AppVPNRules, error) {
 	if err != nil {
 		rules.Close()
 		return nil, err
+	}
+	// The guard transaction must succeed independently of optional routing.
+	// Only the tunnel owns a live interface; manager blocks have a zero LUID.
+	if luid != 0 {
+		if err := rules.installUDPPolicies(paths, luid); err != nil {
+			rules.removeUDPPolicies()
+			log.Printf("VPN-only IPv4 UDP routing unavailable; keeping app guards: %v", err)
+		}
 	}
 	return rules, nil
 }
@@ -160,9 +181,9 @@ func addAppVPNFilters(session uintptr, path string, ownAppID *wtFwpByteBlob, lui
 
 // addAppBindPermits installs a hard permit at the bind-redirect layers. The
 // IVPN driver's callout checks FWPS_RIGHT_ACTION_WRITE and skips its bind
-// rewrite when an earlier filter already produced a hard permit, so loopback
-// stays available while the connect redirect still selects the tunnel.
-func addAppBindPermits(session uintptr, path string) error {
+// rewrite when an earlier filter already produced a hard permit. This keeps
+// loopback available while TCP and UDP are routed separately.
+func addAppBindPermits(session uintptr, path string, udp4Only bool) error {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return err
@@ -185,6 +206,15 @@ func addAppBindPermits(session uintptr, path string) error {
 			value: uintptr(unsafe.Pointer(appID)),
 		},
 	}
+	conditions := []wtFwpmFilterCondition0{condition}
+	layers := []windows.GUID{appVPNBindV4, appVPNBindV6}
+	if udp4Only {
+		layers = layers[:1]
+		conditions = append(conditions, wtFwpmFilterCondition0{
+			fieldKey: cFWPM_CONDITION_IP_PROTOCOL, matchType: cFWP_MATCH_EQUAL,
+			conditionValue: wtFwpConditionValue0{_type: cFWP_UINT8, value: uintptr(cIPPROTO_UDP)},
+		})
+	}
 	// The split-tunnel driver uses an FWP_UINT64 weight of MAXUINT64; an
 	// FWP_UINT8 weight would always lose inside the same layer.
 	var maximum uint64 = ^uint64(0)
@@ -193,11 +223,11 @@ func addAppBindPermits(session uintptr, path string) error {
 		flags:               cFWPM_FILTER_FLAG_CLEAR_ACTION_RIGHT,
 		subLayerKey:         appVPNGuardLayer,
 		weight:              wtFwpValue0{_type: cFWP_UINT64, value: uintptr(unsafe.Pointer(&maximum))},
-		numFilterConditions: 1,
-		filterCondition:     &condition,
+		numFilterConditions: uint32(len(conditions)),
+		filterCondition:     &conditions[0],
 		action:              wtFwpmAction0{_type: cFWP_ACTION_PERMIT},
 	}
-	for _, layer := range [...]windows.GUID{appVPNBindV4, appVPNBindV6} {
+	for _, layer := range layers {
 		filter.layerKey = layer
 		if err := fwpmFilterAdd0(session, &filter, 0, nil); err != nil {
 			return err

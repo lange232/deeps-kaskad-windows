@@ -32,3 +32,21 @@ chosen for distribution.
 
 Windows can resolve DNS through its shared system cache on behalf of multiple
 apps. An excluded app's direct connection does not necessarily imply direct DNS traffic.
+
+### IPv4 UDP and loopback
+
+On Windows x64 with IPv4 route policies enabled, the tunnel requests the current
+uplink for UDP from each listed executable except destinations in `127.0.0.0/8`.
+The tunnel checks the active IPv4 setting with `netsh interface ipv4 show global
+store=active` before installing policies. Only after an explicit `enabled` result
+and successful policy installation does it prevent the driver from rewriting
+IPv4 UDP binds for those paths. One socket can then reach both loopback and
+the uplink. TCP, IPv6 and unlisted child processes keep their driver behavior.
+
+The tunnel replaces the policies when the uplink interface changes and removes
+them on suspension or shutdown. If the Windows APIs are unavailable, the setting
+is disabled or cannot be read, or setup fails, the tunnel logs a warning and
+keeps the original driver behavior. The reader recognizes English and Russian
+field names. A missing, ambiguous or unrecognized field counts as unknown. In
+that case, loopback UDP may require an explicit bind to `127.0.0.1`. The client
+does not enable system route policies or change existing socket bindings.

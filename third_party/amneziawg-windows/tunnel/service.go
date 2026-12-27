@@ -143,7 +143,7 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 	}
 	config.DeduplicateNetworkEntries()
 	vpnOnly = config.VPNOnlyRouting()
-	var splitPaths [][]uint16
+	var splitPaths []splitPath
 	if vpnOnly {
 		err = config.ValidateAppSelection()
 		if err == nil {

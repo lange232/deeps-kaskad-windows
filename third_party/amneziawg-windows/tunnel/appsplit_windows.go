@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -44,19 +45,27 @@ var errSplitAddressesUnavailable = errors.New("tunnel and uplink IPv4 addresses 
 var errAppVPNAddressesUnavailable = errors.New("the VPN interface addresses or routes are not ready")
 
 type appSplit struct {
-	handle  windows.Handle
-	rules   []byte
-	tun4    net.IP
-	tun6    net.IP
-	last    [40]byte
-	vpnOnly bool
-	active  bool
+	handle    windows.Handle
+	rules     []byte
+	tun4      net.IP
+	tun6      net.IP
+	last      [40]byte
+	vpnOnly   bool
+	active    bool
+	excluded  []string
+	udpUplink winipcfg.LUID
+	udpRules  *firewall.AppVPNRules
 
 	ivpn        *ivpnsplit.Session
 	ivpnBlocked bool
 }
 
-func readSplitPaths(path string, cfg *conf.Config) ([][]uint16, error) {
+type splitPath struct {
+	path  string
+	image []uint16
+}
+
+func readSplitPaths(path string, cfg *conf.Config) ([]splitPath, error) {
 	if conf.PathIsEncrypted(path) {
 		if err := cfg.ValidateAppSelection(); err != nil {
 			return nil, err
@@ -65,13 +74,13 @@ func readSplitPaths(path string, cfg *conf.Config) ([][]uint16, error) {
 			return nil, nil
 		}
 		apps := cfg.ActiveApps()
-		paths := make([][]uint16, 0, len(apps))
+		paths := make([]splitPath, 0, len(apps))
 		for _, path := range apps {
 			image, err := splitImagePath(path)
 			if err != nil {
 				return nil, fmt.Errorf("read executable path %q: %w", path, err)
 			}
-			paths = append(paths, image)
+			paths = append(paths, splitPath{path, image})
 		}
 		return paths, nil
 	}
@@ -91,7 +100,7 @@ func readSplitPaths(path string, cfg *conf.Config) ([][]uint16, error) {
 	if len(data) > limit {
 		return nil, errors.New("app exclusion list exceeds 64 KiB")
 	}
-	var paths [][]uint16
+	var paths []splitPath
 	for _, line := range strings.Split(string(bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})), "\n") {
 		path := strings.TrimSpace(line)
 		if path == "" {
@@ -108,7 +117,7 @@ func readSplitPaths(path string, cfg *conf.Config) ([][]uint16, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read executable path %q: %w", path, err)
 		}
-		paths = append(paths, image)
+		paths = append(paths, splitPath{path, image})
 	}
 	if len(paths) == 0 {
 		return nil, errors.New("app exclusion list is empty; remove the .exclude.txt file to disable it")
@@ -218,7 +227,7 @@ func splitDriverRunning(installed bool) error {
 	return nil
 }
 
-func openAppSplit(paths [][]uint16, config *conf.Config, installed, vpnOnly bool) (*appSplit, error) {
+func openAppSplit(paths []splitPath, config *conf.Config, installed, vpnOnly bool) (*appSplit, error) {
 	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		return nil, errors.New("application exclusions require a 64-bit client")
 	}
@@ -254,7 +263,12 @@ func openAppSplit(paths [][]uint16, config *conf.Config, installed, vpnOnly bool
 		}
 		return d, nil
 	}
-	d.rules = splitConfigBlob(paths)
+	images := make([][]uint16, len(paths))
+	for i, p := range paths {
+		images[i] = p.image
+		d.excluded = append(d.excluded, p.path)
+	}
+	d.rules = splitConfigBlob(images)
 	devicePath := splitDevice
 	err := splitDriverRunning(installed)
 	if err != nil {
@@ -335,6 +349,7 @@ func (d *appSplit) close() error {
 }
 
 func (d *appSplit) suspend() error {
+	d.clearExcludedUDP()
 	if !d.active {
 		return nil
 	}
@@ -349,11 +364,38 @@ func (d *appSplit) refresh(luid winipcfg.LUID) error {
 	if d.vpnOnly {
 		return d.refreshIVPN(luid)
 	}
-	ipConfig, err := d.ipConfiguration(luid)
+	ipConfig, uplink, err := d.ipConfiguration(luid)
 	if err != nil {
 		return err
 	}
-	return d.applyAddresses(ipConfig)
+	return d.refreshExclusions(ipConfig, uplink, firewall.InstallExcludedUDP)
+}
+
+func (d *appSplit) refreshExclusions(ipConfig [40]byte, uplink winipcfg.LUID, install func([]string, uint64) (*firewall.AppVPNRules, error)) error {
+	if d.udpUplink != uplink {
+		d.clearExcludedUDP()
+	}
+	if err := d.applyAddresses(ipConfig); err != nil {
+		return err
+	}
+	// A replacement adapter can have the same address as the previous one.
+	// Cache failures per uplink so older systems do not retry on every tick.
+	if d.udpUplink != uplink {
+		d.udpUplink = uplink
+		rules, err := install(d.excluded, uint64(uplink))
+		if err != nil {
+			log.Printf("Excluded app IPv4 UDP routing unavailable; keeping driver binds: %v", err)
+		} else {
+			d.udpRules = rules
+		}
+	}
+	return nil
+}
+
+func (d *appSplit) clearExcludedUDP() {
+	d.udpRules.Close()
+	d.udpRules = nil
+	d.udpUplink = 0
 }
 
 func (d *appSplit) applyAddresses(addresses [40]byte) error {
@@ -380,8 +422,9 @@ func (d *appSplit) applyAddresses(addresses [40]byte) error {
 	return nil
 }
 
-func (d *appSplit) ipConfiguration(luid winipcfg.LUID) ([40]byte, error) {
+func (d *appSplit) ipConfiguration(luid winipcfg.LUID) ([40]byte, winipcfg.LUID, error) {
 	var out [40]byte
+	var uplink4 winipcfg.LUID
 	for _, f := range []struct {
 		family winipcfg.AddressFamily
 		tun    net.IP
@@ -392,11 +435,14 @@ func (d *appSplit) ipConfiguration(luid winipcfg.LUID) ([40]byte, error) {
 	} {
 		uplink, _, err := defaultUplink(f.family, luid)
 		if err != nil {
-			return out, err
+			return out, 0, err
+		}
+		if f.family == windows.AF_INET {
+			uplink4 = uplink
 		}
 		rows, err := winipcfg.GetUnicastIPAddressTable(f.family)
 		if err != nil {
-			return out, err
+			return out, 0, err
 		}
 		var foundTun, foundUplink bool
 		for _, row := range rows {
@@ -414,10 +460,10 @@ func (d *appSplit) ipConfiguration(luid winipcfg.LUID) ([40]byte, error) {
 			}
 		}
 		if (f.tun != nil && !foundTun) || (f.family == windows.AF_INET && !foundUplink) {
-			return out, errSplitAddressesUnavailable
+			return out, 0, errSplitAddressesUnavailable
 		}
 	}
-	return out, nil
+	return out, uplink4, nil
 }
 
 func splitIPBytes(ip net.IP, family winipcfg.AddressFamily) []byte {
@@ -552,7 +598,7 @@ func (d *appSplit) refreshIVPN(luid winipcfg.LUID) error {
 	if !state.Monitor || !state.Splitting {
 		return errors.New("the application routing driver stopped filtering")
 	}
-	addresses, err := d.ipConfiguration(luid)
+	addresses, _, err := d.ipConfiguration(luid)
 	if err != nil {
 		if errors.Is(err, errSplitAddressesUnavailable) {
 			// The caller retries this until the tunnel addresses settle.
