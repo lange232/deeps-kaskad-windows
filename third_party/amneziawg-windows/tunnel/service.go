@@ -33,7 +33,8 @@ import (
 )
 
 type tunnelService struct {
-	Path string
+	Path           string
+	startupMessage string
 }
 
 func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest, changes chan<- svc.Status) (svcSpecificEC bool, exitCode uint32) {
@@ -171,7 +172,7 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 
 	log.SetPrefix(fmt.Sprintf("[%s] ", config.Name))
 
-	log.Println("Starting", version.UserAgent())
+	log.Println(service.startupMessage)
 
 	// A tunnel started by SCM (without the manager) also gets a local
 	// blocking session. The manager holds its own session on UI activation.
@@ -265,7 +266,7 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 
 	log.Println("Creating interface instance")
 	bind := conn.NewDefaultBind()
-	dev = device.NewDevice(wintun, bind, &device.Logger{log.Printf, log.Printf})
+	dev = device.NewDevice(wintun, bind, &device.Logger{Verbosef: log.Printf, Errorf: log.Printf})
 
 	log.Println("Setting interface configuration")
 	// Use the same product namespace as the manager's IPC dialer.
@@ -425,6 +426,11 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 }
 
 func Run(confPath string) error {
+	return RunWithStartupMessage(confPath, "Starting "+version.UserAgent())
+}
+
+// RunWithStartupMessage lets the host identify its build in the tunnel log.
+func RunWithStartupMessage(confPath, message string) error {
 	name, err := conf.NameFromPath(confPath)
 	if err != nil {
 		return err
@@ -433,5 +439,5 @@ func Run(confPath string) error {
 	if err != nil {
 		return err
 	}
-	return svc.Run(serviceName, &tunnelService{confPath})
+	return svc.Run(serviceName, &tunnelService{Path: confPath, startupMessage: message})
 }

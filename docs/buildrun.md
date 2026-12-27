@@ -1,102 +1,99 @@
-# Building, Running, and Developing
+# Building DEEPS KASKAD for Windows x64
 
-> These are the historical upstream instructions. For DEEPS KASKAD, use
-> [`make msi` as described in the README](../README.md#build-an-msi-on-linux)
-> and run `deeps-kaskad.exe` from the installed application.
+Run these commands from the repository root on Linux. Use Go 1.26 or newer,
+GNU Make, Bash, Git, x64 MinGW GCC and binutils, `wixl`, `msitools`,
+`rsvg-convert`, Python 3 with Pillow, `curl`, `sha256sum` and `unzip`.
+See the [README](../README.md#build-an-msi-on-linux) for Debian/Ubuntu
+package names and tool overrides. The Wails frontend is embedded in the EXE.
 
-### Building
+## Test and build
 
-Windows 10 64-bit or Windows Server 2019, and Git for Windows is required. The build script will take care of downloading, verifying, and extracting the right versions of the various dependencies:
-
-```text
-C:\Projects> git clone https://github.com/amnezia-vpn/amneziawg-windows-client
-C:\Projects> cd amneziawg-windows-client
-C:\Projects\amneziawg-windows-client> build
+```sh
+make test
 ```
 
-### Running
+The [Makefile](../Makefile) runs ten portable packages, including the panel
+client, profile editor, update checks and dashboard logic. It uses `.deps/`
+for the Go build cache and GOPATH. To check the Windows build and compile
+the tunnel tests, use the same caches in a subshell:
 
-After you've built the application, run `amd64\amneziawg.exe` or `x86\amneziawg.exe` to install the manager service and show the UI.
-
-```text
-C:\Projects\amneziawg-windows-client> amd64\amneziawg.exe
+```sh
+(
+  set -e
+  export GOWORK=off GOPATH="$PWD/.deps/gopath" GOCACHE="$PWD/.deps/gocache"
+  export GOOS=windows GOARCH=amd64 CGO_ENABLED=0
+  go build -mod=readonly -buildvcs=false ./...
+  mkdir -p .deps/windows-tests
+  go test -mod=readonly -c -o .deps/windows-tests/ \
+    ./version github.com/amnezia-vpn/amneziawg-windows/v3/tunnel/...
+)
 ```
 
-Alternatively, you can craft your own installer using the `quickinstall.bat` script.
+The tunnel is a separate Go module. The explicit import path follows the
+local `replace` in [go.mod](../go.mod) and includes its subpackages.
+`-c` produces test executables without running them. On Windows,
+`version.test.exe -test.run '^TestTunnelStartupMessage$' -test.v` checks
+the client version in the startup message. Reserve `TestWintunOrdering`
+for an isolated Windows host with Wintun and administrator rights: it
+creates an adapter, assigns an address and sets a route for `10.82.31.0/24`.
 
-### Optional: Localizing
+## Package and run
 
-To translate AmneziaWG UI to your language:
-
-1. Upgrade `resources.rc` accordingly. Follow the pattern.
-
-2. Make a new directory in `locales\` containing the language ID:
-
-  ```text
-  C:\Projects\amneziawg-windows-client> mkdir locales\<langID>
-  ```
-
-3. Configure and run `build` to prepare initial `locales\<langID>\messages.gotext.json` file:
-
-   ```text
-   C:\Projects\amneziawg-windows-client> set GoGenerate=yes
-   C:\Projects\amneziawg-windows-client> build
-   C:\Projects\amneziawg-windows-client> copy locales\<langID>\out.gotext.json locales\<langID>\messages.gotext.json
-   ```
-
-4. Translate `locales\<langID>\messages.gotext.json`. See other language message files how to translate messages and how to tackle plural. For this step, the project is currently using [CrowdIn](https://crowdin.com/translate/WireGuard); please make sure your translations make it there in order to be added here.
-
-5. Run `build` from the step 3 again, and test.
-
-6. Repeat from step 4.
-
-### Optional: Creating the Installer
-
-The installer build script will take care of downloading, verifying, and extracting the right versions of the various dependencies:
-
-```text
-C:\Projects\amneziawg-windows-client> cd installer
-C:\Projects\amneziawg-windows-client\installer> build
+```sh
+make msi
 ```
 
-### Optional: Signing Binaries
+If MinGW binutils need the system preprocessor and separate headers, use:
 
-Add a file called `sign.bat` in the root of this repository with these contents, or similar:
-
-```text
-set SigningProvider=/sha1 8BC932FDFF15B892E8364C49B383210810E4709D
-set TimestampServer=http://timestamp.entrust.net/rfc3161ts2
+```sh
+WINDRES_CPP=cpp WINDRES_INCLUDE=/usr/share/mingw-w64/include make msi
 ```
 
-After, run the above `build` commands as usual, from a shell that has [`signtool.exe`](https://docs.microsoft.com/en-us/windows/desktop/SecCrypto/signtool) in its `PATH`, such as the Visual Studio 2017 command prompt.
+The [packaging script](../installer/build-kaskad-msi.sh) reads `Number`
+from [version/version.go](../version/version.go), verifies downloaded assets
+in `.distfiles/` and checks the signed IVPN driver and source archive in
+`installer/app-route-driver/`. It builds the GUI executable with Windows
+resources, runs `wixl`, then updates the MSI file versions and upgrade
+properties with `msibuild`. The final output is
+`dist/deeps-kaskad-<version>-x64.msi` and the script prints its SHA-256 digest.
 
-### Alternative: Building from Linux
+On Windows x64, install the Microsoft Edge WebView2 Evergreen Runtime if
+needed, install the MSI and open **DEEPS KASKAD** from Start. Closing the
+window hides it in the tray. Use the tray menu to exit.
 
-You must first have Mingw and ImageMagick installed.
+## Upstream baselines
 
-```text
-$ sudo apt install mingw-w64 imagemagick
-$ git clone https://github.com/amnezia-vpn/amneziawg-windows-client
-$ cd amneziawg-windows-client
-$ make
+| Source | Revision | Local changes |
+| --- | --- | --- |
+| [Windows client](https://github.com/amnezia-vpn/amneziawg-windows-client/tree/800416d673d83ed90ede02ca2ccd3683fe107d12) | `800416d` | Wails dashboard, panel accounts and profiles, tray, manager service and command protocol, updates and MSI packaging. |
+| [Windows tunnel](https://github.com/amnezia-vpn/amneziawg-windows/tree/e90531d15802cb976773f3b63443bc281f738ca3) | `e90531d` | Profile migration and storage, service names, application routing, shared subnets, filtering, Wintun recovery and client identification in the startup log. |
+
+The client supplies its startup message to the tunnel. The embedded module
+keeps its own version. Its [README](../third_party/amneziawg-windows/README.md)
+provides `Tunnel-LICENSE.md` for the MSI. The module's standalone DLL build
+is separate from the client build.
+
+To compare committed sources, use a checkout with the client history and
+an existing upstream tunnel repository containing the pinned revision.
+Only the comparison needs that additional repository. Set `UPSTREAM` to
+its path. The temporary directory below contains two exported snapshots.
+
+```sh
+git diff --stat 800416d673d83ed90ede02ca2ccd3683fe107d12 HEAD -- . ':!third_party'
+(
+  set -eo pipefail
+  : "${UPSTREAM:?Set UPSTREAM to the upstream amneziawg-windows repository}"
+  mkdir -p .deps
+  tmp=$(mktemp -d .deps/compare.XXXXXXXX)
+  trap 'rm -rf -- "$tmp"' EXIT
+  mkdir "$tmp/upstream" "$tmp/local"
+  git -C "$UPSTREAM" archive e90531d15802cb976773f3b63443bc281f738ca3 |
+    tar -xf - -C "$tmp/upstream"
+  git archive HEAD:third_party/amneziawg-windows | tar -xf - -C "$tmp/local"
+  git diff --no-index --stat "$tmp/upstream" "$tmp/local" || test "$?" -eq 1
+)
 ```
 
-You can deploy the 64-bit build to an SSH host specified by the `DEPLOYMENT_HOST` environment variable (default "winvm") to the remote directory specified by the `DEPLOYMENT_PATH` environment variable (default "Desktop") by using the `deploy` target:
-
-```text
-$ make deploy
-```
-
-### [`awg(8)`](https://github.com/amnezia-vpn/amneziawg-tools/blob/master/src/man/wg.8) Support for Windows
-
-The command line utility [`awg(8)`](https://github.com/amnezia-vpn/amneziawg-tools/blob/master/src/man/wg.8) works well on Windows. Being a Unix-centric project, it compiles with a build script:
-
-```text
-$ git clone https://github.com/amnezia-vpn/amneziawg-tools
-$ cd amneziawg-tools
-$ build
-```
-
-It interacts with AmneziaWG instances run by the main AmneziaWG for Windows program.
-
-When building on Windows, the aforementioned `build.bat` script takes care of building this.
+Remove `--stat` to inspect individual changes. `git diff --no-index` returns
+1 when the snapshots differ. Review uncommitted changes separately with
+`git status --short` and `git diff HEAD`.

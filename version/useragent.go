@@ -26,3 +26,7 @@ func Arch() string {
 func UserAgent() string {
 	return fmt.Sprintf("%s (%s; %s)", HTTPProduct, OsName(), Arch())
 }
+
+func TunnelStartupMessage() string {
+	return "Starting " + UserAgent()
+}

@@ -264,7 +264,7 @@ func main() {
 		if len(os.Args) != 3 {
 			usage()
 		}
-		err := tunnel.Run(os.Args[2])
+		err := tunnel.RunWithStartupMessage(os.Args[2], version.TunnelStartupMessage())
 		if err != nil {
 			fatal(err)
 		}
