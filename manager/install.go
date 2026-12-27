@@ -202,7 +202,7 @@ func InstallTunnel(configPath string) error {
 	}
 
 	err = service.Start()
-	go trackTunnelService(name, service) // Pass off reference to handle.
+	startTunnelTracker(name, service)
 	return err
 }
 

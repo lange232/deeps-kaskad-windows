@@ -6,12 +6,12 @@
 package manager
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
 	"runtime"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -52,26 +52,33 @@ var serviceTrackerCallbackPtr = windows.NewCallback(func(notifier *windows.SERVI
 type serviceSubscriptionState struct {
 	service *mgr.Service
 	cb      func(status uint32) bool
-	done    sync.WaitGroup
-	once    uint32
+	done    chan struct{}
+	mu      sync.Mutex
 }
 
-var serviceSubscriptionCallbackPtr = windows.NewCallback(func(notification uint32, context uintptr) uintptr {
-	state := (*serviceSubscriptionState)(unsafe.Pointer(context))
-	if atomic.LoadUint32(&state.once) != 0 {
-		return 0
-	}
+var serviceSubscriptionCallbackPtr = windows.NewCallback(func(notification uint32, state *serviceSubscriptionState) uintptr {
 	if notification == 0 {
 		status, err := state.service.Query()
 		if err == nil {
 			notification = svcStateToNotifyState(uint32(status.State))
 		}
 	}
-	if state.cb(notification) && atomic.CompareAndSwapUint32(&state.once, 0, 1) {
-		state.done.Done()
-	}
+	state.notify(notification)
 	return 0
 })
+
+func (s *serviceSubscriptionState) notify(status uint32) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case <-s.done:
+		return
+	default:
+		if s.cb(status) {
+			close(s.done)
+		}
+	}
+}
 
 func svcStateToNotifyState(s uint32) uint32 {
 	switch s {
@@ -110,21 +117,24 @@ func notifyStateToTunState(s uint32) TunnelState {
 	}
 }
 
-func trackService(service *mgr.Service, callback func(status uint32) bool) error {
+func trackService(ctx context.Context, service *mgr.Service, callback func(status uint32) bool) error {
 	var subscription uintptr
-	state := &serviceSubscriptionState{service: service, cb: callback}
-	state.done.Add(1)
+	state := &serviceSubscriptionState{service: service, cb: callback, done: make(chan struct{})}
+	// Windows retains this address until the subscription is removed.
+	var pin runtime.Pinner
+	pin.Pin(state)
+	defer pin.Unpin()
 	err := windows.SubscribeServiceChangeNotifications(service.Handle, windows.SC_EVENT_STATUS_CHANGE, serviceSubscriptionCallbackPtr, uintptr(unsafe.Pointer(state)), &subscription)
 	if err == nil {
 		defer windows.UnsubscribeServiceChangeNotifications(subscription)
 		status, err := service.Query()
 		if err == nil {
-			if callback(svcStateToNotifyState(uint32(status.State))) {
-				return nil
-			}
+			state.notify(svcStateToNotifyState(uint32(status.State)))
 		}
-		state.done.Wait()
-		runtime.KeepAlive(state.cb)
+		select {
+		case <-state.done:
+		case <-ctx.Done():
+		}
 		return nil
 	}
 	if !errors.Is(err, windows.ERROR_PROC_NOT_FOUND) {
@@ -148,13 +158,16 @@ func trackService(service *mgr.Service, callback func(status uint32) bool) error
 		NotifyCallback: serviceTrackerCallbackPtr,
 	}
 	for {
+		if ctx.Err() != nil {
+			return nil
+		}
 		err := windows.NotifyServiceStatusChange(service.Handle, serviceNotifications, notifier)
 		switch err {
 		case nil:
 			for {
 				if windows.SleepEx(uint32(time.Second*3/time.Millisecond), true) == windows.WAIT_IO_COMPLETION {
 					break
-				} else if callback(0) {
+				} else if ctx.Err() != nil || callback(0) {
 					return nil
 				}
 			}
@@ -174,7 +187,13 @@ func trackService(service *mgr.Service, callback func(status uint32) bool) error
 	}
 }
 
-func trackTunnelService(tunnelName string, service *mgr.Service) {
+func startTunnelTracker(name string, service *mgr.Service) {
+	if !managerWorkers.start(func(ctx context.Context) { trackTunnelService(ctx, name, service) }) {
+		service.Close()
+	}
+}
+
+func trackTunnelService(ctx context.Context, tunnelName string, service *mgr.Service) {
 	trackedTunnelsLock.Lock()
 	if _, found := trackedTunnels[tunnelName]; found {
 		trackedTunnelsLock.Unlock()
@@ -196,7 +215,11 @@ func trackTunnelService(tunnelName string, service *mgr.Service) {
 
 	for i := 0; i < 20; i++ {
 		if i > 0 {
-			time.Sleep(time.Second / 5)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second / 5):
+			}
 		}
 		if status, err := service.Query(); err != nil || status.State != svc.Stopped {
 			break
@@ -220,7 +243,7 @@ func trackTunnelService(tunnelName string, service *mgr.Service) {
 		return
 	}
 	lastState := TunnelUnknown
-	err := trackService(service, func(status uint32) bool {
+	err := trackService(ctx, service, func(status uint32) bool {
 		state := notifyStateToTunState(status)
 		var tunnelError error
 		if state == TunnelStopped {
@@ -255,7 +278,7 @@ func trackTunnelService(tunnelName string, service *mgr.Service) {
 		}
 		return state == TunnelStopped
 	})
-	if err != nil && !checkForDisabled() {
+	if err != nil && ctx.Err() == nil && !checkForDisabled() {
 		trackedTunnelsLock.Lock()
 		trackedTunnels[tunnelName] = TunnelStopped
 		trackedTunnelsLock.Unlock()
@@ -288,56 +311,69 @@ func trackExistingTunnels() error {
 		if err != nil {
 			continue
 		}
-		go trackTunnelService(name, service)
+		startTunnelTracker(name, service)
 	}
 	return nil
 }
 
+var scanNewServices = managerWorkers.callback(func() { trackExistingTunnels() })
+
 var servicesSubscriptionWatcherCallbackPtr = windows.NewCallback(func(notification uint32, context uintptr) uintptr {
-	trackExistingTunnels()
+	scanNewServices()
 	return 0
 })
 
-func watchNewTunnelServices() error {
+func watchNewTunnelServices() (func(), error) {
 	m, err := serviceManager()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var subscription uintptr
 	err = windows.SubscribeServiceChangeNotifications(m.Handle, windows.SC_EVENT_DATABASE_CHANGE, servicesSubscriptionWatcherCallbackPtr, 0, &subscription)
 	if err == nil {
-		// We probably could do:
-		//     defer windows.UnsubscribeServiceChangeNotifications(subscription)
-		// and then terminate after some point, but instead we just let this go forever; it's process-lived.
-		return trackExistingTunnels()
+		return func() { windows.UnsubscribeServiceChangeNotifications(subscription) }, trackExistingTunnels()
 	}
 	if !errors.Is(err, windows.ERROR_PROC_NOT_FOUND) {
-		return err
+		return nil, err
 	}
 
-	// TODO: Below this line is Windows 7 compatibility code, which hopefully we can delete at some point.
-	go func() {
-		runtime.LockOSThread()
-		notifier := &windows.SERVICE_NOTIFY{
-			Version:        windows.SERVICE_NOTIFY_STATUS_CHANGE,
-			NotifyCallback: serviceTrackerCallbackPtr,
-		}
-		for {
-			err := windows.NotifyServiceStatusChange(m.Handle, windows.SERVICE_NOTIFY_CREATED, notifier)
-			if err == nil {
-				windows.SleepEx(windows.INFINITE, true)
+	// Windows 7: use a dedicated handle so closing it cancels any outstanding
+	// notification without invalidating the shared manager connection.
+	watcher, err := mgr.Connect()
+	if err != nil {
+		return nil, err
+	}
+	managerWorkers.start(func(ctx context.Context) {
+		runtime.LockOSThread() // See trackService: never recycle this APC thread.
+		notifier := &windows.SERVICE_NOTIFY{Version: windows.SERVICE_NOTIFY_STATUS_CHANGE, NotifyCallback: serviceTrackerCallbackPtr}
+		defer func() {
+			watcher.Disconnect()
+			runtime.KeepAlive(notifier)
+		}()
+		for ctx.Err() == nil {
+			err := windows.NotifyServiceStatusChange(watcher.Handle, windows.SERVICE_NOTIFY_CREATED, notifier)
+			switch err {
+			case nil:
+				for windows.SleepEx(500, true) != windows.WAIT_IO_COMPLETION {
+					if ctx.Err() != nil {
+						return
+					}
+				}
 				if notifier.ServiceNames != nil {
 					windows.LocalFree(windows.Handle(unsafe.Pointer(notifier.ServiceNames)))
 					notifier.ServiceNames = nil
 				}
-				trackExistingTunnels()
-			} else if err == windows.ERROR_SERVICE_NOTIFY_CLIENT_LAGGING {
+			case windows.ERROR_SERVICE_NOTIFY_CLIENT_LAGGING:
 				continue
-			} else {
-				time.Sleep(time.Second * 3)
-				trackExistingTunnels()
+			default:
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(3 * time.Second):
+				}
 			}
+			scanNewServices()
 		}
-	}()
-	return trackExistingTunnels()
+	})
+	return nil, trackExistingTunnels()
 }

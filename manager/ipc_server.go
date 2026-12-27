@@ -7,10 +7,10 @@ package manager
 
 import (
 	"bytes"
+	"context"
 	"encoding/gob"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"net/netip"
@@ -43,8 +43,9 @@ var (
 )
 
 type ManagerService struct {
-	events    *os.File
-	eventLock sync.Mutex
+	events      *os.File
+	eventLock   sync.Mutex
+	eventWrites sync.WaitGroup
 	// adminUI reports that the connected UI runs in an administrator
 	// session. The UI process itself runs with a filtered user token; this
 	// flag, decided by the service at launch, is the only privilege signal.
@@ -134,11 +135,17 @@ func (s *ManagerService) start(tunnelName string) error {
 	}
 
 	// Stop those intersecting tunnels asynchronously.
-	go func() {
+	managerWorkers.start(func(ctx context.Context) {
 		for _, t := range tt {
+			if ctx.Err() != nil {
+				return
+			}
 			s.setRunning(t, "", false)
 		}
 		for _, t := range tt {
+			if ctx.Err() != nil {
+				return
+			}
 			state, err := s.State(t)
 			if err == nil && (state == TunnelStarted || state == TunnelStarting) {
 				log.Printf("[%s] Trying again to stop zombie tunnel", t)
@@ -146,7 +153,7 @@ func (s *ManagerService) start(tunnelName string) error {
 				time.Sleep(time.Millisecond * 100)
 			}
 		}
-	}()
+	})
 	// After the stop process has begun, but before it's finished, we install the new one.
 	if err := InstallTunnel(path); err != nil {
 		return err
@@ -597,11 +604,11 @@ func (s *ManagerService) Quit(stopTunnelsOnQuit bool) (alreadyQuit bool, err err
 
 	// Work around potential race condition of delivering messages to the wrong process by removing from notifications.
 	managerServicesLock.Lock()
+	delete(managerServices, s)
+	managerServicesLock.Unlock()
 	s.eventLock.Lock()
 	s.events = nil
 	s.eventLock.Unlock()
-	delete(managerServices, s)
-	managerServicesLock.Unlock()
 
 	if stopTunnelsOnQuit {
 		names, err := conf.ListConfigNames()
@@ -627,259 +634,29 @@ func (s *ManagerService) TestDriverSetup(enable bool) (restart bool, err error) 
 	return appvpndriver.Rollback()
 }
 
-func (s *ManagerService) ServeConn(reader io.Reader, writer io.Writer) {
-	decoder := gob.NewDecoder(reader)
-	encoder := gob.NewEncoder(writer)
-	for {
-		var methodType MethodType
-		err := decoder.Decode(&methodType)
-		if err != nil {
-			return
-		}
-		switch methodType {
-		case StoredConfigMethodType:
-			var tunnelName string
-			err := decoder.Decode(&tunnelName)
-			if err != nil {
-				return
-			}
-			config, retErr := s.StoredConfig(tunnelName)
-			if config == nil {
-				config = &conf.Config{}
-			}
-			err = encoder.Encode(*config)
-			if err != nil {
-				return
-			}
-			err = encoder.Encode(errToString(retErr))
-			if err != nil {
-				return
-			}
-		case TunnelTrafficMethodType:
-			if encoder.Encode(tunnelTraffic.snapshot()) != nil {
-				return
-			}
-		case StartMethodType, StopMethodType:
-			var tunnelName, key string
-			if decoder.Decode(&tunnelName) != nil || decoder.Decode(&key) != nil {
-				return
-			}
-			retErr := s.setRunning(tunnelName, key, methodType == StartMethodType)
-			err = encoder.Encode(errToString(retErr))
-			if err != nil {
-				return
-			}
-		case WaitForStopMethodType:
-			var tunnelName string
-			err := decoder.Decode(&tunnelName)
-			if err != nil {
-				return
-			}
-			retErr := s.WaitForStop(tunnelName)
-			err = encoder.Encode(errToString(retErr))
-			if err != nil {
-				return
-			}
-		case DeleteMethodType:
-			var tunnelName string
-			err := decoder.Decode(&tunnelName)
-			if err != nil {
-				return
-			}
-			retErr := s.Delete(tunnelName)
-			err = encoder.Encode(errToString(retErr))
-			if err != nil {
-				return
-			}
-		case StateMethodType:
-			var tunnelName string
-			err := decoder.Decode(&tunnelName)
-			if err != nil {
-				return
-			}
-			state, retErr := s.State(tunnelName)
-			err = encoder.Encode(state)
-			if err != nil {
-				return
-			}
-			err = encoder.Encode(errToString(retErr))
-			if err != nil {
-				return
-			}
-		case GlobalStateMethodType:
-			state := s.GlobalState()
-			err = encoder.Encode(state)
-			if err != nil {
-				return
-			}
-		case CreateMethodType, CreateWithoutOverwriteMethodType:
-			var config conf.Config
-			err := decoder.Decode(&config)
-			if err != nil {
-				return
-			}
-			tunnel, retErr := s.Create(&config, methodType == CreateMethodType)
-			if tunnel == nil {
-				tunnel = &Tunnel{}
-			}
-			err = encoder.Encode(tunnel)
-			if err != nil {
-				return
-			}
-			err = encoder.Encode(errToString(retErr))
-			if err != nil {
-				return
-			}
-		case SetAppExclusionsMethodType, SetAppSelectionMethodType, SetAppRoutingMethodType, ApplyAppRoutingMethodType:
-			var name, key string
-			var apps, offApps []string
-			var vpnOnly, disabled bool
-			if decoder.Decode(&name) != nil || decoder.Decode(&key) != nil || decoder.Decode(&apps) != nil {
-				return
-			}
-			hasSwitches := methodType == SetAppRoutingMethodType || methodType == ApplyAppRoutingMethodType
-			if hasSwitches && decoder.Decode(&offApps) != nil {
-				return
-			}
-			if methodType != SetAppExclusionsMethodType && decoder.Decode(&vpnOnly) != nil {
-				return
-			}
-			if hasSwitches && decoder.Decode(&disabled) != nil {
-				return
-			}
-			appliedLive, retErr := s.setAppSelection(name, key, apps, offApps, vpnOnly, disabled)
-			if methodType == ApplyAppRoutingMethodType && encoder.Encode(appliedLive) != nil {
-				return
-			}
-			err = encoder.Encode(errToString(retErr))
-			if err != nil {
-				return
-			}
-		case SetAllowedIPsMethodType, SetAllowedIPsAndSubnetsMethodType, SetAllowedIPsAndLocalSubnetsMethodType:
-			var name, expectedKey string
-			var prefixes, subnets []string
-			var allowRestart bool
-			if decoder.Decode(&name) != nil || decoder.Decode(&expectedKey) != nil || decoder.Decode(&prefixes) != nil {
-				return
-			}
-			if methodType != SetAllowedIPsMethodType && decoder.Decode(&subnets) != nil {
-				return
-			}
-			if decoder.Decode(&allowRestart) != nil {
-				return
-			}
-			saved, restarted, retErr := s.setAllowedIPs(name, expectedKey, prefixes, subnets, methodType, allowRestart)
-			if encoder.Encode(saved) != nil || encoder.Encode(restarted) != nil || encoder.Encode(errToString(retErr)) != nil {
-				return
-			}
-		case SetSharedSubnetsMethodType:
-			var name, key string
-			var subnets []string
-			if decoder.Decode(&name) != nil || decoder.Decode(&key) != nil || decoder.Decode(&subnets) != nil {
-				return
-			}
-			err = encoder.Encode(errToString(s.setSharedSubnets(name, key, subnets)))
-			if err != nil {
-				return
-			}
-		case ReplaceConfigMethodType, ReplaceConfigWithApprovalMethodType:
-			var name, expectedKey string
-			var config conf.Config
-			if decoder.Decode(&name) != nil || decoder.Decode(&expectedKey) != nil || decoder.Decode(&config) != nil {
-				return
-			}
-			// Legacy requests carry no explicit permission to interrupt a connection.
-			var allowRestart bool
-			if methodType == ReplaceConfigWithApprovalMethodType && decoder.Decode(&allowRestart) != nil {
-				return
-			}
-			saved, restarted, retErr := s.replaceConfig(name, expectedKey, &config, allowRestart)
-			if encoder.Encode(saved) != nil || encoder.Encode(restarted) != nil || encoder.Encode(errToString(retErr)) != nil {
-				return
-			}
-		case PublicKeyMethodType:
-			var name, key string
-			if decoder.Decode(&name) != nil {
-				return
-			}
-			var retErr error
-			if !conf.TunnelNameIsValid(name) {
-				retErr = errors.New("invalid tunnel name")
-			} else {
-				config, err := conf.LoadFromName(name)
-				retErr = err
-				if err == nil {
-					key = config.Interface.PrivateKey.Public().String()
-				}
-			}
-			if encoder.Encode(key) != nil || encoder.Encode(errToString(retErr)) != nil {
-				return
-			}
-		case TunnelsMethodType:
-			tunnels, retErr := s.Tunnels()
-			err = encoder.Encode(tunnels)
-			if err != nil {
-				return
-			}
-			err = encoder.Encode(errToString(retErr))
-			if err != nil {
-				return
-			}
-		case TestDriverSetupMethodType:
-			var enable bool
-			if decoder.Decode(&enable) != nil {
-				return
-			}
-			restart, retErr := s.TestDriverSetup(enable)
-			if encoder.Encode(restart) != nil || encoder.Encode(errToString(retErr)) != nil {
-				return
-			}
-		case QuitMethodType:
-			var stopTunnelsOnQuit bool
-			err := decoder.Decode(&stopTunnelsOnQuit)
-			if err != nil {
-				return
-			}
-			alreadyQuit, retErr := s.Quit(stopTunnelsOnQuit)
-			err = encoder.Encode(alreadyQuit)
-			if err != nil {
-				return
-			}
-			err = encoder.Encode(errToString(retErr))
-			if err != nil {
-				return
-			}
-		default:
-			return
-		}
-	}
-}
-
-func IPCServerListen(reader, writer, events *os.File, adminUI bool) {
+func IPCServerListen(reader, writer, events *os.File, adminUI bool) <-chan struct{} {
 	service := &ManagerService{
 		events:  events,
 		adminUI: adminUI,
 	}
 
+	done := make(chan struct{})
+	managerServicesLock.Lock()
+	managerServices[service] = true
+	managerServicesLock.Unlock()
 	go func() {
-		managerServicesLock.Lock()
-		managerServices[service] = true
-		managerServicesLock.Unlock()
+		defer close(done)
 		service.ServeConn(reader, writer)
 		managerServicesLock.Lock()
-		service.eventLock.Lock()
-		service.events = nil
-		service.eventLock.Unlock()
 		delete(managerServices, service)
 		managerServicesLock.Unlock()
+		// Once removed, the connection cannot acquire new event writers.
+		service.eventWrites.Wait()
 	}()
+	return done
 }
 
 func notifyAll(notificationType NotificationType, adminOnly bool, ifaces ...any) {
-	if len(managerServices) == 0 {
-		return
-	}
-
 	var buf bytes.Buffer
 	encoder := gob.NewEncoder(&buf)
 	err := encoder.Encode(notificationType)
@@ -898,14 +675,14 @@ func notifyAll(notificationType NotificationType, adminOnly bool, ifaces ...any)
 		if !m.adminUI && adminOnly {
 			continue
 		}
-		go func(m *ManagerService) {
+		m.eventWrites.Go(func() {
 			m.eventLock.Lock()
 			defer m.eventLock.Unlock()
 			if m.events != nil {
 				m.events.SetWriteDeadline(time.Now().Add(time.Second))
 				m.events.Write(buf.Bytes())
 			}
-		}(m)
+		})
 	}
 	managerServicesLock.RUnlock()
 }

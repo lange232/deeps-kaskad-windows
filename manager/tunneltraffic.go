@@ -31,6 +31,7 @@ type TunnelTrafficSample struct {
 }
 
 type tunnelTrafficCache struct {
+	readers sync.WaitGroup
 	mu      sync.Mutex
 	running map[string]*TunnelTrafficSample
 	reading map[string]bool
@@ -54,7 +55,7 @@ func (c *tunnelTrafficCache) poll(states map[string]TunnelState, read func(strin
 			c.running[name] = entry
 		}
 		c.reading[name] = true
-		go func() {
+		c.readers.Go(func() {
 			sample, err := read(name)
 			c.mu.Lock()
 			defer c.mu.Unlock()
@@ -63,7 +64,7 @@ func (c *tunnelTrafficCache) poll(states map[string]TunnelState, read func(strin
 			if err == nil && c.running[name] == entry {
 				*entry = sample
 			}
-		}()
+		})
 	}
 }
 
@@ -86,11 +87,15 @@ func (c *tunnelTrafficCache) snapshot() map[string]TunnelTrafficSample {
 }
 
 func monitorTunnelTraffic(ctx context.Context) {
+	// Only this loop starts readers; wait after the final poll.
+	defer tunnelTraffic.readers.Wait()
 	ticker := time.NewTicker(tunnelTrafficInterval)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
 		trackedTunnelsLock.Lock()
-		tunnelTraffic.poll(trackedTunnels, readTunnelTraffic)
+		tunnelTraffic.poll(trackedTunnels, func(name string) (TunnelTrafficSample, error) {
+			return readTunnelTraffic(ctx, name)
+		})
 		trackedTunnelsLock.Unlock()
 		select {
 		case <-ctx.Done():
@@ -100,7 +105,7 @@ func monitorTunnelTraffic(ctx context.Context) {
 	}
 }
 
-func readTunnelTraffic(name string) (TunnelTrafficSample, error) {
+func readTunnelTraffic(parent context.Context, name string) (TunnelTrafficSample, error) {
 	path, err := services.PipePathOfTunnel(name)
 	if err != nil {
 		return TunnelTrafficSample{}, err
@@ -111,7 +116,7 @@ func readTunnelTraffic(name string) (TunnelTrafficSample, error) {
 	}
 	config := namedpipe.DialConfig{ExpectedOwner: localSystem}
 	deadline := time.Now().Add(tunnelTrafficInterval)
-	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	ctx, cancel := context.WithDeadline(parent, deadline)
 	defer cancel()
 	pipe, err := config.DialContext(ctx, path)
 	if err != nil {

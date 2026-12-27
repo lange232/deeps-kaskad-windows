@@ -8,6 +8,7 @@ package manager
 import (
 	"errors"
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"unsafe"
@@ -24,6 +25,9 @@ const UIMissingWebView2ExitCode = 20
 const UINoWindowExitCode = 21
 
 type uiProcess struct {
+	// Serialize termination with handle release after Wait. A handle value
+	// can be reused by Windows immediately after CloseHandle.
+	mu     sync.Mutex
 	handle uintptr
 }
 
@@ -71,6 +75,8 @@ func launchUIProcess(executable string, args []string, workingDirectory string, 
 }
 
 func (p *uiProcess) release() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	handle := windows.Handle(atomic.SwapUintptr(&p.handle, uintptr(windows.InvalidHandle)))
 	if handle == windows.InvalidHandle {
 		return nil
@@ -103,6 +109,8 @@ func (p *uiProcess) Wait() (uint32, error) {
 }
 
 func (p *uiProcess) Kill() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	handle := windows.Handle(atomic.LoadUintptr(&p.handle))
 	if handle == windows.InvalidHandle {
 		return nil
