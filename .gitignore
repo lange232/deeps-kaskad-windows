@@ -2,6 +2,9 @@
 /.deps
 /.distfiles
 
+# Local panel credentials
+qa-panel.env
+
 # Build Output
 /x86
 /amd64
