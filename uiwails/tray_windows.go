@@ -20,9 +20,6 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// trayRecheckInterval is the slow poll while the icon is missing. A missing
-// icon is normally reported by the creation warning below, so this is only a
-// backstop, not a hot loop.
 const (
 	trayRefreshInterval = 5 * time.Second
 	trayRetryInterval   = 5 * time.Second
@@ -147,21 +144,25 @@ func (tray *trayController) start() {
 // registered before, so a failed first add needs an explicit retry here.
 func (tray *trayController) watch() {
 	// The first icon is created asynchronously during application startup.
-	if !tray.waitSettled(10 * time.Second) {
-		return
+	if tray.sleepOrDone(10 * time.Second) {
+		tray.watchRegistration(tray.recreate, tray.sleepOrDone)
 	}
+}
+
+func (tray *trayController) watchRegistration(recreate func(), wait func(time.Duration) bool) {
 	backoff := trayRetryInterval
 	for {
 		if tray.failed.CompareAndSwap(true, false) {
 			tray.holder.trayReady.Store(false)
 			tray.logger.Warn("tray icon was rejected by the shell; recreating")
-			tray.recreate()
-			if !tray.waitSettled(3 * time.Second) {
+			recreate()
+			if !wait(3 * time.Second) {
 				return
 			}
-			if tray.failed.CompareAndSwap(true, false) {
+			// Only consume the failure when starting the next attempt.
+			if tray.failed.Load() {
 				tray.logger.Warn("tray icon still rejected; retrying", "backoff", backoff)
-				if !tray.sleepOrDone(backoff) {
+				if !wait(backoff) {
 					return
 				}
 				backoff *= 2
@@ -175,25 +176,10 @@ func (tray *trayController) watch() {
 		if tray.holder.trayReady.CompareAndSwap(false, true) {
 			tray.logger.Info("tray icon registered")
 		}
-		if !tray.sleepOrDone(trayWatchInterval) {
+		if !wait(trayWatchInterval) {
 			return
 		}
 	}
-}
-
-// waitSettled waits for a creation round to report its result. The Wails add
-// is synchronous, so any failure is already logged when New returns; the
-// grace only covers the asynchronous startup path.
-func (tray *trayController) waitSettled(grace time.Duration) bool {
-	deadline := time.Now().Add(grace)
-	for time.Now().Before(deadline) {
-		select {
-		case <-tray.done:
-			return false
-		case <-time.After(200 * time.Millisecond):
-		}
-	}
-	return true
 }
 
 func (tray *trayController) sleepOrDone(d time.Duration) bool {
