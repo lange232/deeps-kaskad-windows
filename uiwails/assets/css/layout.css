@@ -198,7 +198,16 @@
     overflow: auto; overflow-wrap: anywhere; scrollbar-gutter: stable; line-height: var(--ui-lh-tight);
   }
   #advancedNotice:empty { visibility: hidden; }
+  #banners {
+    position: fixed; z-index: 8; right: 16px; bottom: 16px;
+    width: min(400px, calc(100% - 32px)); max-height: 35vh;
+    display: flex; align-items: flex-start; overflow: auto; overscroll-behavior: contain;
+    background: var(--ui-bg-layer-2); box-shadow: var(--ui-shadow-floating);
+    border-radius: var(--ui-radius-md);
+  }
   #banners:empty { display: none; }
+  #banners > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  #banners > button { position: sticky; top: 0; flex: none; }
   #dashboardView { flex-shrink: 0; gap: 0; }
   .dashboard-header {
     position: sticky; top: 0; z-index: 5;

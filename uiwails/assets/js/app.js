@@ -69,15 +69,22 @@ function renderPending() {
 
 document.addEventListener('focusout', () => setTimeout(renderPending, 0), true);
 
+let pollSequence = 0;
+let lastPollResult = 0;
 async function load() {
+  const sequence = ++pollSequence;
+  let message = '';
   try {
     const response = await fetch('/api/state', {cache: 'no-store'});
     if (!response.ok) throw new Error('HTTP ' + response.status);
     apply(await response.json());
   } catch (err) {
-    uiError = t('Backend unavailable: ', 'Сервер недоступен: ') + err.message;
-    renderBanners();
+    message = t('Backend unavailable: ', 'Сервер недоступен: ') + err.message;
   }
+  // An older poll can finish after a newer failure or recovery.
+  if (sequence <= lastPollResult) return;
+  lastPollResult = sequence;
+  setPollError(message);
 }
 
 if (isTunnelEditorWindow) {

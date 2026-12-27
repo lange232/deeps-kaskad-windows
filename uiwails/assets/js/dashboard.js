@@ -77,16 +77,50 @@ function render() {
   renderBanners();
 }
 
+let bannerKey = '';
+let pollError = '';
+let pollErrorDismissed = false;
+
+function setPollError(message) {
+  if (message === pollError) return;
+  pollError = message;
+  pollErrorDismissed = false;
+  renderBanners();
+}
+
 function renderBanners() {
   const host = $('banners');
+  const problems = state?.problems || [];
+  const messageKey = () => JSON.stringify([
+    state?.language, problems.map(p => p.message), uiError, pollErrorDismissed ? '' : pollError,
+  ]);
+  const key = messageKey();
+  // Polling must preserve scroll, focus and dismissal until the messages change.
+  if (key === bannerKey) return;
+  bannerKey = key;
   clear(host);
-  const problems = (state && state.problems) || [];
+  if (!problems.length && !uiError && (!pollError || pollErrorDismissed)) return;
+  const messages = document.createElement('div');
   for (const problem of problems) {
-    host.appendChild(el('div', 'banner', problem.message));
+    messages.appendChild(el('div', 'banner', problem.message));
   }
   if (uiError) {
-    host.appendChild(el('div', 'banner', uiError));
+    messages.appendChild(el('div', 'banner', uiError));
   }
+  if (pollError && !pollErrorDismissed) {
+    messages.appendChild(el('div', 'banner', pollError));
+  }
+  const close = el('button', 'icon quiet', '×');
+  close.title = t('Close notice', 'Закрыть уведомление');
+  close.setAttribute('aria-label', close.title);
+  close.addEventListener('click', () => {
+    uiError = '';
+    pollErrorDismissed = !!pollError;
+    bannerKey = messageKey();
+    clear(host);
+  });
+  host.append(messages, close);
+  host.scrollTop = 0;
 }
 
 function renderTunnelPicker() {

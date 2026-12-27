@@ -58,7 +58,6 @@
     color: var(--ui-state-warning-fg);
     font-size: var(--ui-fs-sm);
   }
-  .banner button { margin-left: 10px; }
   .notice {
     padding: 10px 12px; margin-bottom: 12px;
     border-radius: var(--ui-radius-md);
