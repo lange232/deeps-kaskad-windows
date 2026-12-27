@@ -35,6 +35,11 @@ it sees the globals declared by the classic scripts.
 | 20 | `app.js` | State application, revision/tunnel-view restoration, initial load and polling; starts either the editor or the main dashboard. | Everything above; must be the last classic script. |
 | module | `window_controls.js` | Wails window controls (minimize/maximize/close) and maximize state events. | `bootstrap.js`, `state.js` (`$`), `navigation.js` (`renderWindowControls`), `api.js` (`run`), `/wails/runtime.js`. |
 
+`visibilitychange` suspends periodic dashboard reads and discards late poll
+results while the main WebView is hidden. On return, fetch state immediately,
+resume the log from its cursor, and refresh devices only on the Devices page.
+Keep explicit commands and the native tray and tunnel monitors independent.
+
 ## Styles
 
 `index.html` loads `theme.css` first, then the inline styles that used to follow

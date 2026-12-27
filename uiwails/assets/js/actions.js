@@ -200,6 +200,7 @@ for (const dialog of document.querySelectorAll('dialog.work-dialog')) {
 $('routeDialog').addEventListener('close', () => {
   if (!$('routeDialog').open) {
     editor = null;
+    $('routeDialogBody').replaceChildren();
     renderPending();
   }
 });
@@ -210,14 +211,21 @@ $('groupName').addEventListener('input', () => {
   refreshGroupSave();
 });
 $('appsDialog').addEventListener('close', () => {
-  if (!$('appsDialog').open) appsPicker = null;
+  if ($('appsDialog').open) return;
+  appsPicker?.request.abort();
+  appsPicker = null;
+  $('appsDialogSearch').oninput = null;
+  $('appsDialogList').replaceChildren();
 });
 $('groupDialog').addEventListener('close', () => {
-  if (!$('groupDialog').open) groupEditor = null;
+  if ($('groupDialog').open) return;
+  groupEditor = null;
+  $('groupAppList').replaceChildren();
 });
 $('folderDialog').addEventListener('close', () => {
   if ($('folderDialog').open) return;
   folderScan = null;
+  $('folderDialogList').replaceChildren();
   if ($('groupDialog').open) $('groupFolder').focus({preventScroll: true});
 });
 $('accountForm').addEventListener('submit', submitAccount);

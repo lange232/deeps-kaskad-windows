@@ -71,18 +71,19 @@ document.addEventListener('focusout', () => setTimeout(renderPending, 0), true);
 
 let pollSequence = 0;
 let lastPollResult = 0;
-async function load() {
+async function load(poll) {
   const sequence = ++pollSequence;
   let message = '';
   try {
-    const response = await fetch('/api/state', {cache: 'no-store'});
+    const response = await fetch('/api/state', {cache: 'no-store', signal: poll?.controller.signal});
     if (!response.ok) throw new Error('HTTP ' + response.status);
-    apply(await response.json());
+    const next = await response.json();
+    if (!poll?.discarded) apply(next);
   } catch (err) {
     message = t('Backend unavailable: ', 'Сервер недоступен: ') + err.message;
   }
   // An older poll can finish after a newer failure or recovery.
-  if (sequence <= lastPollResult) return;
+  if (sequence <= lastPollResult || poll?.discarded) return;
   lastPollResult = sequence;
   setPollError(message);
 }
@@ -105,7 +106,42 @@ if (isTunnelEditorWindow) {
   placeMainNavigation();
   narrowWindow.addEventListener('change', placeMainNavigation);
   $('windowUpdate').addEventListener('click', () => run(() => post('/api/about/open')));
-  load();
-  setInterval(load, 1500);
-  setInterval(refreshDevices, 5000);
+  // Explicit reads after commands are independent of periodic polling.
+  let stateTimer = 0;
+  let pollRequest = null;
+  async function pollState() {
+    if (document.hidden || pollRequest) return;
+    const request = {controller: new AbortController(), discarded: false};
+    pollRequest = request;
+    // A stalled response must not block all subsequent updates.
+    const timeout = setTimeout(() => request.controller.abort(), 15000);
+    try {
+      await load(request);
+    } finally {
+      clearTimeout(timeout);
+      if (pollRequest === request) pollRequest = null;
+    }
+  }
+  function syncPolling() {
+    syncDevicePolling();
+    if (document.hidden) {
+      clearInterval(stateTimer);
+      stateTimer = 0;
+      // Aborting a local fetch while WebView2 hides can race Wails' request
+      // handler. Let it finish, but discard its data even after a quick show.
+      if (pollRequest) pollRequest.discarded = true;
+      pollRequest = null;
+      stopLog();
+      return;
+    }
+    if (stateTimer) return;
+    stateTimer = setInterval(pollState, 1500);
+    pollState();
+    if (view === 'advanced' && advancedTab === 'log') {
+      if (state) resumeLog();
+      else startLog();
+    }
+  }
+  document.addEventListener('visibilitychange', syncPolling);
+  syncPolling();
 }

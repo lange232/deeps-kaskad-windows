@@ -30,7 +30,7 @@ let appsPicker = null;
 async function openAppsDialog() {
   const dialog = $('appsDialog');
   if (dialog.open) return;
-  const picker = {apps: null, selected: new Set(), loadError: ''};
+  const picker = {apps: null, selected: new Set(), loadError: '', request: new AbortController()};
   appsPicker = picker;
   $('appsDialogTitle').textContent = t('Add applications', 'Добавить приложения');
   $('appsDialogSearch').placeholder = t('Search by name or path', 'Поиск по имени или пути');
@@ -43,7 +43,7 @@ async function openAppsDialog() {
   showWorkDialog(dialog);
   renderInstalledApps();
   try {
-    const response = await fetch('/api/apps/installed', {cache: 'no-store'});
+    const response = await fetch('/api/apps/installed', {cache: 'no-store', signal: picker.request.signal});
     if (!response.ok) throw new Error((await response.text()).trim() || 'HTTP ' + response.status);
     const payload = await response.json();
     picker.apps = payload.apps || [];

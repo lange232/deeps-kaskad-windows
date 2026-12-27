@@ -153,8 +153,24 @@ function renderDevices() {
   if (scroller && scroller.scrollTop !== scrollTop) scroller.scrollTop = scrollTop;
 }
 
+let devicesTimer = 0;
+function syncDevicePolling() {
+  if (document.hidden || view !== 'devices') {
+    clearInterval(devicesTimer);
+    devicesTimer = 0;
+    cancelDeviceRefresh();
+    return;
+  }
+  if (!devicesTimer) devicesTimer = setInterval(refreshDevices, 5000);
+  refreshDevices();
+}
+
+function cancelDeviceRefresh() {
+  devicesRequest = null;
+}
+
 async function refreshDevices() {
-  if (view !== 'devices' || !state?.signedIn || devicesRequest || deviceTask) return;
+  if (document.hidden || view !== 'devices' || !state?.signedIn || devicesRequest || deviceTask) return;
   const request = {};
   devicesRequest = request;
   try {
@@ -173,7 +189,8 @@ async function refreshDevices() {
 }
 
 function resetDeviceSession() {
-  devicesRequest = deviceTask = devicesCache = deviceTraffic = deviceEdit = null;
+  cancelDeviceRefresh();
+  deviceTask = devicesCache = deviceTraffic = deviceEdit = null;
   trafficLoadToken++;
   selectedDevice = 0;
   pendingDeviceAnimation = 0;

@@ -1,10 +1,11 @@
 'use strict';
-async function deviceRequest(path, body) {
+async function deviceRequest(path, body, signal) {
   const response = await fetch(path, body ? {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(body),
-  } : {cache: 'no-store'});
+    signal,
+  } : {cache: 'no-store', signal});
   if (!response.ok) throw new Error((await response.text()).trim() || 'HTTP ' + response.status);
   return response.json();
 }
@@ -18,7 +19,7 @@ async function deviceCommand(path, body) {
   const focus = $('devicesView').contains(document.activeElement) ? captureFocus() : null;
   const task = {};
   deviceTask = task;
-  devicesRequest = null;
+  cancelDeviceRefresh();
   devicesError = '';
   renderDevices();
   try {
@@ -45,11 +46,12 @@ async function openDeviceExits(id) {
   const device = devicesCache?.devices?.find(device => device.id === id);
   if (!device) return;
   const draft = {id, name: device.name, rows: [], original: [], loading: true, saving: false, error: ''};
+  draft.request = new AbortController();
   deviceExitEditor = draft;
   renderDeviceExits();
   showWorkDialog($('deviceExitsDialog'));
   try {
-    draft.rows = await deviceRequest('/api/devices/exits', {id});
+    draft.rows = await deviceRequest('/api/devices/exits', {id}, draft.request.signal);
     draft.original = draft.rows.map(row => row.id);
   } catch (err) {
     draft.error = err.message;
@@ -117,8 +119,10 @@ function moveDeviceExit(id, delta) {
 
 function closeDeviceExits() {
   const id = deviceExitEditor?.id;
+  deviceExitEditor?.request.abort();
   deviceExitEditor = null;
   $('deviceExitsDialog').close();
+  $('deviceExitsList').replaceChildren();
   if (id) $('devicesBody').querySelector(`[data-action="device-exits"][data-id="${id}"]`)?.focus({preventScroll: true});
 }
 

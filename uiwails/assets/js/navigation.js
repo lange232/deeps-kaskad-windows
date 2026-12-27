@@ -193,7 +193,7 @@ function applyView() {
   } catch (_) {
     // Persistence is best effort.
   }
-  const logVisible = view === 'advanced' && advancedTab === 'log';
+  const logVisible = !document.hidden && view === 'advanced' && advancedTab === 'log';
   if (logVisible && !logTimer) startLog();
   if (!logVisible && logTimer) stopLog();
   // Re-read the driver status (certificate stores, test mode) on every open.
@@ -258,7 +258,7 @@ function setView(next) {
   }
   applyView();
   if (state) renderPreserving();
-  if (next === 'devices') refreshDevices();
+  syncDevicePolling();
 }
 
 function setAdvancedTab(tab) {

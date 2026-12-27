@@ -4,6 +4,12 @@ function startLog() {
   logLines = [];
   logCursor = 'all';
   $('logView').textContent = t('Waiting for log lines…', 'Ожидание строк журнала…');
+  resumeLog();
+}
+
+// Keep the cursor and the current selection when returning from the tray.
+function resumeLog() {
+  if (document.hidden || logTimer) return;
   pollLog();
   logTimer = setInterval(pollLog, 1000);
 }
@@ -13,17 +19,16 @@ function stopLog() {
     clearInterval(logTimer);
     logTimer = 0;
   }
-  logRequest?.abort();
   logRequest = null;
 }
 
 async function pollLog() {
-  if (logRequest) return;
-  const request = new AbortController();
+  if (logRequest || document.hidden) return;
+  const request = {};
   logRequest = request;
   try {
     const response = await fetch('/api/log?cursor=' + encodeURIComponent(logCursor),
-      {cache: 'no-store', signal: request.signal});
+      {cache: 'no-store'});
     if (!response.ok) return;
     const batch = await response.json();
     if (logRequest !== request) return;
