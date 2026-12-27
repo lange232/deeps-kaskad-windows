@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
@@ -124,9 +125,10 @@ type Client struct {
 	token string
 	http  *http.Client
 
-	mu       sync.Mutex
-	tunnel   *tunnelState
-	tunnelUp bool
+	mu           sync.Mutex
+	tunnel       *tunnelState
+	tunnelUp     bool
+	routeReadyBy time.Time
 }
 
 func New(server, token string) (*Client, error) {
@@ -209,6 +211,7 @@ func traceRequestWrite(ctx context.Context) (context.Context, *atomic.Bool) {
 func (c *Client) request(ctx context.Context, method, path string, query, form url.Values, out any) error {
 	var lastErr error
 	safe := safeRequestMethod(method)
+targets:
 	for _, target := range c.requestTargets() {
 		attemptCtx := ctx
 		cancel := func() {}
@@ -217,7 +220,26 @@ func (c *Client) request(ctx context.Context, method, path string, query, form u
 		}
 		tracedCtx, wroteHeaders := traceRequestWrite(attemptCtx)
 		resetOutput(out)
-		err := c.requestBase(tracedCtx, target.http, target.base+path, method, path, query, form, out)
+		var err error
+		for {
+			err = c.requestBase(tracedCtx, target.http, target.base+path, method, path, query, form, out)
+			if err == nil || target.tunnel == nil || wroteHeaders.Load() || !time.Now().Before(target.routeReadyBy) {
+				break
+			}
+			var op *net.OpError
+			if !errors.As(err, &op) || op.Op != "dial" || !routeUnavailable(op.Err) {
+				break
+			}
+			if !c.waitForRoute(attemptCtx, target) {
+				// A short request can fall back without disabling the tunnel
+				// for subsequent requests, or poisoning a new connection.
+				cancel()
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				continue targets
+			}
+		}
 		cancel()
 		if err == nil {
 			return nil

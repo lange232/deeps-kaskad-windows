@@ -1,6 +1,7 @@
 package kaskad
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -94,6 +95,9 @@ func (c *Client) SetTunnelUp(up bool) {
 		return
 	}
 	c.tunnelUp = up
+	if up {
+		c.routeReadyBy = time.Now().Add(5 * time.Second)
+	}
 	if !up && c.tunnel != nil {
 		c.tunnel.broken = false
 		c.tunnel.err = nil
@@ -197,9 +201,10 @@ func spkiPin(cert *x509.Certificate) string {
 
 // requestTarget is one base URL a request may use, in order.
 type requestTarget struct {
-	base   string
-	http   *http.Client
-	tunnel *tunnelState
+	base         string
+	http         *http.Client
+	tunnel       *tunnelState
+	routeReadyBy time.Time
 }
 
 func (c *Client) requestTargets() []requestTarget {
@@ -207,10 +212,24 @@ func (c *Client) requestTargets() []requestTarget {
 	defer c.mu.Unlock()
 	targets := make([]requestTarget, 0, 2)
 	if t := c.tunnel; t != nil && c.tunnelUp && !t.broken {
-		targets = append(targets, requestTarget{base: t.base, http: t.http, tunnel: t})
+		targets = append(targets, requestTarget{base: t.base, http: t.http, tunnel: t, routeReadyBy: c.routeReadyBy})
 	}
 	targets = append(targets, requestTarget{base: c.base, http: c.http})
 	return targets
+}
+
+// Windows may announce a running service while duplicate address detection
+// still prevents dialing the gateway. Share one startup window across requests.
+func (c *Client) waitForRoute(ctx context.Context, target requestTarget) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(200 * time.Millisecond):
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return ctx.Err() == nil && c.tunnelUp && c.tunnel == target.tunnel &&
+		!target.tunnel.broken && c.routeReadyBy == target.routeReadyBy
 }
 
 // failTunnel stops using the in-tunnel address until the next connection.
