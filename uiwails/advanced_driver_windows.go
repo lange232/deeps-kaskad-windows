@@ -16,6 +16,7 @@ func (host *dashboardHost) handleDriverRefresh(w http.ResponseWriter, r *http.Re
 		return
 	}
 	host.mu.Lock()
+	host.driverGeneration++
 	host.driverChecked = time.Time{}
 	host.mu.Unlock()
 	writeState(w, host)
@@ -28,9 +29,10 @@ func (host *dashboardHost) handleDriverSetup(w http.ResponseWriter, r *http.Requ
 	if !decodeBody(w, r, &body) {
 		return
 	}
+	host.refreshDriverStatus()
 	host.mu.Lock()
 	host.advancedNotice = nil
-	if body.Enable || !host.driverStatusLocked().CanRollback {
+	if body.Enable || host.busy != "" || !host.driverStatus.CanRollback {
 		host.mu.Unlock()
 		writeState(w, host)
 		return
@@ -59,6 +61,7 @@ func (host *dashboardHost) handleDriverSetup(w http.ResponseWriter, r *http.Requ
 		restart, err := manager.IPCClientTestDriverSetup(false)
 		host.mu.Lock()
 		host.busy = ""
+		host.driverGeneration++
 		host.driverChecked = time.Time{}
 		if restart {
 			host.driverDisablePending = true
@@ -72,15 +75,28 @@ func (host *dashboardHost) handleDriverSetup(w http.ResponseWriter, r *http.Requ
 	writeState(w, host)
 }
 
-// driverStatusLocked builds the test-driver status. Reading the certificate
-// stores is not free, so the answer is cached briefly; a running setup bypasses
-// the cache to show the "Configuring…" notice.
-func (host *dashboardHost) driverStatusLocked() dashboard.DriverStatus {
+// Serialize certificate store reads separately from dashboard updates.
+func (host *dashboardHost) refreshDriverStatus() {
+	host.driverReadMu.Lock()
+	defer host.driverReadMu.Unlock()
+	host.mu.Lock()
 	if host.busy != opDriver && time.Since(host.driverChecked) < 15*time.Second {
-		return host.driverStatus
+		host.mu.Unlock()
+		return
 	}
-
+	generation := host.driverGeneration
+	host.mu.Unlock()
 	status := appvpndriver.ReadStatus()
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	if host.driverGeneration != generation {
+		return
+	}
+	host.driverStatus = host.buildDriverStatusLocked(status)
+	host.driverChecked = time.Now()
+}
+
+func (host *dashboardHost) buildDriverStatusLocked(status appvpndriver.Status) dashboard.DriverStatus {
 	disabling := (status.DisablePending || host.driverDisablePending) && (!status.TestModeKnown || status.TestMode)
 	enabling := status.EnablePending && (!status.TestModeKnown || !status.TestMode)
 
@@ -123,7 +139,5 @@ func (host *dashboardHost) driverStatusLocked() dashboard.DriverStatus {
 			"Для отмены прежней настройки нужны права администратора.")
 	}
 
-	host.driverStatus = view
-	host.driverChecked = time.Now()
 	return view
 }

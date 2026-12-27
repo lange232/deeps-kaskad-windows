@@ -52,24 +52,28 @@ func TestSubnetApplyAbortsWhenConfirmedStateChanges(t *testing.T) {
 				t.Fatal(err)
 			}
 			host := &dashboardHost{
-				client: client,
-				settings: kaskad.Settings{
-					Server: client.Server(), Email: "user@example.org",
-					OwnConfig:     kaskad.Config{ID: 7, Gateway: "10.80.0.1"},
-					OwnTunnelName: "Panel", OwnTunnelKey: "panel-key",
-					MainTunnelSource: "panel",
+				sessionState: sessionState{
+					client: client,
+					settings: kaskad.Settings{
+						Server: client.Server(), Email: "user@example.org",
+						OwnConfig:     kaskad.Config{ID: 7, Gateway: "10.80.0.1"},
+						OwnTunnelName: "Panel", OwnTunnelKey: "panel-key",
+						MainTunnelSource: "panel",
+					},
+					own: kaskad.Config{ID: 7, Gateway: "10.80.0.1"},
 				},
-				own: kaskad.Config{ID: 7, Gateway: "10.80.0.1"},
 				primaryView: primaryView{
 					profile:    &dashboard.Profile{SinglePeer: true, Addresses: []string{"10.80.0.5"}, AllowedIPs: []string{"10.0.0.0/8"}},
 					local:      &manager.Tunnel{Name: "Panel"},
 					localState: manager.TunnelStarted,
 				},
-				isAdmin:       true,
-				tunnelKeys:    map[string]string{"Panel": "panel-key"},
-				tunnelStates:  map[string]manager.TunnelState{"Panel": manager.TunnelStarted},
-				subnetsLoaded: true,
-				driverChecked: time.Now(),
+				isAdmin: true,
+				tunnelInventory: tunnelInventory{
+					tunnelKeys:   map[string]string{"Panel": "panel-key"},
+					tunnelStates: map[string]manager.TunnelState{"Panel": manager.TunnelStarted},
+				},
+				subnetState:   subnetState{subnetsLoaded: true},
+				advancedState: advancedState{driverChecked: time.Now()},
 			}
 			host.subnets.Refresh([]kaskad.Subnet{
 				{ID: 1, Name: "office", Routes: "10.1.0.0/24", Enabled: true},
@@ -111,8 +115,9 @@ func TestSubnetConfirmationIgnoresTrafficOnly(t *testing.T) {
 	profile := dashboard.Profile{SinglePeer: true}
 	settings := kaskad.Settings{MainTunnelSource: "panel", OwnTunnelKey: "key", OwnTunnelName: "Panel"}
 	host := &dashboardHost{
-		client: client, own: own, settings: settings, subnetsLoaded: true,
-		primaryView: primaryView{profile: &profile, local: &manager.Tunnel{Name: "Panel"}},
+		sessionState: sessionState{client: client, own: own, settings: settings},
+		subnetState:  subnetState{subnetsLoaded: true},
+		primaryView:  primaryView{profile: &profile, local: &manager.Tunnel{Name: "Panel"}},
 	}
 	valid := func() bool {
 		return host.sameSubnetApplyStateLocked(client, own, profile, settings, "key", "Panel", nil)
@@ -139,10 +144,13 @@ func TestSubnetRetryVisibleUntilConnected(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := &dashboardHost{
-		client: client, own: kaskad.Config{ID: 7}, isAdmin: true, subnetsLoaded: true,
-		settings:     kaskad.Settings{MainTunnelSource: "panel", OwnTunnelKey: "key", OwnTunnelName: "Panel"},
-		primaryView:  primaryView{profile: &dashboard.Profile{SinglePeer: true}, local: &manager.Tunnel{Name: "Panel"}},
-		tunnelStates: make(map[string]manager.TunnelState), driverChecked: time.Now(),
+		isAdmin: true, subnetState: subnetState{subnetsLoaded: true},
+		sessionState: sessionState{client: client, own: kaskad.Config{ID: 7},
+			settings: kaskad.Settings{MainTunnelSource: "panel", OwnTunnelKey: "key", OwnTunnelName: "Panel"},
+		},
+		primaryView:     primaryView{profile: &dashboard.Profile{SinglePeer: true}, local: &manager.Tunnel{Name: "Panel"}},
+		tunnelInventory: tunnelInventory{tunnelStates: make(map[string]manager.TunnelState)},
+		advancedState:   advancedState{driverChecked: time.Now()},
 	}
 	host.subnetsPending, host.subnetReconnectPending = dashboard.SubnetApplyOutcome(true, true, true, errors.New("start failed"))
 	host.subnetsErr = subnetLocalApplyError()

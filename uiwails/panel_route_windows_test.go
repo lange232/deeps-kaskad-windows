@@ -15,11 +15,15 @@ func TestPanelRouteFollowsVerifiedProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := &dashboardHost{
-		client:       client,
-		own:          kaskad.Config{ID: 1, Gateway: "10.80.0.1"},
-		settings:     kaskad.Settings{OwnTunnelName: "Panel", OwnTunnelKey: "original"},
-		tunnelKeys:   map[string]string{"panel": "replacement"},
-		tunnelStates: make(map[string]manager.TunnelState),
+		sessionState: sessionState{
+			client:   client,
+			own:      kaskad.Config{ID: 1, Gateway: "10.80.0.1"},
+			settings: kaskad.Settings{OwnTunnelName: "Panel", OwnTunnelKey: "original"},
+		},
+		tunnelInventory: tunnelInventory{
+			tunnelKeys:   map[string]string{"panel": "replacement"},
+			tunnelStates: make(map[string]manager.TunnelState),
+		},
 	}
 	host.recordTunnelChange("panel", manager.TunnelStarted, nil)
 	if client.UsingTunnel() {
@@ -47,11 +51,15 @@ func TestPanelRouteChangesOnlyOnStateUpdates(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := &dashboardHost{
-		client:       client,
-		own:          kaskad.Config{ID: 1, Gateway: "10.80.0.1"},
-		settings:     kaskad.Settings{OwnTunnelName: "Panel", OwnTunnelKey: "original"},
-		tunnelKeys:   map[string]string{"panel": "original"},
-		tunnelStates: map[string]manager.TunnelState{"panel": manager.TunnelStarted},
+		sessionState: sessionState{
+			client:   client,
+			own:      kaskad.Config{ID: 1, Gateway: "10.80.0.1"},
+			settings: kaskad.Settings{OwnTunnelName: "Panel", OwnTunnelKey: "original"},
+		},
+		tunnelInventory: tunnelInventory{
+			tunnelKeys:   map[string]string{"panel": "original"},
+			tunnelStates: map[string]manager.TunnelState{"panel": manager.TunnelStarted},
+		},
 	}
 	host.snapshot()
 	if client.UsingTunnel() {
@@ -73,14 +81,18 @@ func TestPanelRouteFollowsOwnProfileAcrossPrimaryChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := &dashboardHost{
-		client: client,
-		own:    kaskad.Config{ID: 1, Gateway: "10.80.0.1"},
-		settings: kaskad.Settings{
-			OwnTunnelName: "Panel", OwnTunnelKey: "original",
-			MainTunnelSource: "local", MainTunnelName: "other", MainTunnelKey: "other-key",
+		sessionState: sessionState{
+			client: client,
+			own:    kaskad.Config{ID: 1, Gateway: "10.80.0.1"},
+			settings: kaskad.Settings{
+				OwnTunnelName: "Panel", OwnTunnelKey: "original",
+				MainTunnelSource: "local", MainTunnelName: "other", MainTunnelKey: "other-key",
+			},
 		},
-		tunnelKeys:   map[string]string{"panel": "original", "other": "other-key"},
-		tunnelStates: map[string]manager.TunnelState{"panel": manager.TunnelStarted, "other": manager.TunnelStarted},
+		tunnelInventory: tunnelInventory{
+			tunnelKeys:   map[string]string{"panel": "original", "other": "other-key"},
+			tunnelStates: map[string]manager.TunnelState{"panel": manager.TunnelStarted, "other": manager.TunnelStarted},
+		},
 	}
 	host.syncPanelRouteLocked()
 	if !client.UsingTunnel() {

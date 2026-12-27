@@ -35,10 +35,16 @@ func (host *dashboardHost) language() string {
 
 // snapshot builds the JSON document served by every endpoint.
 func (host *dashboardHost) snapshot() dashboard.State {
+	host.refreshDriverStatus()
+	available := vpnOnlyAvailable()
 	host.mu.Lock()
 	defer host.mu.Unlock()
-
 	host.revision++
+	return host.buildStateLocked(available)
+}
+
+// buildStateLocked only projects the current model. No service or disk reads.
+func (host *dashboardHost) buildStateLocked(vpnAvailable bool) dashboard.State {
 	state := dashboard.State{
 		Revision:      host.revision,
 		Language:      host.language(),
@@ -183,7 +189,7 @@ func (host *dashboardHost) snapshot() dashboard.State {
 	state.Apps.RoutingEnabled = host.apps.Loaded() && !host.apps.RoutingDisabled()
 	state.Apps.VPNOnly = host.apps.VPNOnly()
 	state.Apps.CanApplyLive = host.localState == manager.TunnelStarted && host.apps.CanApplyLive()
-	state.Apps.VPNOnlyAvailable = vpnOnlyAvailable()
+	state.Apps.VPNOnlyAvailable = vpnAvailable
 	state.Apps.CanAdd = host.profile != nil && host.apps.Loaded() && host.isAdmin && canEdit &&
 		len(host.apps.Paths()) < dashboard.MaxApps
 	groups := host.appGroupsLocked()
@@ -205,7 +211,7 @@ func (host *dashboardHost) snapshot() dashboard.State {
 
 	state.Advanced = dashboard.Advanced{
 		Notice: host.advancedNotice,
-		Driver: host.driverStatusLocked(),
+		Driver: host.driverStatus,
 	}
 	if host.advancedDetails != nil {
 		details := *host.advancedDetails

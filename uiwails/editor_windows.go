@@ -433,6 +433,7 @@ func (host *dashboardHost) finishTunnelEdit(oldName, savedName, savedKey, kind, 
 				host.problems = []dashboard.Problem{{Kind: dashboard.KindTunnel, Message: warning}}
 			} else {
 				host.settings = updated
+				host.invalidateReadsLocked()
 			}
 		}
 	}

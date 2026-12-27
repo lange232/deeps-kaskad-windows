@@ -70,7 +70,7 @@ func TestResolveTunnelChangeChecksProfileOnlyForStart(t *testing.T) {
 }
 
 func TestLaunchTunnelChangeReportsBusyAndResolverErrors(t *testing.T) {
-	host := &dashboardHost{storageErr: errors.New("no storage")}
+	host := &dashboardHost{sessionState: sessionState{storageErr: errors.New("no storage")}}
 	host.busy = opExits
 	host.problems = nil
 	if host.launchTunnelChange(staticTunnelChange(tunnelChange{tunnel: manager.Tunnel{Name: "x"}, start: true}), true, nil) {
@@ -101,7 +101,7 @@ func TestLaunchTunnelChangeReportsBusyAndResolverErrors(t *testing.T) {
 }
 
 func TestPrimaryChangeBlockedDuringTunnelResolution(t *testing.T) {
-	host := &dashboardHost{storageErr: errors.New("test")}
+	host := &dashboardHost{sessionState: sessionState{storageErr: errors.New("test")}}
 	host.settings.MainTunnelName = "office"
 	release := make(chan struct{})
 	done := make(chan error, 1)

@@ -359,6 +359,7 @@ func (host *dashboardHost) handleRouteIcon(w http.ResponseWriter, r *http.Reques
 	id := r.URL.Query().Get("id")
 	host.mu.Lock()
 	client := host.client
+	scope := host.readContextLocked()
 	presets := slices.Clone(host.catalog.Presets)
 	host.mu.Unlock()
 	if client == nil || id == "" {
@@ -377,10 +378,10 @@ func (host *dashboardHost) handleRouteIcon(w http.ResponseWriter, r *http.Reques
 		http.NotFound(w, r)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := requestReadContext(scope, r.Context(), 10*time.Second)
 	defer cancel()
 	file, err := client.PresetIconPath(ctx, *preset)
-	if err != nil || file == "" {
+	if err != nil || file == "" || scope.Err() != nil {
 		http.NotFound(w, r)
 		return
 	}

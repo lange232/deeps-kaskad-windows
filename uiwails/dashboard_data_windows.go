@@ -3,6 +3,7 @@
 package uiwails
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"time"
@@ -49,27 +50,65 @@ func (host *dashboardHost) recordTunnelChange(name string, state manager.TunnelS
 	}
 }
 
-// refreshLocal resolves the configured primary profile, its state and the
-// editable parts of its configuration, and reads counters for running tunnels.
-// It never touches the panel.
-func (host *dashboardHost) refreshLocal() {
-	host.mu.Lock()
-	settings := host.settings
-	panel := host.panelMode()
-	primaryRevision := host.primaryRevision
-	appsSaveRevision := host.appsSaveRevision
-	storageErr := host.storageErr
-	host.mu.Unlock()
-	if storageErr != nil {
-		return
-	}
+type localRead struct {
+	ctx              context.Context
+	settings         kaskad.Settings
+	panel            bool
+	keys             map[string]string
+	keysRevision     uint64
+	appsSaveRevision uint64
+	started          time.Time
+}
 
-	refreshStarted := time.Now()
-	tunnels, listErr := manager.IPCClientTunnels()
-	if listErr != nil {
+func (host *dashboardHost) beginLocalRead() *localRead {
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	if host.storageErr != nil {
+		return nil
+	}
+	// Published key maps are replaced, never edited in place.
+	return &localRead{
+		ctx: host.readContextLocked(), settings: host.settings, panel: host.panelMode(),
+		keys: host.tunnelKeys, keysRevision: host.tunnelKeysRevision,
+		appsSaveRevision: host.appsSaveRevision,
+		started:          time.Now(),
+	}
+}
+
+type localResult struct {
+	tunnels    []manager.Tunnel
+	keys       map[string]string
+	states     map[string]manager.TunnelState
+	traffic    map[string]dashboard.TunnelTraffic
+	local      *manager.Tunnel
+	state      manager.TunnelState
+	profile    *dashboard.Profile
+	profileKey string
+	details    *dashboard.TunnelDetails
+}
+
+func (host *dashboardHost) refreshLocal() {
+	job := host.beginLocalRead()
+	if job == nil {
 		return
 	}
-	keys := host.knownKeys(tunnels)
+	if result := job.fetch(host.isAdmin); result != nil {
+		host.applyLocal(job, result)
+	}
+}
+
+// Manager IPC has no context argument. Stop between calls and validate again
+// at publication, including when a profile is selected a second time.
+func (job *localRead) fetch(isAdmin bool) *localResult {
+	settings, panel := job.settings, job.panel
+	tunnels, listErr := manager.IPCClientTunnels()
+	if listErr != nil || job.ctx.Err() != nil {
+		return nil
+	}
+	keys := job.knownKeys(tunnels)
+	if job.ctx.Err() != nil {
+		return nil
+	}
 
 	name, key := settings.MainTunnelName, settings.MainTunnelKey
 	if panel {
@@ -80,6 +119,9 @@ func (host *dashboardHost) refreshLocal() {
 	states := make(map[string]manager.TunnelState, len(tunnels))
 	traffic := make(map[string]dashboard.TunnelTraffic)
 	for index := range tunnels {
+		if job.ctx.Err() != nil {
+			return nil
+		}
 		tunnel := &tunnels[index]
 		name := strings.ToLower(tunnel.Name)
 		value, err := tunnel.State()
@@ -104,7 +146,7 @@ func (host *dashboardHost) refreshLocal() {
 	var profile *dashboard.Profile
 	var profileKey string
 	var details *dashboard.TunnelDetails
-	if local != nil {
+	if local != nil && job.ctx.Err() == nil {
 		state = states[strings.ToLower(local.Name)]
 		if stored, err := local.StoredConfig(); err == nil {
 			profile = profileFromConfig(stored)
@@ -119,20 +161,26 @@ func (host *dashboardHost) refreshLocal() {
 			if state != manager.TunnelStarted || profileKey != "" && sample.ProfileKey != profileKey {
 				sample = manager.TunnelTrafficSample{}
 			}
-			details = tunnelDetails(local.Name, stored, sample, settings, host.isAdmin)
+			details = tunnelDetails(local.Name, stored, sample, settings, isAdmin)
 		}
 	}
 
+	return &localResult{tunnels: tunnels, keys: keys, states: states, traffic: traffic,
+		local: local, state: state, profile: profile, profileKey: profileKey, details: details}
+}
+
+func (host *dashboardHost) applyLocal(job *localRead, result *localResult) {
 	host.mu.Lock()
 	defer host.mu.Unlock()
-	if !refreshStarted.After(host.tunnelStatesChecked) {
+	if job.ctx.Err() != nil || job.keysRevision != host.tunnelKeysRevision || !job.started.After(host.tunnelStatesChecked) {
 		return
 	}
+	settings, panel := job.settings, job.panel
 	// Counter reads are independent of selection. A slower overlapping
 	// refresh must not replace a more recent set of running tunnels.
-	if refreshStarted.After(host.trafficChecked) {
-		host.tunnelTraffic = traffic
-		host.trafficChecked = refreshStarted
+	if job.started.After(host.trafficChecked) {
+		host.tunnelTraffic = result.traffic
+		host.trafficChecked = job.started
 	}
 	// Discard the result when the selection changed while it was being read.
 	if host.settings.MainTunnelSource != settings.MainTunnelSource ||
@@ -140,20 +188,22 @@ func (host *dashboardHost) refreshLocal() {
 		host.settings.MainTunnelKey != settings.MainTunnelKey ||
 		host.settings.OwnTunnelName != settings.OwnTunnelName ||
 		host.settings.OwnTunnelKey != settings.OwnTunnelKey ||
-		host.panelMode() != panel || host.primaryRevision != primaryRevision || host.appsSaveRevision != appsSaveRevision {
+		host.panelMode() != panel || host.appsSaveRevision != job.appsSaveRevision {
 		return
 	}
-	host.tunnels = tunnels
-	host.tunnelStates = states
-	host.tunnelStatesChecked = refreshStarted
+	host.tunnels = result.tunnels
+	host.tunnelKeys = result.keys
+	host.tunnelStates = result.states
+	host.tunnelStatesChecked = job.started
 	for name := range host.tunnelFailures {
-		if state, exists := states[name]; !exists || state == manager.TunnelStarted || state == manager.TunnelStarting {
+		if state, exists := result.states[name]; !exists || state == manager.TunnelStarted || state == manager.TunnelStarting {
 			delete(host.tunnelFailures, name)
 		}
 	}
 	host.primaryLoading = false
-	host.local, host.localState = local, state
-	host.advancedDetails = details
+	local, profileKey := result.local, result.profileKey
+	host.local, host.localState = local, result.state
+	host.advancedDetails = result.details
 	if panel && local != nil && (host.settings.OwnTunnelName != local.Name || profileKey != "" && host.settings.OwnTunnelKey != profileKey) {
 		host.settings.OwnTunnelName = local.Name
 		if profileKey != "" {
@@ -164,12 +214,12 @@ func (host *dashboardHost) refreshLocal() {
 		}
 	}
 	host.syncPanelRouteLocked()
-	if profile == nil {
+	if result.profile == nil {
 		host.profile = nil
 		host.profileID = ""
 		return
 	}
-	host.profile = profile
+	host.profile = result.profile
 	host.profileID = profileKey
 	host.syncDraftsLocked(profileKey)
 }
@@ -177,38 +227,27 @@ func (host *dashboardHost) refreshLocal() {
 // knownKeys caches public keys for the tunnels that currently exist. The cache
 // is invalidated after every profile change, and names that disappeared are
 // dropped on each refresh.
-func (host *dashboardHost) knownKeys(tunnels []manager.Tunnel) map[string]string {
-	host.mu.Lock()
-	revision := host.tunnelKeysRevision
-	cached := host.tunnelKeys
+func (job *localRead) knownKeys(tunnels []manager.Tunnel) map[string]string {
 	keys := make(map[string]string, len(tunnels))
-	var missing []manager.Tunnel
 	for _, tunnel := range tunnels {
-		if key := cached[tunnel.Name]; key != "" {
-			keys[tunnel.Name] = key
-		} else {
-			missing = append(missing, tunnel)
+		if job.ctx.Err() != nil {
+			return nil
 		}
-	}
-	host.mu.Unlock()
-
-	for _, tunnel := range missing {
-		if key, err := tunnel.PublicKey(); err == nil && key != "" {
+		if key := job.keys[tunnel.Name]; key != "" {
+			keys[tunnel.Name] = key
+		} else if key, err := tunnel.PublicKey(); err == nil && key != "" {
 			keys[tunnel.Name] = key
 		}
 	}
 
-	host.mu.Lock()
-	if host.tunnelKeysRevision == revision {
-		host.tunnelKeys = keys
-	}
-	host.mu.Unlock()
 	return keys
 }
 
 func (host *dashboardHost) invalidateTunnelKeysLocked() {
 	host.tunnelKeys = make(map[string]string)
 	host.tunnelKeysRevision++
+	// A pending lookup may still return the key of a deleted or renamed profile.
+	host.selectionRequest++
 	host.syncPanelRouteLocked()
 }
 

@@ -88,16 +88,17 @@ func (host *dashboardHost) finishDeviceChange(client *kaskad.Client, changeErr e
 	// Any account fetch started before the device change may contain old rows.
 	host.accountRevision++
 	revision := host.accountRevision
+	session := host.sessionContextLocked()
 	host.devicesErr = changeErr
 	host.devicesRefreshErr = nil
 	host.mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(session, 15*time.Second)
 	defer cancel()
 	account, err := client.Me(ctx)
 	host.mu.Lock()
 	defer host.mu.Unlock()
-	if host.client != client || host.accountRevision != revision {
+	if session.Err() != nil || host.client != client || host.accountRevision != revision {
 		return
 	}
 	if err != nil {
@@ -127,14 +128,19 @@ func (host *dashboardHost) handleDeviceExits(w http.ResponseWriter, r *http.Requ
 	host.mu.Lock()
 	client := host.client
 	found := host.hasDeviceLocked(body.ID)
+	session := host.sessionContextLocked()
 	host.mu.Unlock()
 	if client == nil || body.ID <= 0 || !found {
 		invalidRequest(w)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	ctx, cancel := requestReadContext(session, r.Context(), 20*time.Second)
 	defer cancel()
 	exits, err := client.Exits(ctx, body.ID)
+	if session.Err() != nil {
+		invalidRequest(w)
+		return
+	}
 	if err != nil {
 		writeProblem(w, err, http.StatusBadGateway)
 		return
@@ -275,14 +281,19 @@ func (host *dashboardHost) handleDevicesTraffic(w http.ResponseWriter, r *http.R
 	}
 	host.mu.Lock()
 	client := host.client
+	session := host.sessionContextLocked()
 	host.mu.Unlock()
 	if client == nil || body.ID <= 0 {
 		writeJSON(w, map[string]string{"error": ktext("Sign in with the panel account first.", "Сначала войдите с аккаунтом панели.")})
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	ctx, cancel := requestReadContext(session, r.Context(), 20*time.Second)
 	defer cancel()
 	traffic, err := client.Traffic(ctx, body.ID)
+	if session.Err() != nil {
+		invalidRequest(w)
+		return
+	}
 	if err != nil {
 		writeJSON(w, map[string]string{"error": localizeProblem(err).Message})
 		return
@@ -316,6 +327,7 @@ func (host *dashboardHost) handleDevicesExport(w http.ResponseWriter, r *http.Re
 	}
 	host.mu.Lock()
 	client := host.client
+	session := host.sessionContextLocked()
 	name := ""
 	for _, cfg := range host.account.Configs {
 		if cfg.ID == body.ID {
@@ -331,9 +343,13 @@ func (host *dashboardHost) handleDevicesExport(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	ctx, cancel := requestReadContext(session, r.Context(), 20*time.Second)
 	defer cancel()
 	text, err := client.Download(ctx, body.ID)
+	if session.Err() != nil {
+		writeJSON(w, host.devicesSnapshot())
+		return
+	}
 	if err != nil {
 		host.setDeviceError(client, err)
 		writeJSON(w, host.devicesSnapshot())
@@ -345,7 +361,7 @@ func (host *dashboardHost) handleDevicesExport(w http.ResponseWriter, r *http.Re
 		writeJSON(w, host.devicesSnapshot())
 		return
 	}
-	if path == "" {
+	if path == "" || session.Err() != nil {
 		writeJSON(w, host.devicesSnapshot())
 		return
 	}

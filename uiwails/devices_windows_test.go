@@ -46,7 +46,7 @@ func TestDeviceLostResponse(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			host := &dashboardHost{client: client}
+			host := &dashboardHost{sessionState: sessionState{client: client}}
 			host.account.Configs = []kaskad.Config{{ID: 1, Enabled: true}}
 			w := httptest.NewRecorder()
 			tc.handler(host, w, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body)))

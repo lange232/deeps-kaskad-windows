@@ -62,6 +62,16 @@ func (host *dashboardHost) handlePanelSignIn(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	// Read the per-account cache without blocking dashboard snapshots. Merge
+	// credentials into the latest settings after the disk read.
+	host.mu.Lock()
+	cacheSettings := host.settings
+	host.mu.Unlock()
+	if !strings.EqualFold(cacheSettings.Server, client.Server()) || cacheSettings.Email != session.Email {
+		cacheSettings = kaskad.Settings{}
+	}
+	cacheSettings.Server, cacheSettings.Email = client.Server(), session.Email
+	catalog, etag := loadCachedCatalog(cacheSettings)
 	host.mu.Lock()
 	if ctx.Err() != nil {
 		host.busy = ""
@@ -85,15 +95,8 @@ func (host *dashboardHost) handlePanelSignIn(w http.ResponseWriter, r *http.Requ
 	host.settings = settings
 	host.account = session.Account
 	host.own = settings.OwnConfig
-	host.catalog, host.catalogETag = loadCachedCatalog(settings)
-	host.catalogFetched = time.Time{}
-	host.primaryView = primaryView{}
-	clear(host.primaryViews)
-	host.primaryRevision++
-	host.primaryLoading = host.primaryName() != "" || host.primaryKey() != ""
-	host.exitsLoaded, host.subnetsLoaded, host.subnetsPending, host.subnetReconnectPending = false, false, false, false
-	host.devicesErr, host.devicesRefreshErr = nil, nil
-	host.setPanelClientLocked(authenticated)
+	host.resetSessionViewsLocked(authenticated)
+	host.catalog, host.catalogETag = catalog, etag
 	host.busy = opSetup
 	host.mu.Unlock()
 	if saveErr != nil {
@@ -125,6 +128,7 @@ func (host *dashboardHost) handlePanelSignOut(w http.ResponseWriter, r *http.Req
 		return
 	}
 	host.busy = opSignOut
+	host.invalidateSessionLocked()
 	host.problems = nil
 	host.mu.Unlock()
 
@@ -138,19 +142,8 @@ func (host *dashboardHost) handlePanelSignOut(w http.ResponseWriter, r *http.Req
 		}
 
 		host.mu.Lock()
-		settings := host.settings
-		settings.Token, settings.ExpiresAt = "", 0
-		saveErr := settings.Save()
-		host.settings = settings
-		host.account = kaskad.Account{}
-		host.own = settings.OwnConfig
-		host.primaryView = primaryView{}
-		clear(host.primaryViews)
-		host.primaryRevision++
-		host.primaryLoading = host.primaryName() != "" || host.primaryKey() != ""
-		host.exitsLoaded, host.subnetsLoaded, host.subnetsPending, host.subnetReconnectPending = false, false, false, false
-		host.devicesErr, host.devicesRefreshErr = nil, nil
-		host.setPanelClientLocked(nil)
+		host.clearSessionLocked()
+		saveErr := host.settings.Save()
 		host.busy = ""
 		host.mu.Unlock()
 
@@ -165,6 +158,29 @@ func (host *dashboardHost) handlePanelSignOut(w http.ResponseWriter, r *http.Req
 	writeState(w, host)
 }
 
+// Explicit logout and token revocation keep the saved local profile.
+func (host *dashboardHost) clearSessionLocked() {
+	host.settings.Token, host.settings.ExpiresAt = "", 0
+	host.account = kaskad.Account{}
+	host.own = host.settings.OwnConfig
+	host.resetSessionViewsLocked(nil)
+}
+
+// Cached rows and unsaved drafts belong to one authenticated session.
+func (host *dashboardHost) resetSessionViewsLocked(client *kaskad.Client) {
+	if host.client == client {
+		host.invalidateSessionLocked()
+	}
+	host.panelState = panelState{}
+	host.deviceState = deviceState{}
+	host.subnetState = subnetState{}
+	host.routeCatalog = routeCatalog{}
+	host.primaryView = primaryView{}
+	clear(host.primaryViews)
+	host.setPanelClientLocked(client)
+	host.primaryLoading = host.primaryName() != "" || host.primaryKey() != ""
+}
+
 func (host *dashboardHost) handlePanelSetup(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, nil) {
 		return
@@ -177,6 +193,7 @@ func (host *dashboardHost) handlePanelSetup(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	host.busy = opSetup
+	host.invalidateReadsLocked()
 	host.problems = nil
 	host.mu.Unlock()
 
@@ -249,6 +266,8 @@ func (host *dashboardHost) prepareDevice(client *kaskad.Client, account kaskad.A
 		provision.RememberDevice(&updated, cfg, provision.LocalTunnelName(local), key)
 		saveErr = updated.Save()
 		host.settings = updated
+		host.invalidateReadsLocked()
+		host.accountRevision++
 		host.own = updated.OwnConfig
 		host.account = account
 	}

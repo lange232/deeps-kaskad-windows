@@ -13,79 +13,172 @@ import (
 	"deepskaskad/windows/manager"
 )
 
-// requestPanelRefresh starts one background refresh at a time. All panel I/O
-// happens off the request path so the dashboard keeps answering instantly.
+// Device reads belong to the account, even when another profile is selected.
+func (host *dashboardHost) sessionContextLocked() context.Context {
+	if host.sessionReads == nil {
+		parent := host.lifetime
+		if parent == nil {
+			parent = context.Background()
+		}
+		host.sessionReads, host.cancelSession = context.WithCancel(parent)
+	}
+	return host.sessionReads
+}
+
+// Selection changes cancel reads, never writes that may already be committed.
+func (host *dashboardHost) readContextLocked() context.Context {
+	if host.reads == nil {
+		host.reads, host.cancelReads = context.WithCancel(host.sessionContextLocked())
+	}
+	return host.reads
+}
+
+func (host *dashboardHost) invalidateSessionLocked() {
+	if host.cancelSession != nil {
+		host.cancelSession()
+		host.sessionReads, host.cancelSession = nil, nil
+	}
+	host.invalidateReadsLocked()
+	host.accountRevision++
+}
+
+func requestReadContext(parent, request context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	stop := context.AfterFunc(request, cancel)
+	return ctx, func() {
+		stop()
+		cancel()
+	}
+}
+
+func (host *dashboardHost) invalidateReadsLocked() {
+	if host.cancelReads != nil {
+		host.cancelReads()
+		host.reads, host.cancelReads = nil, nil
+	}
+	host.refresh = nil
+	host.selectionRequest++
+}
+
+type panelRefresh struct {
+	ctx               context.Context
+	client            *kaskad.Client
+	settings          kaskad.Settings
+	accountRevision   uint64
+	exitOrderRevision uint64
+	subnetRevision    uint64
+	catalog           routeCatalog
+}
+
+func (host *dashboardHost) panelRefreshDue() bool {
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	limit := time.Minute
+	if host.localState == manager.TunnelStarted {
+		limit = 15 * time.Second
+	}
+	return host.client != nil && host.refresh == nil && host.busy == "" && time.Since(host.panelRefreshed) > limit
+}
+
 func (host *dashboardHost) requestPanelRefresh() {
 	host.requestPanelRefreshMode(false)
 }
 
 func (host *dashboardHost) requestPanelRefreshMode(forceCatalog bool) {
-	host.mu.Lock()
-	if host.panelBusy || host.client == nil {
-		host.mu.Unlock()
-		return
+	if job := host.beginPanelRefresh(); job != nil {
+		go host.refreshPanel(job, forceCatalog)
 	}
-	host.panelBusy = true
-	host.mu.Unlock()
-
-	go func() {
-		host.refreshPanel(forceCatalog)
-		host.mu.Lock()
-		host.panelBusy = false
-		host.mu.Unlock()
-	}()
 }
 
-// refreshPanel reloads the account, exits, subnets and the preset catalogue.
-// A failure keeps the last known rows: an unreachable panel must not drop the
-// user's routing state.
-func (host *dashboardHost) refreshPanel(forceCatalog bool) {
-	host.mu.Lock()
-	client := host.client
-	settings := host.settings
-	accountRevision := host.accountRevision
-	exitOrderRevision := host.exitOrderRevision
-	subnetRevision := host.subnetRevision
-	host.mu.Unlock()
-	if client == nil {
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-
-	account, err := client.Me(ctx)
-	if err != nil {
-		host.panelFailed(client, accountRevision, err)
-		return
-	}
-
-	own := ownConfigFor(account, settings.DeviceID, settings.OwnConfig.ID)
-	var (
-		exits      []kaskad.Exit
-		exitsErr   error
-		subnets    []kaskad.Subnet
-		subnetsErr error
-	)
-	if own.ID > 0 {
-		exits, exitsErr = client.Exits(ctx, own.ID)
-		subnets, subnetsErr = client.Subnets(ctx, own.ID)
-	} else {
-		// This PC is no longer set up on the panel; clear the previous rows.
-		exits, exitsErr = nil, nil
-		subnets, subnetsErr = nil, nil
-	}
-	catalog, etag, catalogFetched, catalogErr := host.refreshCatalog(ctx, client, settings.Email, forceCatalog)
-
+func (host *dashboardHost) beginPanelRefresh() *panelRefresh {
 	host.mu.Lock()
 	defer host.mu.Unlock()
-	if host.client != client || host.accountRevision != accountRevision ||
-		host.settings.Server != settings.Server || host.settings.Email != settings.Email {
-		return
+	if host.refresh != nil || host.client == nil || host.busy == opSignOut || host.busy == opSetup || host.busy == opSignIn {
+		return nil
 	}
+	host.refresh = &panelRefresh{
+		ctx: host.readContextLocked(), client: host.client, settings: host.settings,
+		accountRevision: host.accountRevision, exitOrderRevision: host.exitOrderRevision,
+		subnetRevision: host.subnetRevision, catalog: host.routeCatalog,
+	}
+	return host.refresh
+}
+
+func (host *dashboardHost) currentRefreshLocked(job *panelRefresh) bool {
+	return host.refresh == job && job.ctx.Err() == nil && host.client == job.client &&
+		host.accountRevision == job.accountRevision && host.settings.Server == job.settings.Server &&
+		host.settings.Email == job.settings.Email && host.settings.OwnConfig.ID == job.settings.OwnConfig.ID
+}
+
+type panelResult struct {
+	account        kaskad.Account
+	own            kaskad.Config
+	exits          []kaskad.Exit
+	subnets        []kaskad.Subnet
+	exitsErr       error
+	subnetsErr     error
+	catalogErr     error
+	catalog        kaskad.PresetCatalog
+	etag           string
+	catalogFetched bool
+}
+
+func (job *panelRefresh) fetch(forceCatalog bool) (panelResult, error) {
+	ctx, cancel := context.WithTimeout(job.ctx, 20*time.Second)
+	defer cancel()
+	var result panelResult
+	account, err := job.client.Me(ctx)
+	if err != nil {
+		return result, err
+	}
+	result.account = account
+	result.own = ownConfigFor(account, job.settings.DeviceID, job.settings.OwnConfig.ID)
+	if id := result.own.ID; id > 0 {
+		result.exits, result.exitsErr = job.client.Exits(ctx, id)
+		result.subnets, result.subnetsErr = job.client.Subnets(ctx, id)
+	}
+	result.catalog, result.etag, result.catalogFetched, result.catalogErr = job.refreshCatalog(ctx, forceCatalog)
+	return result, nil
+}
+
+func (host *dashboardHost) refreshPanel(job *panelRefresh, forceCatalog bool) {
+	result, err := job.fetch(forceCatalog)
+	if result.catalogFetched {
+		host.catalogWriteMu.Lock()
+		defer host.catalogWriteMu.Unlock()
+	}
+	if host.finishPanelRefresh(job, result, err) && result.catalogFetched {
+		if err := kaskad.SaveCachedCatalog(job.client.Server(), job.settings.Email, result.catalog, result.etag); err != nil {
+			host.logger.Debug("cannot save the preset catalogue", "error", err)
+		}
+	}
+}
+
+func (host *dashboardHost) finishPanelRefresh(job *panelRefresh, result panelResult, err error) bool {
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	current := host.currentRefreshLocked(job)
+	if host.refresh == job {
+		host.refresh = nil
+	}
+	if !current {
+		return false
+	}
+	if err != nil {
+		if host.panelFailedLocked(err) {
+			_ = host.settings.Save()
+		}
+		return false
+	}
+	host.applyPanelLocked(job, result)
+	return true
+}
+
+func (host *dashboardHost) applyPanelLocked(job *panelRefresh, result panelResult) {
+	own := result.own
 	host.panelRefreshed = time.Now()
 	host.panelErr = nil
-	host.account = account
+	host.account = result.account
 	// This snapshot supersedes any device refresh still in flight.
 	host.accountRevision++
 	host.devicesRefreshErr = nil
@@ -99,8 +192,8 @@ func (host *dashboardHost) refreshPanel(forceCatalog bool) {
 			current.OwnConfig = kaskad.Config{}
 			current.OwnTunnelName, current.OwnTunnelKey = "", ""
 			current.RouteConfigID, current.RouteOriginalIP = 0, nil
-				current.SubnetRouteConfigID, current.SubnetManagedRoutes = 0, nil
-				current.PendingSubnetRoutes = nil
+			current.SubnetRouteConfigID, current.SubnetManagedRoutes = 0, nil
+			current.PendingSubnetRoutes = nil
 			current.RouteSelection = kaskad.RouteSelection{}
 			changed = true
 		}
@@ -126,38 +219,39 @@ func (host *dashboardHost) refreshPanel(forceCatalog bool) {
 	ownChanged := host.own.ID != own.ID
 	host.own = own
 	if ownChanged {
+		host.invalidateReadsLocked()
 		host.exits = kaskad.ExitDraft{}
 		host.exitsLoaded = false
-		host.subnetReconnectPending = false
+		host.subnetState = subnetState{}
 	}
 
 	// A refresh that started before the order was saved can carry the old order.
-	if ownChanged || host.exitOrderRevision == exitOrderRevision {
-		if exitsErr == nil {
-			host.exits.Refresh(exits)
+	if ownChanged || host.exitOrderRevision == job.exitOrderRevision {
+		if result.exitsErr == nil {
+			host.exits.Refresh(result.exits)
 			host.exitsLoaded = own.ID > 0
 		}
-		host.exitsErr = exitsErr
+		host.exitsErr = result.exitsErr
 	}
-	if ownChanged || host.subnetRevision == subnetRevision {
-		if subnetsErr == nil {
-			host.subnets.Refresh(subnets)
+	if ownChanged || host.subnetRevision == job.subnetRevision {
+		if result.subnetsErr == nil {
+			host.subnets.Refresh(result.subnets)
 			host.subnetsLoaded = own.ID > 0
 			if !host.subnetReconnectPending && host.settings.PendingSubnetRoutes == nil {
 				host.subnetsErr = nil
 			}
 		} else {
-			host.subnetsErr = subnetsErr
+			host.subnetsErr = result.subnetsErr
 		}
 	}
-	if catalogFetched {
-		host.catalog = catalog
-		host.catalogETag = etag
+	if result.catalogFetched {
+		host.catalog = result.catalog
+		host.catalogETag = result.etag
 		host.catalogFetched = time.Now()
 		host.catalogErr = nil
-	} else if catalogErr != nil {
+	} else if result.catalogErr != nil {
 		if len(host.catalog.Presets) == 0 {
-			host.catalogErr = catalogErr
+			host.catalogErr = result.catalogErr
 		} else {
 			host.catalog.Stale = true
 			host.catalogErr = nil
@@ -173,47 +267,35 @@ func (host *dashboardHost) refreshPanel(forceCatalog bool) {
 }
 
 // refreshCatalog fetches the preset catalogue with a conditional request.
-func (host *dashboardHost) refreshCatalog(ctx context.Context, client *kaskad.Client, email string, force bool) (kaskad.PresetCatalog, string, bool, error) {
-	host.mu.Lock()
-	cached, etag := host.catalog, host.catalogETag
-	fresh := len(cached.Presets) > 0 && !force && time.Since(host.catalogFetched) < 24*time.Hour
-	host.mu.Unlock()
+func (job *panelRefresh) refreshCatalog(ctx context.Context, force bool) (kaskad.PresetCatalog, string, bool, error) {
+	cached, etag := job.catalog.catalog, job.catalog.catalogETag
+	fresh := len(cached.Presets) > 0 && !force && time.Since(job.catalog.catalogFetched) < 24*time.Hour
 	if fresh {
 		return cached, etag, false, nil
 	}
 
 	requestCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	catalog, newTag, notModified, err := client.Presets(requestCtx, etag)
+	catalog, newTag, notModified, err := job.client.Presets(requestCtx, etag)
 	if notModified {
 		return cached, etag, false, nil
 	}
 	if err != nil {
 		return cached, etag, false, err
 	}
-	if saveErr := kaskad.SaveCachedCatalog(client.Server(), email, catalog, newTag); saveErr != nil {
-		host.logger.Debug("cannot save the preset catalogue", "error", saveErr)
-	}
 	return catalog, newTag, true, nil
 }
 
-// panelFailed records a panel failure. A revoked session is cleared so the
-// dashboard asks for a sign-in instead of retrying with a dead token.
-func (host *dashboardHost) panelFailed(client *kaskad.Client, accountRevision uint64, err error) {
-	host.mu.Lock()
-	defer host.mu.Unlock()
-	if host.client != client || host.accountRevision != accountRevision {
-		return
+// panelFailedLocked reports whether the cleared credentials must be persisted.
+func (host *dashboardHost) panelFailedLocked(err error) bool {
+	var failure *kaskad.HTTPError
+	if errors.As(err, &failure) && failure.Status == 401 {
+		host.clearSessionLocked()
+		return true
 	}
 	host.panelRefreshed = time.Now()
 	host.panelErr = err
-	var failure *kaskad.HTTPError
-	if errors.As(err, &failure) && failure.Status == 401 {
-		host.settings.Token, host.settings.ExpiresAt = "", 0
-		host.setPanelClientLocked(nil)
-		host.panelErr = nil
-		_ = host.settings.Save()
-	}
+	return false
 }
 
 // ownConfigFor finds this PC's panel configuration: by device id first, then
@@ -281,6 +363,7 @@ func (host *dashboardHost) clearPanelRouteLocked(client *kaskad.Client) {
 // current tunnel state. The caller holds host.mu.
 func (host *dashboardHost) setPanelClientLocked(client *kaskad.Client) {
 	if host.client != client {
+		host.invalidateSessionLocked()
 		host.clearPanelRouteLocked(host.client)
 		host.client = client
 	}

@@ -12,6 +12,16 @@ import (
 	wgservices "github.com/amnezia-vpn/amneziawg-windows/v3/services"
 )
 
+// editApps serializes in-memory draft changes only. Dialogs, driver checks
+// and service requests must run before entering the callback.
+func (host *dashboardHost) editApps(edit func(*profileApps)) {
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	if host.canEditAppsLocked() {
+		edit(&host.profileApps)
+	}
+}
+
 func (host *dashboardHost) handleAppToggle(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Path    string `json:"path"`
@@ -20,12 +30,12 @@ func (host *dashboardHost) handleAppToggle(w http.ResponseWriter, r *http.Reques
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	host.mu.Lock()
-	if host.canEditAppsLocked() && slices.Contains(host.apps.Paths(), body.Path) {
-		host.apps.SetEnabled(body.Path, body.Enabled)
-		host.appsErr = nil
-	}
-	host.mu.Unlock()
+	host.editApps(func(d *profileApps) {
+		if slices.Contains(d.apps.Paths(), body.Path) {
+			d.apps.SetEnabled(body.Path, body.Enabled)
+			d.appsErr = nil
+		}
+	})
 	writeState(w, host)
 }
 
@@ -36,14 +46,12 @@ func (host *dashboardHost) handleAppRemove(w http.ResponseWriter, r *http.Reques
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	host.mu.Lock()
-	if host.canEditAppsLocked() {
-		if index := slices.IndexFunc(host.apps.Paths(), func(path string) bool { return path == body.Path }); index >= 0 {
-			host.apps.Remove(index)
-			host.appsErr = nil
+	host.editApps(func(d *profileApps) {
+		if index := slices.Index(d.apps.Paths(), body.Path); index >= 0 {
+			d.apps.Remove(index)
+			d.appsErr = nil
 		}
-	}
-	host.mu.Unlock()
+	})
 	writeState(w, host)
 }
 
@@ -58,21 +66,21 @@ func (host *dashboardHost) handleAppMove(w http.ResponseWriter, r *http.Request)
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	host.mu.Lock()
-	paths := host.apps.Paths()
-	if host.canEditAppsLocked() && len(paths) > 0 &&
-		body.Index >= 0 && body.Index < len(paths) {
+	host.editApps(func(d *profileApps) {
+		paths := d.apps.Paths()
+		if body.Index < 0 || body.Index >= len(paths) {
+			return
+		}
 		from := slices.IndexFunc(paths, func(path string) bool { return dashboard.AppKey(path) == dashboard.AppKey(body.Path) })
 		if from >= 0 {
 			gap := body.Index
 			if gap > from {
 				gap++
 			}
-			host.apps.Move(from, gap)
-			host.appsErr = nil
+			d.apps.Move(from, gap)
+			d.appsErr = nil
 		}
-	}
-	host.mu.Unlock()
+	})
 	writeState(w, host)
 }
 
@@ -83,12 +91,12 @@ func (host *dashboardHost) handleAppRouting(w http.ResponseWriter, r *http.Reque
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	host.mu.Lock()
-	if host.canEditAppsLocked() && body.Enabled == host.apps.RoutingDisabled() {
-		host.apps.ToggleRouting()
-		host.appsErr = nil
-	}
-	host.mu.Unlock()
+	host.editApps(func(d *profileApps) {
+		if body.Enabled == d.apps.RoutingDisabled() {
+			d.apps.ToggleRouting()
+			d.appsErr = nil
+		}
+	})
 	writeState(w, host)
 }
 
@@ -99,21 +107,18 @@ func (host *dashboardHost) handleAppMode(w http.ResponseWriter, r *http.Request)
 	if !decodeBody(w, r, &body) {
 		return
 	}
-	host.mu.Lock()
-	if !host.canEditAppsLocked() || body.VPNOnly == host.apps.VPNOnly() {
-		host.mu.Unlock()
-		writeState(w, host)
-		return
-	}
-	if body.VPNOnly && !vpnOnlyAvailable() {
-		host.appsErr = wgservices.ErrorAppVPNDriver
-		host.mu.Unlock()
-		writeState(w, host)
-		return
-	}
-	host.apps.ToggleVPNOnly()
-	host.appsErr = nil
-	host.mu.Unlock()
+	available := !body.VPNOnly || vpnOnlyAvailable()
+	host.editApps(func(d *profileApps) {
+		if body.VPNOnly == d.apps.VPNOnly() {
+			return
+		}
+		if !available {
+			d.appsErr = wgservices.ErrorAppVPNDriver
+			return
+		}
+		d.apps.ToggleVPNOnly()
+		d.appsErr = nil
+	})
 	writeState(w, host)
 }
 
@@ -123,25 +128,30 @@ func (host *dashboardHost) handleAppAdd(w http.ResponseWriter, r *http.Request) 
 	if !decodeBody(w, r, nil) {
 		return
 	}
+	available := vpnOnlyAvailable()
 	host.mu.Lock()
-	if !host.canEditAppsLocked() || host.apps.VPNOnly() && !vpnOnlyAvailable() {
+	if !host.canEditAppsLocked() || host.apps.VPNOnly() && !available {
 		host.mu.Unlock()
 		writeState(w, host)
 		return
 	}
-	if !host.apps.RoutingDisabled() && !host.apps.VPNOnly() {
+	checkConflict := !host.apps.RoutingDisabled() && !host.apps.VPNOnly()
+	key, scope := host.primaryKey(), host.readContextLocked()
+	host.mu.Unlock()
+	if checkConflict {
 		if name := splitTunnelConflict(); name != "" {
-			host.problems = []dashboard.Problem{splitTunnelConflictProblem(name)}
+			host.mu.Lock()
+			if scope.Err() == nil && host.canEditAppsLocked() && !host.apps.RoutingDisabled() && !host.apps.VPNOnly() {
+				host.problems = []dashboard.Problem{splitTunnelConflictProblem(name)}
+			}
 			host.mu.Unlock()
 			writeState(w, host)
 			return
 		}
 	}
-	key := host.primaryKey()
-	host.mu.Unlock()
 	paths, err := host.pickExecutables(host.window())
 	host.mu.Lock()
-	if !host.canEditAppsLocked() || !host.identityLocked(nil, 0, key) {
+	if scope.Err() != nil || !host.canEditAppsLocked() || !host.identityLocked(nil, 0, key) {
 		host.mu.Unlock()
 		writeState(w, host)
 		return
@@ -173,11 +183,12 @@ func (host *dashboardHost) handleAppEdit(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	key, oldPath := host.primaryKey(), paths[body.Index]
+	scope := host.readContextLocked()
 	host.mu.Unlock()
 	path, err := host.pickExecutable()
 	host.mu.Lock()
 	paths = host.apps.Paths()
-	if !host.canEditAppsLocked() || !host.identityLocked(nil, 0, key) || body.Index >= len(paths) || paths[body.Index] != oldPath {
+	if scope.Err() != nil || !host.canEditAppsLocked() || !host.identityLocked(nil, 0, key) || body.Index >= len(paths) || paths[body.Index] != oldPath {
 		host.mu.Unlock()
 		writeState(w, host)
 		return
