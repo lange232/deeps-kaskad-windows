@@ -88,4 +88,3 @@
   .dot.progress { background: var(--ui-state-progress-fg); }
   .dot.warn { background: var(--ui-state-warning-fg); }
   .dot.down { background: var(--ui-state-danger-fg); }
-

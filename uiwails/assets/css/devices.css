@@ -93,4 +93,3 @@
     border-bottom: 1px solid var(--ui-border-muted);
   }
   .empty:last-child, .error:last-child { border-bottom: 0; }
-

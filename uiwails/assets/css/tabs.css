@@ -18,4 +18,3 @@
   }
   #dashboardTabs .subtab { flex: 0 0 auto; white-space: nowrap; }
   #dashboardTabs .subtab:focus-visible { outline-offset: -2px; }
-

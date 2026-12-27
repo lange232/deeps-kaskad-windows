@@ -32,4 +32,3 @@
   }
   /* The content column is centered, so keep the gutter on both sides. */
   .content { scrollbar-gutter: stable both-edges; }
-

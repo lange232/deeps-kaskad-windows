@@ -7,24 +7,30 @@ package conf
 
 import (
 	"log"
+	"sync/atomic"
 
 	"golang.org/x/sys/windows"
 )
 
-var haveStartedWatchingConfigDir bool
+var storeCallbacks storeListeners
+var watchingConfigDir atomic.Bool
+
+func RegisterStoreChangeCallback(cb func()) *StoreCallback {
+	startWatchingConfigDir()
+	return storeCallbacks.register(cb)
+}
 
 func startWatchingConfigDir() {
-	if haveStartedWatchingConfigDir {
+	if !watchingConfigDir.CompareAndSwap(false, true) {
 		return
 	}
-	haveStartedWatchingConfigDir = true
 	go func() {
 		h := windows.InvalidHandle
 		defer func() {
 			if h != windows.InvalidHandle {
 				windows.FindCloseChangeNotification(h)
 			}
-			haveStartedWatchingConfigDir = false
+			watchingConfigDir.Store(false)
 		}()
 	startover:
 		configFileDir, err := tunnelConfigurationsDirectory()
@@ -45,9 +51,7 @@ func startWatchingConfigDir() {
 				goto startover
 			}
 
-			for cb := range storeCallbacks {
-				cb.cb()
-			}
+			storeCallbacks.notify()
 
 			err = windows.FindNextChangeNotification(h)
 			if err != nil {

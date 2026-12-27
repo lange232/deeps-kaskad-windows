@@ -5,20 +5,51 @@
 
 package conf
 
+import "sync"
+
 type StoreCallback struct {
-	cb func()
+	owner *storeListeners
+	cb    func()
 }
 
-var storeCallbacks = make(map[*StoreCallback]bool)
+type storeListeners struct {
+	mu        sync.Mutex
+	callbacks map[*StoreCallback]struct{}
+}
 
-func RegisterStoreChangeCallback(cb func()) *StoreCallback {
-	startWatchingConfigDir()
+func (l *storeListeners) register(cb func()) *StoreCallback {
+	// Complete the initial scan before exposing the callback to the watcher.
 	cb()
-	s := &StoreCallback{cb}
-	storeCallbacks[s] = true
+	s := &StoreCallback{owner: l, cb: cb}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.callbacks == nil {
+		l.callbacks = make(map[*StoreCallback]struct{})
+	}
+	l.callbacks[s] = struct{}{}
 	return s
 }
 
+// Unregister prevents future snapshots from including cb. A notification
+// already in progress may still call it.
 func (cb *StoreCallback) Unregister() {
-	delete(storeCallbacks, cb)
+	if cb == nil || cb.owner == nil {
+		return
+	}
+	l := cb.owner
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.callbacks, cb)
+}
+
+func (l *storeListeners) notify() {
+	l.mu.Lock()
+	snapshot := make([]func(), 0, len(l.callbacks))
+	for s := range l.callbacks {
+		snapshot = append(snapshot, s.cb)
+	}
+	l.mu.Unlock()
+	for _, cb := range snapshot {
+		cb()
+	}
 }

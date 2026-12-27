@@ -53,9 +53,20 @@ func NewRinglogger(filename, tag string) (*Ringlogger, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = file.Truncate(int64(unsafe.Sizeof(logMem{})))
+	defer func() {
+		if err != nil {
+			file.Close()
+		}
+	}()
+	info, err := file.Stat()
 	if err != nil {
 		return nil, err
+	}
+	// Windows may reject SetEndOfFile while another process maps the log.
+	if size := int64(unsafe.Sizeof(logMem{})); info.Size() != size {
+		if err = file.Truncate(size); err != nil {
+			return nil, err
+		}
 	}
 	mapping, err := windows.CreateFileMapping(windows.Handle(file.Fd()), nil, windows.PAGE_READWRITE, 0, 0, nil)
 	if err != nil && err != windows.ERROR_ALREADY_EXISTS {
@@ -87,18 +98,23 @@ func NewRingloggerFromInheritedMappingHandle(handleStr, tag string) (*Ringlogger
 }
 
 func newRingloggerFromMappingHandle(mappingHandle windows.Handle, tag string, access uint32) (*Ringlogger, error) {
-	view, err := windows.MapViewOfFile(mappingHandle, access, 0, 0, 0)
+	size := unsafe.Sizeof(logMem{})
+	view, err := windows.MapViewOfFile(mappingHandle, access, 0, 0, size)
 	if err != nil {
 		return nil, err
 	}
-	log := (*logMem)(unsafe.Pointer(view))
+	// MapViewOfFile returns a native LPVOID as a pointer-sized word. The
+	// mapping contains no Go pointers and stays valid until UnmapViewOfFile.
+	// Request the full struct above even for an inherited mapping.
+	log := *(**logMem)(unsafe.Pointer(&view))
 	if log.magic != magic {
-		bytes := (*[unsafe.Sizeof(logMem{})]byte)(unsafe.Pointer(log))
-		for i := range bytes {
-			bytes[i] = 0
+		if access&windows.FILE_MAP_WRITE == 0 {
+			windows.UnmapViewOfFile(view)
+			return nil, windows.ERROR_INVALID_DATA
 		}
+		*log = logMem{}
 		log.magic = magic
-		windows.FlushViewOfFile(view, uintptr(len(bytes)))
+		windows.FlushViewOfFile(view, size)
 	}
 
 	rl := &Ringlogger{

@@ -18,4 +18,3 @@
   .app-empty { padding: 12px; color: var(--ui-text-faint); }
   .route-icon { width: 20px; height: 20px; object-fit: contain; flex: none; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
-
