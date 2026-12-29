@@ -5,15 +5,45 @@ import (
 	"fmt"
 	"log"
 	"runtime"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
 var (
-	addConnectionPolicy    = modfwpuclnt.NewProc("FwpmConnectionPolicyAdd0")
-	deleteConnectionPolicy = modfwpuclnt.NewProc("FwpmConnectionPolicyDeleteByKey0")
+	ErrUDPPolicyUnsupported = errors.New("UDP connection policies unsupported")
+	addConnectionPolicy     = modfwpuclnt.NewProc("FwpmConnectionPolicyAdd0")
+	deleteConnectionPolicy  = modfwpuclnt.NewProc("FwpmConnectionPolicyDeleteByKey0")
 )
+
+// UDPPolicyRetry belongs to one selection and interface. A zero value is
+// ready immediately. Only report the first failure and subsequent recovery.
+type UDPPolicyRetry struct {
+	next    time.Time
+	delay   time.Duration
+	stopped bool
+}
+
+func (r UDPPolicyRetry) Ready(now time.Time) bool {
+	return !r.stopped && !now.Before(r.next)
+}
+
+func (r *UDPPolicyRetry) Record(now time.Time, err error, mode string) {
+	if err == nil {
+		if r.delay != 0 {
+			log.Printf("%s IPv4 UDP routing recovered", mode)
+		}
+		*r = UDPPolicyRetry{}
+		return
+	}
+	r.stopped = errors.Is(err, ErrUDPPolicyUnsupported) || errors.Is(err, errRoutePoliciesDisabled)
+	if r.delay == 0 || r.stopped {
+		log.Printf("%s IPv4 UDP routing unavailable: %v", mode, err)
+	}
+	r.delay = min(time.Minute, max(2*time.Second, 2*r.delay))
+	r.next = now.Add(r.delay)
+}
 
 // Windows SDK fwpmtypes.h and fwptypes.h. The provider context union holds
 // a pointer to FWPM_NETWORK_CONNECTION_POLICY_SETTINGS0 for this type.
@@ -70,16 +100,24 @@ func InstallExcludedUDP(paths []string, luid uint64) (*AppVPNRules, error) {
 	if err := ensureAppGuardLayer(); err != nil {
 		return nil, err
 	}
+	return installUDPBatch(paths, luid, true)
+}
+
+// Use a dedicated dynamic session so a partial batch can be rolled back
+// even if a key cannot be deleted while the VPN guards are still needed.
+func installUDPBatch(paths []string, luid uint64, excluded bool) (*AppVPNRules, error) {
 	session, err := createWfpSession()
 	if err != nil {
 		return nil, err
 	}
 	rules := &AppVPNRules{session: session}
-	for _, path := range paths {
-		if err := rules.addUDPPolicy(path, luid); err != nil {
-			rules.Close()
-			return nil, fmt.Errorf("%q: %w", path, err)
-		}
+	if err := addUDPBatch(paths, excluded, func(path string) error {
+		return rules.addUDPPolicy(path, luid)
+	}, rules.Close); err != nil {
+		return nil, err
+	}
+	if !excluded {
+		return rules, nil
 	}
 	err = runTransaction(session, func(session uintptr) error {
 		for _, path := range paths {
@@ -99,28 +137,26 @@ func InstallExcludedUDP(paths []string, luid uint64) (*AppVPNRules, error) {
 func checkUDPPolicySupport() error {
 	// The weight argument is a UINT64. Only the x64 ABI has been tested.
 	if runtime.GOARCH != "amd64" {
-		return windows.ERROR_NOT_SUPPORTED
+		return ErrUDPPolicyUnsupported
 	}
 	if err := addConnectionPolicy.Find(); err != nil {
-		return fmt.Errorf("connection policy add API unavailable: %w", err)
+		return fmt.Errorf("%w: connection policy add API unavailable: %w", ErrUDPPolicyUnsupported, err)
 	}
 	if err := deleteConnectionPolicy.Find(); err != nil {
-		return fmt.Errorf("connection policy delete API unavailable: %w", err)
+		return fmt.Errorf("%w: connection policy delete API unavailable: %w", ErrUDPPolicyUnsupported, err)
 	}
 	// Windows can accept policies without applying them. Check the active
 	// stack before installing any policies or overriding the driver's bind.
 	return checkRoutePolicies(windows.AF_INET)
 }
 
-func (rules *AppVPNRules) installUDPPolicies(paths []string, luid uint64) error {
-	if err := checkUDPPolicySupport(); err != nil {
-		return err
-	}
+func addUDPBatch(paths []string, excluded bool, add func(string) error, rollback func()) error {
 	for _, path := range paths {
-		if err := rules.addUDPPolicy(path, luid); err != nil {
-			if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
+		if err := add(path); err != nil {
+			if !excluded && (errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND)) {
 				continue
 			}
+			rollback()
 			return fmt.Errorf("%q: %w", path, err)
 		}
 	}
@@ -169,12 +205,34 @@ func (rules *AppVPNRules) addUDPPolicy(path string, luid uint64) error {
 	return nil
 }
 
-func (rules *AppVPNRules) removeUDPPolicies() {
+func deleteUDPPolicy(session uintptr, key *windows.GUID) uint32 {
+	code, _, _ := deleteConnectionPolicy.Call(session, uintptr(unsafe.Pointer(key)))
+	return uint32(code)
+}
+
+func (rules *AppVPNRules) closeSession(remove func(uintptr, *windows.GUID) uint32, closeEngine func(uintptr) error) {
+	// Most callers release the owner immediately after Close. Retry once
+	// before returning, without delaying service shutdown indefinitely.
+	for attempt := 0; attempt < 2; attempt++ {
+		rules.removeUDPPolicies(remove)
+		if err := closeEngine(rules.session); err != nil {
+			log.Printf("Closing app WFP session failed (attempt %d, %d pending UDP policies): %v", attempt+1, len(rules.udpPolicies), err)
+			continue
+		}
+		rules.session = 0
+		rules.udpPolicies = nil
+		return
+	}
+}
+
+func (rules *AppVPNRules) removeUDPPolicies(remove func(uintptr, *windows.GUID) uint32) {
+	pending := rules.udpPolicies[:0]
 	for i := range rules.udpPolicies {
-		code, _, _ := deleteConnectionPolicy.Call(rules.session, uintptr(unsafe.Pointer(&rules.udpPolicies[i])))
-		if code != 0 {
-			log.Printf("Removing app UDP policy %v failed: %#x", rules.udpPolicies[i], code)
+		key := &rules.udpPolicies[i]
+		if code := remove(rules.session, key); code != 0 {
+			log.Printf("Removing app UDP policy %v failed: %#x", *key, code)
+			pending = append(pending, *key)
 		}
 	}
-	rules.udpPolicies = nil
+	rules.udpPolicies = pending
 }

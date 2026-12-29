@@ -138,8 +138,11 @@ function renderApps() {
   clearAppDrag();
   $('appsTitle').textContent = t('Applications', 'Приложения');
   setHint('appsHint', state.apps.canApplyLive
-    ? t('Apply updates the list without reconnecting. Child processes of selected apps may connect directly, and open connections may drop. Drag rows to reorder.',
-        '«Применить» обновит список без переподключения. Дочерние процессы выбранных приложений могут выйти в интернет напрямую, а открытые соединения — оборваться. Строки можно перетаскивать для смены порядка.')
+    ? (state.apps.vpnOnly
+      ? t('Apply updates the list without reconnecting. Child processes of selected apps may connect directly, and open connections may drop. Drag rows to reorder.',
+          '«Применить» обновит список без переподключения. Дочерние процессы выбранных приложений могут выйти в интернет напрямую, а открытые соединения — оборваться. Строки можно перетаскивать для смены порядка.')
+      : t('Apply updates the list without reconnecting. Open connections of changed applications may drop. Drag rows to reorder.',
+          '«Применить» обновит список без переподключения. Открытые соединения изменённых приложений могут оборваться. Строки можно перетаскивать для смены порядка.'))
     : t('Changes take effect at the next connection. Drag rows to reorder.', 'Изменения вступят в силу при следующем подключении. Строки можно перетаскивать для смены порядка.'));
   paintIcon($('appsGroupAdd'), 'folderPlus', t('Add group…', 'Добавить группу…'));
   $('appsGroupAdd').disabled = busy() || !state.apps.editable;

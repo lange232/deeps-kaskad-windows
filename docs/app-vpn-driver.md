@@ -20,9 +20,10 @@ on the regular network.
 On Windows x64 the tunnel checks for `FwpmConnectionPolicyAdd0` and
 `FwpmConnectionPolicyDeleteByKey0`. For each enabled executable it requests
 the tunnel interface for outbound IPv4 UDP except `127.0.0.0/8`. This lets
-one socket exchange local and tunneled datagrams. The policies share the
-dynamic Windows Filtering Platform (WFP) session of the tunnel permits and
-are removed when the selection changes or the tunnel stops.
+one socket exchange local and tunneled datagrams. A separate dynamic Windows
+Filtering Platform (WFP) session owns the UDP policies. The tunnel closes
+it on partial installation, selection changes or shutdown. Rolling back a
+failed UDP batch leaves the application guards in place.
 
 Windows must have IPv4 route policies enabled for these rules to take effect.
 The tunnel reads `netsh interface ipv4 show global store=active` at installation
@@ -31,6 +32,9 @@ if the APIs are missing or the active setting is disabled or unknown (including
 unrecognized localized output). In these cases, or if policy setup fails,
 the tunnel logs a warning and keeps the existing app
 guards. UDP may then time out rather than use the physical interface.
+The service retries unknown settings and installation errors after 2 seconds,
+doubling the delay up to 60 seconds. Disabled policies and missing APIs stop
+retries for the current selection and tunnel session.
 These policies do not cover IPv6 or unlisted child executables.
 
 The installed driver also registers authorization filters at maximum WFP
@@ -80,7 +84,8 @@ apps use the VPN (experimental)** and add the executables. Each listed
 application has its own switch: switching one off keeps it in the list but
 removes its rule until it is switched on again. The page-wide switch turns all
 application routing off while keeping the list and the individual switches.
-Saved changes are used at the next connection. The setting is local to the encrypted
+Saved changes are applied to the running tunnel; switching the routing mode or
+the page-wide switch is used at the next connection. The setting is local to the encrypted
 profile. The tunnel requires one peer, one IPv4 address, and `0.0.0.0/0` in
 `AllowedIPs`. If it has an IPv6 address, `AllowedIPs` must also have `::/0`.
 

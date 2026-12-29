@@ -108,6 +108,22 @@ func TestAppsDraftCanApplyLiveWithEmptyList(t *testing.T) {
 	if draft.CanApplyLive() {
 		t.Fatal("switching routing modes cannot be applied live")
 	}
+	draft.ToggleVPNOnly()
+	draft.ToggleRouting()
+	if draft.CanApplyLive() {
+		t.Fatal("switching app routing off cannot be applied live")
+	}
+	draft.ToggleRouting()
+	exclusions := NewAppsDraft(Profile{Apps: []string{`C:\Apps\one.exe`}})
+	if !exclusions.CanApplyLive() {
+		t.Fatal("exclusion list edits should apply live")
+	}
+	if err := exclusions.Add(`C:\Apps\two.exe`); err != nil {
+		t.Fatal(err)
+	}
+	if !exclusions.CanApplyLive() {
+		t.Fatal("adding an exclusion should keep live apply")
+	}
 }
 
 func TestAppsDraftRenameKeepsSwitchOff(t *testing.T) {

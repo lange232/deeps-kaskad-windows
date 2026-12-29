@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -13,6 +15,113 @@ import (
 	"golang.org/x/text/encoding/charmap"
 	"golang.org/x/text/encoding/unicode"
 )
+
+func TestVPNOnlyUDPRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		u := vpnUDPRouting{paths: []string{"app"}, luid: 42}
+		calls := 0
+		install := func(paths []string, luid uint64) (*AppVPNRules, error) {
+			if !slices.Equal(paths, u.paths) || luid != 42 {
+				t.Fatal("wrong request")
+			}
+			calls++
+			if calls == 1 {
+				return nil, windows.ERROR_ACCESS_DENIED
+			}
+			return &AppVPNRules{}, nil
+		}
+		u.refresh(install)
+		u.refresh(install)
+		if calls != 1 || u.rules != nil {
+			t.Fatal("retry before deadline")
+		}
+		time.Sleep(2 * time.Second)
+		u.refresh(install)
+		time.Sleep(time.Minute)
+		u.refresh(install)
+		if calls != 2 || u.rules == nil {
+			t.Fatal("retry did not converge")
+		}
+	})
+}
+
+func TestUDPPolicyRetry(t *testing.T) {
+	now := time.Now()
+	var r UDPPolicyRetry
+	for _, seconds := range []int{2, 4, 8, 16, 32, 60, 60} {
+		if !r.Ready(now) {
+			t.Fatal("retry not ready")
+		}
+		r.Record(now, errRoutePoliciesUnknown, "test")
+		now = now.Add(time.Duration(seconds) * time.Second)
+		if r.Ready(now.Add(-time.Nanosecond)) {
+			t.Fatal("early retry")
+		}
+	}
+	r.Record(now, nil, "test")
+	if r != (UDPPolicyRetry{}) {
+		t.Fatal("recovery did not reset retry state")
+	}
+	for _, err := range []error{errRoutePoliciesDisabled, errors.Join(ErrUDPPolicyUnsupported, windows.ERROR_PROC_NOT_FOUND)} {
+		r = UDPPolicyRetry{}
+		r.Record(now, err, "test")
+		if r.Ready(now.Add(24 * time.Hour)) {
+			t.Fatal("permanent failure retried")
+		}
+	}
+}
+
+func TestUDPBatchRollback(t *testing.T) {
+	for _, excluded := range []bool{false, true} {
+		for _, cause := range []error{windows.ERROR_ACCESS_DENIED, windows.ERROR_FILE_NOT_FOUND} {
+			var added []string
+			closed := 0
+			err := addUDPBatch([]string{"first", "second", "third"}, excluded, func(path string) error {
+				if path == "second" {
+					return cause
+				}
+				added = append(added, path)
+				return nil
+			}, func() { closed++ })
+			if !excluded && cause == windows.ERROR_FILE_NOT_FOUND {
+				if err != nil || closed != 0 || !slices.Equal(added, []string{"first", "third"}) {
+					t.Fatal("missing VPN app should be skipped")
+				}
+			} else if !errors.Is(err, cause) || closed != 1 || !slices.Equal(added, []string{"first"}) {
+				t.Fatalf("partial install: added=%v closed=%d err=%v", added, closed, err)
+			}
+		}
+	}
+}
+
+func TestUDPDeletionFailure(t *testing.T) {
+	rules := AppVPNRules{session: 7, udpPolicies: []windows.GUID{{Data1: 1}, {Data1: 2}, {Data1: 3}}}
+	var deleted []uint32
+	remove := func(session uintptr, key *windows.GUID) uint32 {
+		if session != 7 {
+			t.Fatal("wrong session")
+		}
+		deleted = append(deleted, key.Data1)
+		if key.Data1 == 2 {
+			return 5
+		}
+		return 0
+	}
+	attempts := 0
+	rules.closeSession(remove, func(session uintptr) error {
+		attempts++
+		if session != 7 || len(rules.udpPolicies) != 1 || rules.udpPolicies[0].Data1 != 2 {
+			t.Fatal("lost pending key before closing")
+		}
+		if attempts == 1 {
+			return windows.ERROR_ACCESS_DENIED
+		}
+		return nil
+	})
+	if !slices.Equal(deleted, []uint32{1, 2, 3, 2}) || rules.session != 0 || rules.udpPolicies != nil {
+		t.Fatal("unexpected cleanup", deleted)
+	}
+}
 
 func TestActiveRoutePolicyQuery(t *testing.T) {
 	for family, protocol := range map[int]string{windows.AF_INET: "ipv4", windows.AF_INET6: "ipv6"} {

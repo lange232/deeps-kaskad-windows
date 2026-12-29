@@ -157,7 +157,7 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 		return
 	}
 	var managementIP net.IP
-	if len(splitPaths) != 0 && !vpnOnly {
+	if !vpnOnly {
 		managementIP, err = readSplitManagementIP(service.Path)
 		if err != nil {
 			serviceError = services.ErrorLoadConfiguration
@@ -352,7 +352,7 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 	}
 
 	var appRequests chan appPolicyRequest
-	if vpnOnly && conf.PathIsEncrypted(service.Path) {
+	if conf.PathIsEncrypted(service.Path) {
 		listener, listenErr := services.ListenAppPolicy(config.Name)
 		if listenErr != nil {
 			serviceError, err = services.ErrorUAPIListen, listenErr
@@ -384,7 +384,8 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 			serviceError, err = e.serviceError, e.err
 			return
 		case request := <-appRequests:
-			updateErr, rollbackErr := changeAppPolicy(request.policy, &config, watcher, splitLUID, &split, &appBlocks, &appPermits)
+			updateErr, rollbackErr := changeAppPolicy(request.policy, &config, watcher, splitLUID, &split, &appBlocks, &appPermits,
+				conf.PathIsEncrypted(service.Path), managementIP)
 			request.reply <- updateErr
 			if rollbackErr != nil {
 				serviceError, err = services.ErrorAppVPNDriver, updateErr
@@ -396,6 +397,9 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 			}
 			refreshErr := split.refresh(splitLUID)
 			if split.vpnOnly {
+				if refreshErr == nil {
+					appPermits.RefreshVPNOnlyUDP()
+				}
 				if refreshErr != nil && !errors.Is(refreshErr, errAppVPNAddressesUnavailable) {
 					serviceError, err = services.ErrorFirewall, refreshErr
 					return

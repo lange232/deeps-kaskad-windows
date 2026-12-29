@@ -6,11 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unsafe"
@@ -55,6 +55,7 @@ type appSplit struct {
 	excluded  []string
 	udpUplink winipcfg.LUID
 	udpRules  *firewall.AppVPNRules
+	udpRetry  firewall.UDPPolicyRetry
 
 	ivpn        *ivpnsplit.Session
 	ivpnBlocked bool
@@ -73,16 +74,7 @@ func readSplitPaths(path string, cfg *conf.Config) ([]splitPath, error) {
 		if cfg.AppRoutingDisabled {
 			return nil, nil
 		}
-		apps := cfg.ActiveApps()
-		paths := make([]splitPath, 0, len(apps))
-		for _, path := range apps {
-			image, err := splitImagePath(path)
-			if err != nil {
-				return nil, fmt.Errorf("read executable path %q: %w", path, err)
-			}
-			paths = append(paths, splitPath{path, image})
-		}
-		return paths, nil
+		return splitPathsFromApps(cfg.ActiveApps())
 	}
 	f, err := os.Open(path + ".exclude.txt")
 	if os.IsNotExist(err) {
@@ -138,6 +130,18 @@ func readSplitManagementIP(path string) (net.IP, error) {
 		return nil, errors.New("app split management address must be one private IPv4 address")
 	}
 	return ip.To4(), nil
+}
+
+func splitPathsFromApps(apps []string) ([]splitPath, error) {
+	paths := make([]splitPath, 0, len(apps))
+	for _, path := range apps {
+		image, err := splitImagePath(path)
+		if err != nil {
+			return nil, fmt.Errorf("read executable path %q: %w", path, err)
+		}
+		paths = append(paths, splitPath{path, image})
+	}
+	return paths, nil
 }
 
 func splitImagePath(path string) ([]uint16, error) {
@@ -364,11 +368,69 @@ func (d *appSplit) refresh(luid winipcfg.LUID) error {
 	if d.vpnOnly {
 		return d.refreshIVPN(luid)
 	}
+	if len(d.excluded) == 0 {
+		return nil
+	}
 	ipConfig, uplink, err := d.ipConfiguration(luid)
 	if err != nil {
 		return err
 	}
 	return d.refreshExclusions(ipConfig, uplink, firewall.InstallExcludedUDP)
+}
+
+// replaceExclusions updates the running split driver in place. The old
+// configuration is restored if the driver or address refresh fails.
+func (d *appSplit) replaceExclusions(paths []splitPath, luid winipcfg.LUID) (error, error) {
+	oldRules := d.rules
+	oldExcluded := slices.Clone(d.excluded)
+	oldActive := d.active
+	oldLast := d.last
+	if len(paths) == 0 {
+		if len(oldExcluded) == 0 {
+			d.rules = nil
+			d.active = false
+			d.last = [40]byte{}
+			d.clearExcludedUDP()
+			return nil, nil
+		}
+		if err := d.command(splitClear, nil); err != nil {
+			return err, nil
+		}
+		d.rules = nil
+		d.excluded = nil
+		d.active = false
+		d.last = [40]byte{}
+		d.clearExcludedUDP()
+		return nil, nil
+	}
+	images := make([][]uint16, len(paths))
+	excluded := make([]string, len(paths))
+	for i, path := range paths {
+		images[i] = path.image
+		excluded[i] = path.path
+	}
+	newRules := splitConfigBlob(images)
+	if err := d.command(splitSetConfiguration, newRules); err != nil {
+		return err, nil
+	}
+	d.rules = newRules
+	d.excluded = excluded
+	d.clearExcludedUDP()
+	if err := d.refresh(luid); err != nil {
+		var rollbackErr error
+		if len(oldExcluded) == 0 {
+			rollbackErr = d.command(splitClear, nil)
+		} else {
+			rollbackErr = d.command(splitSetConfiguration, oldRules)
+		}
+		d.rules = oldRules
+		d.excluded = oldExcluded
+		d.active = oldActive
+		d.last = oldLast
+		d.clearExcludedUDP()
+		return err, rollbackErr
+	}
+	return nil, nil
 }
 
 func (d *appSplit) refreshExclusions(ipConfig [40]byte, uplink winipcfg.LUID, install func([]string, uint64) (*firewall.AppVPNRules, error)) error {
@@ -379,13 +441,11 @@ func (d *appSplit) refreshExclusions(ipConfig [40]byte, uplink winipcfg.LUID, in
 		return err
 	}
 	// A replacement adapter can have the same address as the previous one.
-	// Cache failures per uplink so older systems do not retry on every tick.
-	if d.udpUplink != uplink {
+	if uplink != 0 && d.udpRules == nil && d.udpRetry.Ready(time.Now()) {
 		d.udpUplink = uplink
 		rules, err := install(d.excluded, uint64(uplink))
-		if err != nil {
-			log.Printf("Excluded app IPv4 UDP routing unavailable; keeping driver binds: %v", err)
-		} else {
+		d.udpRetry.Record(time.Now(), err, "Excluded app")
+		if err == nil {
 			d.udpRules = rules
 		}
 	}
@@ -396,6 +456,7 @@ func (d *appSplit) clearExcludedUDP() {
 	d.udpRules.Close()
 	d.udpRules = nil
 	d.udpUplink = 0
+	d.udpRetry = firewall.UDPPolicyRetry{}
 }
 
 func (d *appSplit) applyAddresses(addresses [40]byte) error {

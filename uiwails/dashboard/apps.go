@@ -118,9 +118,9 @@ func (draft AppsDraft) RoutingDisabled() bool { return draft.routingDisabled }
 // VPNOnly reports whether only the selected applications use the VPN.
 func (draft AppsDraft) VPNOnly() bool { return draft.vpnOnly }
 
-// CanApplyLive reports whether list edits keep the applied VPN-only mode.
+// CanApplyLive reports whether list edits keep the applied routing mode.
 func (draft AppsDraft) CanApplyLive() bool {
-	return draft.loaded && draft.vpnOnly && draft.savedVPNOnly && !draft.routingDisabled && !draft.savedRoutingDisabled
+	return draft.loaded && draft.vpnOnly == draft.savedVPNOnly && !draft.routingDisabled && !draft.savedRoutingDisabled
 }
 
 // ToggleRouting flips the app routing switch.

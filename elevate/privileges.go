@@ -14,12 +14,19 @@ import (
 )
 
 func DropAllPrivileges(retainDriverLoading bool) error {
-	var luid windows.LUID
+	var driverLoading windows.LUID
 	if retainDriverLoading {
-		err := windows.LookupPrivilegeValue(nil, windows.StringToUTF16Ptr("SeLoadDriverPrivilege"), &luid)
+		err := windows.LookupPrivilegeValue(nil, windows.StringToUTF16Ptr("SeLoadDriverPrivilege"), &driverLoading)
 		if err != nil {
 			return err
 		}
+	}
+	// Keep the normal traverse/change-notification privilege. Service
+	// operations after startup open executable paths and device links;
+	// without it CreateFile/GetFinalPathNameByHandle fails with Access denied.
+	var changeNotify windows.LUID
+	if err := windows.LookupPrivilegeValue(nil, windows.StringToUTF16Ptr("SeChangeNotifyPrivilege"), &changeNotify); err != nil {
+		return err
 	}
 	var processToken windows.Token
 	err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_READ|windows.TOKEN_WRITE, &processToken)
@@ -45,7 +52,7 @@ func DropAllPrivileges(retainDriverLoading bool) error {
 	tokenPrivileges := (*windows.Tokenprivileges)(unsafe.Pointer(&buffer[0]))
 	for i := uint32(0); i < tokenPrivileges.PrivilegeCount; i++ {
 		item := (*windows.LUIDAndAttributes)(unsafe.Add(unsafe.Pointer(&tokenPrivileges.Privileges[0]), unsafe.Sizeof(tokenPrivileges.Privileges[0])*uintptr(i)))
-		if retainDriverLoading && item.Luid == luid {
+		if item.Luid == changeNotify || retainDriverLoading && item.Luid == driverLoading {
 			continue
 		}
 		item.Attributes = windows.SE_PRIVILEGE_REMOVED

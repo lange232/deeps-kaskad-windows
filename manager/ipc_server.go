@@ -398,6 +398,41 @@ func (s *ManagerService) setAppSelection(name, expectedKey string, apps, offApps
 			return err == nil, err
 		}
 	}
+	if !wasVPNOnly && appVPNBlocks[key] == nil &&
+		!previous.AppRoutingDisabled && !disabled {
+		_, previousVPNOnly := previous.AppSelection()
+		_, nextVPNOnly := cfg.AppSelection()
+		if !previousVPNOnly && !nextVPNOnly {
+			if path, pathErr := cfg.Path(); pathErr == nil && conf.PathIsEncrypted(path) {
+				state, stateErr := s.State(name)
+				if stateErr != nil {
+					return false, stateErr
+				}
+				if state == TunnelStarted {
+					if err := cfg.ValidateAppSelection(); err != nil {
+						return false, err
+					}
+					policy := services.AppPolicy{Key: expectedKey, Apps: apps, OffApps: offApps}
+					uncertain, err := services.UpdateAppPolicy(name, policy)
+					if err == nil {
+						err = cfg.Save(true)
+						uncertain = err != nil
+					}
+					if uncertain {
+						oldApps, _ := previous.AppSelection()
+						policy.Apps, policy.OffApps = oldApps, previous.DisabledApps
+						_, rollbackErr := services.UpdateAppPolicy(name, policy)
+						err = errors.Join(err, rollbackErr)
+					}
+					return err == nil, err
+				}
+				if state == TunnelStopped {
+					return false, cfg.Save(true)
+				}
+				return false, ErrTunnelChanging
+			}
+		}
+	}
 	return false, cfg.Save(true)
 }
 

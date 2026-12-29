@@ -49,9 +49,12 @@ func receiveAppPolicies(listener net.Listener, requests chan<- appPolicyRequest,
 // failed update cannot be rolled back, the caller stops the service; the
 // manager's blocking rules survive that shutdown.
 func changeAppPolicy(policy services.AppPolicy, running **conf.Config, watcher *interfaceWatcher, luid winipcfg.LUID,
-	split **appSplit, blocks, permits **firewall.AppVPNRules) (err, rollbackErr error) {
-	if !(*running).VPNOnlyRouting() || policy.Key != (*running).Interface.PrivateKey.Public().String() {
-		return errors.New("the running tunnel no longer matches the VPN-only profile"), nil
+	split **appSplit, blocks, permits **firewall.AppVPNRules, installed bool, managementIP net.IP) (err, rollbackErr error) {
+	if policy.Key != (*running).Interface.PrivateKey.Public().String() {
+		return errors.New("the running tunnel no longer matches the profile"), nil
+	}
+	if !(*running).VPNOnlyRouting() {
+		return changeExclusionPolicy(policy, running, luid, split, installed, managementIP)
 	}
 	next := **running
 	next.SetAppSelection(policy.Apps, true)
@@ -64,16 +67,6 @@ func changeAppPolicy(policy services.AppPolicy, running **conf.Config, watcher *
 	if slices.Equal(oldPaths, newPaths) {
 		*running = &next
 		return nil, nil
-	}
-
-	newBlocks, err := firewall.InstallAppVPNRules(newPaths, 0)
-	if err != nil {
-		return err, nil
-	}
-	newPermits, err := firewall.InstallAppVPNRules(newPaths, uint64(luid))
-	if err != nil {
-		newBlocks.Close()
-		return err, nil
 	}
 
 	crossesEmpty := (len(oldPaths) == 0) != (len(newPaths) == 0)
@@ -92,7 +85,83 @@ func changeAppPolicy(policy services.AppPolicy, running **conf.Config, watcher *
 		}
 		return nil
 	}
-	if err := apply(&next); err != nil {
+	return replaceAppRules(running, &next, blocks, permits, uint64(luid), firewall.InstallAppVPNRules, apply)
+}
+
+// changeExclusionPolicy updates an exclusion list while the tunnel is
+// connected. The split driver changes its image set in place; adding the
+// first exclusion also switches the WFP firewall to the split-capable mode.
+func changeExclusionPolicy(policy services.AppPolicy, running **conf.Config, luid winipcfg.LUID,
+	split **appSplit, installed bool, managementIP net.IP) (err, rollbackErr error) {
+	previous := **running
+	if previous.AppRoutingDisabled {
+		return errors.New("application routing is disabled"), nil
+	}
+	next := previous
+	next.SetAppSelection(policy.Apps, false)
+	next.DisabledApps = policy.OffApps
+	if next.AppRoutingDisabled {
+		return errors.New("application routing cannot be changed live"), nil
+	}
+	if err := next.ValidateAppSelection(); err != nil {
+		return err, nil
+	}
+	next.PruneDisabledApps()
+	oldPaths, newPaths := previous.ActiveApps(), next.ActiveApps()
+	if slices.Equal(oldPaths, newPaths) {
+		*running = &next
+		return nil, nil
+	}
+	paths, err := splitPathsFromApps(newPaths)
+	if err != nil {
+		return err, nil
+	}
+	if *split == nil {
+		if len(paths) == 0 {
+			*running = &next
+			return nil, nil
+		}
+		prepared, err := firewall.PrepareSplitTunnelFirewall(uint64(luid), next.Interface.DNS, managementIP)
+		if err != nil {
+			return err, nil
+		}
+		driver, err := openAppSplit(paths, &next, installed, false)
+		if err != nil {
+			prepared.Discard()
+			return err, nil
+		}
+		if err := driver.refresh(luid); err != nil {
+			closeErr := driver.close()
+			prepared.Discard()
+			return err, closeErr
+		}
+		prepared.Activate()
+		*split = driver
+		*running = &next
+		return nil, nil
+	}
+	err, rollbackErr = (*split).replaceExclusions(paths, luid)
+	if err != nil {
+		return err, rollbackErr
+	}
+	*running = &next
+	return nil, nil
+}
+
+// Keep the previous selection protected until its replacement is active.
+func replaceAppRules(running **conf.Config, next *conf.Config, blocks, permits **firewall.AppVPNRules, luid uint64,
+	install func([]string, uint64) (*firewall.AppVPNRules, error), apply func(*conf.Config) error) (err, rollbackErr error) {
+	paths := next.ActiveApps()
+	newBlocks, err := install(paths, 0)
+	if err != nil {
+		return err, nil
+	}
+	newPermits, err := install(paths, luid)
+	if err != nil {
+		newBlocks.Close()
+		return err, nil
+	}
+	if err := apply(next); err != nil {
 		rollbackErr = apply(*running)
 		newPermits.Close()
 		newBlocks.Close()
@@ -101,7 +170,7 @@ func changeAppPolicy(policy services.AppPolicy, running **conf.Config, watcher *
 	(*permits).Close()
 	(*blocks).Close()
 	*permits, *blocks = newPermits, newBlocks
-	*running = &next
+	*running = next
 	return nil, nil
 }
 

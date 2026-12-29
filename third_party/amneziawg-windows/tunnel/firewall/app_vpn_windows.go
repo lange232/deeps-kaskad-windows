@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log"
 	"runtime"
+	"slices"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -28,13 +30,45 @@ var appVPNBindV6 = windows.GUID{Data1: 0xbef02c9c, Data2: 0x606b, Data3: 0x4536,
 type AppVPNRules struct {
 	session     uintptr
 	udpPolicies []windows.GUID
+	vpnUDP      *vpnUDPRouting
+}
+
+type vpnUDPRouting struct {
+	paths []string
+	luid  uint64
+	retry UDPPolicyRetry
+	rules *AppVPNRules
+}
+
+// RefreshVPNOnlyUDP runs on the service loop, serialized with app changes.
+func (rules *AppVPNRules) RefreshVPNOnlyUDP() {
+	if rules == nil || rules.vpnUDP == nil {
+		return
+	}
+	rules.vpnUDP.refresh(func(paths []string, luid uint64) (*AppVPNRules, error) {
+		if err := checkUDPPolicySupport(); err != nil {
+			return nil, err
+		}
+		return installUDPBatch(paths, luid, false)
+	})
+}
+
+func (u *vpnUDPRouting) refresh(install func([]string, uint64) (*AppVPNRules, error)) {
+	if u.rules != nil || !u.retry.Ready(time.Now()) {
+		return
+	}
+	var err error
+	u.rules, err = install(u.paths, u.luid)
+	u.retry.Record(time.Now(), err, "VPN-only")
 }
 
 func (rules *AppVPNRules) Close() {
 	if rules != nil && rules.session != 0 {
-		rules.removeUDPPolicies()
-		fwpmEngineClose0(rules.session)
-		rules.session = 0
+		if rules.vpnUDP != nil {
+			rules.vpnUDP.rules.Close()
+			rules.vpnUDP = nil
+		}
+		rules.closeSession(deleteUDPPolicy, fwpmEngineClose0)
 	}
 }
 
@@ -107,10 +141,8 @@ func installAppVPNFilters(paths []string, luid uint64) (*AppVPNRules, error) {
 	// The guard transaction must succeed independently of optional routing.
 	// Only the tunnel owns a live interface; manager blocks have a zero LUID.
 	if luid != 0 {
-		if err := rules.installUDPPolicies(paths, luid); err != nil {
-			rules.removeUDPPolicies()
-			log.Printf("VPN-only IPv4 UDP routing unavailable; keeping app guards: %v", err)
-		}
+		rules.vpnUDP = &vpnUDPRouting{paths: slices.Clone(paths), luid: luid}
+		rules.RefreshVPNOnlyUDP()
 	}
 	return rules, nil
 }

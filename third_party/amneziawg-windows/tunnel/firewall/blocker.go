@@ -148,16 +148,63 @@ func enableFirewall(luid uint64, doNotRestrict bool, restrictToDNSServers []net.
 	if wfpSession != 0 {
 		return errors.New("The firewall has already been enabled")
 	}
+	session, err := buildFirewallSession(luid, doNotRestrict, restrictToDNSServers, splitTunnel, managementIP)
+	if err != nil {
+		return err
+	}
+	wfpSession = session
+	return nil
+}
 
+// PreparedSplitFirewall is a split-tunnel firewall session built while the
+// current full-tunnel firewall remains active. It is activated only after the
+// split driver accepts the new configuration.
+type PreparedSplitFirewall struct {
+	session uintptr
+}
+
+func PrepareSplitTunnelFirewall(luid uint64, restrictToDNSServers []net.IP, managementIP net.IP) (*PreparedSplitFirewall, error) {
+	if wfpSession == 0 {
+		return nil, errors.New("the firewall is not enabled")
+	}
+	if sharedSublayerSession != 0 {
+		return nil, errors.New("the split firewall is already enabled")
+	}
+	session, err := buildFirewallSession(luid, false, restrictToDNSServers, true, managementIP)
+	if err != nil {
+		return nil, err
+	}
+	return &PreparedSplitFirewall{session: session}, nil
+}
+
+func (p *PreparedSplitFirewall) Activate() {
+	old := wfpSession
+	wfpSession = p.session
+	p.session = 0
+	if old != 0 {
+		fwpmEngineClose0(old)
+	}
+}
+
+func (p *PreparedSplitFirewall) Discard() {
+	if p == nil || p.session == 0 {
+		return
+	}
+	fwpmEngineClose0(p.session)
+	p.session = 0
+	closeSharedSublayers()
+}
+
+func buildFirewallSession(luid uint64, doNotRestrict bool, restrictToDNSServers []net.IP, splitTunnel bool, managementIP net.IP) (uintptr, error) {
 	session, err := createWfpSession()
 	if err != nil {
-		return wrapErr(err)
+		return 0, err
 	}
 	if splitTunnel {
 		err = openSharedSublayers()
 		if err != nil {
 			fwpmEngineClose0(session)
-			return err
+			return 0, err
 		}
 	}
 
@@ -230,12 +277,12 @@ func enableFirewall(luid uint64, doNotRestrict bool, restrictToDNSServers []net.
 	err = runTransaction(session, objectInstaller)
 	if err != nil {
 		fwpmEngineClose0(session)
-		closeSharedSublayers()
-		return wrapErr(err)
+		if splitTunnel {
+			closeSharedSublayers()
+		}
+		return 0, wrapErr(err)
 	}
-
-	wfpSession = session
-	return nil
+	return session, nil
 }
 
 func DisableFirewall() {

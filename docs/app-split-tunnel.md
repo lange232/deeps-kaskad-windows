@@ -24,6 +24,15 @@ chosen for distribution.
   that profile to selected routes.
 - The x64 MSI provides the driver as `DEEPSKASKADSplit.sys` (service
   `DEEPSKASKADSplit`). It starts when a tunnel with app exclusions is activated.
+- Applying a changed exclusion list while connected updates the driver's image
+  set in place without reconnecting. Adding the first exclusion builds the
+  split-tunnel firewall alongside the active full-tunnel firewall and switches
+  only after the driver accepts the configuration. Removing all exclusions
+  clears the driver configuration while keeping the firewall and tunnel up.
+  Changing the routing mode or the page-wide switch still requires the next
+  connection. Open connections of changed applications may drop. Existing UDP
+  sockets of a newly excluded application may keep their old tunnel binding and
+  need to be reopened; new sockets and explicitly bound sockets use the new path.
 - The client passes DEEPS KASKAD's own Windows Filtering Platform sublayer IDs
   to the 1.3 driver. The driver still uses the shared `MULLVADSPLITTUNNEL`
   device name, so the check for conflicting VPN services remains in place.
@@ -50,3 +59,8 @@ keeps the original driver behavior. The reader recognizes English and Russian
 field names. A missing, ambiguous or unrecognized field counts as unknown. In
 that case, loopback UDP may require an explicit bind to `127.0.0.1`. The client
 does not enable system route policies or change existing socket bindings.
+
+The service retries unknown settings and installation errors after 2 seconds,
+doubling the delay up to 60 seconds. Disabled policies and missing APIs stop
+retries on the current uplink. Suspension or an interface change resets the
+retry state even if the replacement adapter has the same IPv4 address.
