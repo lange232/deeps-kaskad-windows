@@ -83,8 +83,10 @@ with the expected weight.
 On Windows 10 connection policies are unavailable. In exclusions the permit is
 not installed and loopback requires an explicit bind to `127.0.0.1`. In
 VPN-only the new socket's local parts work, its external part is `MISS` without
-policies, and an old socket may fail with `ERR10049`. Windows 10 does not get
-full loopback support.
+policies, and an old socket may fail with `ERR10049`. These Windows 10
+limitations are accepted for the current release; connection-policy-based
+IPv4 UDP application routing and full loopback support are not provided on
+Windows 10.
 
 The installed driver also registers authorization filters at maximum WFP
 sublayer priority. Validate interface enforcement and reauthorization on
