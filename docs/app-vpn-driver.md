@@ -15,6 +15,29 @@ tracks descendant processes, but the manager's fallback rules match selected
 executable paths, not process ancestry. The Windows system resolver still runs
 on the regular network.
 
+### Known limitation: private IPv4 destinations
+
+The unmodified IVPN 3.15.15 driver treats loopback, link-local, RFC1918
+(`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), multicast and broadcast IPv4
+destinations as local (`WFP/Callouts.cpp`, `LocalAddress`). Its IPv4 TCP
+connect-redirect is skipped for such destinations when the socket source is not
+the configured tunnel address. Its authorization callout still grants tracked
+processes a hard permit on every interface, and descendant processes inherit
+that tracking inside the driver without user-mode process events. Our
+user-mode WFP rules cannot override the driver's maximum-priority hard permit.
+
+As a result, in VPN-only mode selected applications and their descendants can
+reach private IPv4 TCP destinations directly instead of through the VPN. This
+is an accepted limitation of the unmodified signed driver, not a regression,
+and no workaround is implemented. For VPN-only tunnel-path tests, use a public
+documented destination (an RFC 5737 address on an isolated lab segment is
+suitable); record private IPv4 TCP results separately as this known limitation
+rather than as an unexpected leak. The exception applies only to IPv4 TCP to
+RFC1918 for selected applications and tracked descendants in IVPN VPN-only on
+version 3.15.15; UDP, IPv6, DNS, exclusions and other driver versions remain
+strict. A run with no other failures is reported as `PASS WITH KNOWN
+LIMITATIONS`, not plain `PASS`. IPv6 is handled separately.
+
 ### IPv4 UDP and loopback
 
 On Windows x64 the tunnel checks for `FwpmConnectionPolicyAdd0` and
@@ -36,6 +59,21 @@ The service retries unknown settings and installation errors after 2 seconds,
 doubling the delay up to 60 seconds. Disabled policies and missing APIs stop
 retries for the current selection and tunnel session.
 These policies do not cover IPv6 or unlisted child executables.
+
+The app guard is registered before the split drivers so that fresh
+installations keep higher WFP sublayer priority. If an app guard sublayer with
+a lower weight already exists from an earlier run, it is reused as-is and the
+priority is not raised until that sublayer disappears (for example after a
+reboot). Updating without a reboot has not been verified. The guard installs a
+hard permit limited to IPv4 UDP wildcard binds (`IP_LOCAL_ADDRESS = 0.0.0.0`),
+which keeps a new unbound socket available for loopback while explicit binds,
+TCP and IPv6 still reach the driver redirect.
+
+On Windows 10 connection policies are unavailable. In exclusions the permit is
+not installed and loopback requires an explicit bind to `127.0.0.1`. In
+VPN-only the new socket's local parts work, its external part is `MISS` without
+policies, and an old socket may fail with `ERR10049`. Windows 10 does not get
+full loopback support.
 
 The installed driver also registers authorization filters at maximum WFP
 sublayer priority. Validate interface enforcement and reauthorization on

@@ -86,6 +86,12 @@ func InstallAppVPNRules(paths []string, luid uint64) (*AppVPNRules, error) {
 	return installAppVPNFilters(paths, luid)
 }
 
+// EnsureAppGuardLayer creates the shared app guard sublayer before a split
+// driver registers its own sublayer, so the guard keeps higher WFP priority.
+func EnsureAppGuardLayer() error {
+	return ensureAppGuardLayer()
+}
+
 func ensureAppGuardLayer() error {
 	// A non-persistent shared sublayer allows two separate dynamic sessions
 	// to reference it. It has no effect after their filters disappear.
@@ -125,7 +131,7 @@ func installAppVPNFilters(paths []string, luid uint64) (*AppVPNRules, error) {
 				}
 				return fmt.Errorf("install VPN-only rules for %q: %w", path, err)
 			}
-			if err := addAppBindPermits(session, path, false); err != nil {
+			if err := addAppBindPermits(session, path); err != nil {
 				return fmt.Errorf("install loopback bind permits for %q: %w", path, err)
 			}
 			if err := addAppLoopbackPermits(session, path); err != nil {
@@ -211,11 +217,38 @@ func addAppVPNFilters(session uintptr, path string, ownAppID *wtFwpByteBlob, lui
 	return nil
 }
 
-// addAppBindPermits installs a hard permit at the bind-redirect layers. The
-// IVPN driver's callout checks FWPS_RIGHT_ACTION_WRITE and skips its bind
-// rewrite when an earlier filter already produced a hard permit. This keeps
-// loopback available while TCP and UDP are routed separately.
-func addAppBindPermits(session uintptr, path string, udp4Only bool) error {
+func appBindPermitConditions(appID *wtFwpByteBlob) []wtFwpmFilterCondition0 {
+	return []wtFwpmFilterCondition0{
+		{
+			fieldKey:  cFWPM_CONDITION_ALE_APP_ID,
+			matchType: cFWP_MATCH_EQUAL,
+			conditionValue: wtFwpConditionValue0{
+				_type: cFWP_BYTE_BLOB_TYPE,
+				value: uintptr(unsafe.Pointer(appID)),
+			},
+		},
+		{
+			fieldKey:  cFWPM_CONDITION_IP_PROTOCOL,
+			matchType: cFWP_MATCH_EQUAL,
+			conditionValue: wtFwpConditionValue0{
+				_type: cFWP_UINT8, value: uintptr(cIPPROTO_UDP),
+			},
+		},
+		{
+			fieldKey:  cFWPM_CONDITION_IP_LOCAL_ADDRESS,
+			matchType: cFWP_MATCH_EQUAL,
+			conditionValue: wtFwpConditionValue0{
+				_type: cFWP_UINT32, value: 0,
+			},
+		},
+	}
+}
+
+// addAppBindPermits installs a hard permit for IPv4 UDP wildcard binds. The
+// split-tunnel drivers rewrite wildcard binds at bind-redirect; the hard
+// permit keeps the socket unbound for loopback while explicit binds still
+// reach the driver. TCP and IPv6 are not changed.
+func addAppBindPermits(session uintptr, path string) error {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return err
@@ -230,23 +263,7 @@ func addAppBindPermits(session uintptr, path string, udp4Only bool) error {
 	if err != nil {
 		return err
 	}
-	condition := wtFwpmFilterCondition0{
-		fieldKey:  cFWPM_CONDITION_ALE_APP_ID,
-		matchType: cFWP_MATCH_EQUAL,
-		conditionValue: wtFwpConditionValue0{
-			_type: cFWP_BYTE_BLOB_TYPE,
-			value: uintptr(unsafe.Pointer(appID)),
-		},
-	}
-	conditions := []wtFwpmFilterCondition0{condition}
-	layers := []windows.GUID{appVPNBindV4, appVPNBindV6}
-	if udp4Only {
-		layers = layers[:1]
-		conditions = append(conditions, wtFwpmFilterCondition0{
-			fieldKey: cFWPM_CONDITION_IP_PROTOCOL, matchType: cFWP_MATCH_EQUAL,
-			conditionValue: wtFwpConditionValue0{_type: cFWP_UINT8, value: uintptr(cIPPROTO_UDP)},
-		})
-	}
+	conditions := appBindPermitConditions(appID)
 	// The split-tunnel driver uses an FWP_UINT64 weight of MAXUINT64; an
 	// FWP_UINT8 weight would always lose inside the same layer.
 	var maximum uint64 = ^uint64(0)
@@ -259,13 +276,8 @@ func addAppBindPermits(session uintptr, path string, udp4Only bool) error {
 		filterCondition:     &conditions[0],
 		action:              wtFwpmAction0{_type: cFWP_ACTION_PERMIT},
 	}
-	for _, layer := range layers {
-		filter.layerKey = layer
-		if err := fwpmFilterAdd0(session, &filter, 0, nil); err != nil {
-			return err
-		}
-	}
-	return nil
+	filter.layerKey = appVPNBindV4
+	return fwpmFilterAdd0(session, &filter, 0, nil)
 }
 
 // addAppLoopbackPermits keeps the selected application's local sockets

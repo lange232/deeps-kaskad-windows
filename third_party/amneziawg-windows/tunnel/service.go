@@ -228,6 +228,12 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 		return
 	}
 
+	if len(splitPaths) != 0 || len(activeApps) != 0 {
+		if err := firewall.EnsureAppGuardLayer(); err != nil {
+			serviceError = services.ErrorFirewall
+			return
+		}
+	}
 	if !vpnOnly {
 		err = enableFirewall(config, nativeTun, len(splitPaths) != 0, managementIP)
 	}

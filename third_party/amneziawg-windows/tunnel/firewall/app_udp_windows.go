@@ -121,7 +121,7 @@ func installUDPBatch(paths []string, luid uint64, excluded bool) (*AppVPNRules, 
 	}
 	err = runTransaction(session, func(session uintptr) error {
 		for _, path := range paths {
-			if err := addAppBindPermits(session, path, true); err != nil {
+			if err := addAppBindPermits(session, path); err != nil {
 				return fmt.Errorf("%q: %w", path, err)
 			}
 		}

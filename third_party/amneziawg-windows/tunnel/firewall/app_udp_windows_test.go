@@ -191,6 +191,35 @@ func TestUDPPolicyLayoutAMD64(t *testing.T) {
 	}
 }
 
+func TestAppBindPermitConditions(t *testing.T) {
+	var app wtFwpByteBlob
+	var pin runtime.Pinner
+	pin.Pin(&app)
+	defer pin.Unpin()
+	got := appBindPermitConditions(&app)
+	if len(got) != 3 {
+		t.Fatalf("got %d conditions, want 3", len(got))
+	}
+	if got[0].fieldKey != cFWPM_CONDITION_ALE_APP_ID ||
+		got[0].matchType != cFWP_MATCH_EQUAL ||
+		got[0].conditionValue._type != cFWP_BYTE_BLOB_TYPE ||
+		got[0].conditionValue.value != uintptr(unsafe.Pointer(&app)) {
+		t.Fatal("bind permit must match the selected executable")
+	}
+	if got[1].fieldKey != cFWPM_CONDITION_IP_PROTOCOL ||
+		got[1].matchType != cFWP_MATCH_EQUAL ||
+		got[1].conditionValue._type != cFWP_UINT8 ||
+		got[1].conditionValue.value != uintptr(cIPPROTO_UDP) {
+		t.Fatal("bind permit must match only UDP")
+	}
+	if got[2].fieldKey != cFWPM_CONDITION_IP_LOCAL_ADDRESS ||
+		got[2].matchType != cFWP_MATCH_EQUAL ||
+		got[2].conditionValue._type != cFWP_UINT32 ||
+		got[2].conditionValue.value != 0 {
+		t.Fatal("bind permit must match only wildcard 0.0.0.0")
+	}
+}
+
 func TestUDPPolicyScopesApplicationAndExcludesLoopback(t *testing.T) {
 	var app wtFwpByteBlob
 	var loopback wtFwpV4AddrAndMask
