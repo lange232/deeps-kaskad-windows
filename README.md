@@ -40,10 +40,14 @@ file name, release title and notes.
 
 Push a matching tag to run the `release` workflow. Dev tags are published as
 GitHub pre-releases (`--prerelease --latest=false`) and are ignored by the
-stable client update check; a dev client offers the stable release when it
-becomes available. Manual workflow runs must use an existing tag and a source
-ref at that tag's commit. Release notes, when present, live in
-`docs/release-notes/<tag>.md`.
+stable client update check. A dev client queries the first page of the GitHub
+releases list (`per_page=100`, no pagination beyond that page), accepts only
+stable releases without the pre-release flag and dev tags with it, and offers
+the highest semantic version above its own. This includes newer dev builds,
+another dev base version, and the matching stable release; after installing a
+stable release the client returns to the stable channel. Manual workflow runs
+must use an existing tag and a source ref at that tag's commit. Release notes,
+when present, live in `docs/release-notes/<tag>.md`.
 
 See [Kaskad on Windows](docs/kaskad.md), [Windows app exclusions](docs/app-split-tunnel.md) and the [panel HTTP API](https://github.com/lange232/deeps-kaskad/blob/main/docs/API.md) for details.
 
