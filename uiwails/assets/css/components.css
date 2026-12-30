@@ -107,6 +107,11 @@
     font-size: var(--ui-fs-sm); font-weight: var(--ui-fw-bold);
     line-height: var(--ui-lh-compact); color: var(--ui-text-base);
   }
+  .section-title-group {
+    display: flex; align-items: center; gap: 8px;
+    flex: 1; min-width: 0;
+  }
+  .section-title-group > .section-title { flex: 0 1 auto; }
   .section-body { display: flex; flex-direction: column; }
   .row {
     display: flex; align-items: center; gap: 10px;
