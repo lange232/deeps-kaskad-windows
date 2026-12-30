@@ -29,9 +29,11 @@ if [[ ! -f $approute_source ]] || ! printf '%s  %s\n' "$approute_source_hash" "$
     exit 1
 fi
 
-version=$(sed -n 's/^[[:space:]]*Number[[:space:]]*=[[:space:]]*"\([0-9.]*\)"$/\1/p' version/version.go)
-[[ $version =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { printf 'Invalid MSI version: %s\n' "$version" >&2; exit 1; }
-version_rc=${BASH_REMATCH[1]},${BASH_REMATCH[2]},${BASH_REMATCH[3]},0
+# shellcheck source=installer/kaskad-version.sh
+source "$root/installer/kaskad-version.sh"
+version=$(kaskad_release_version "$root/version/version.go") || exit 1
+msi_version=$(kaskad_msi_version "$version") || exit 1
+version_rc=${msi_version//./,},0
 
 mkdir -p .deps .distfiles dist
 stage=$(mktemp -d "$root/.deps/build-msi.XXXXXXXX")
@@ -111,13 +113,13 @@ cp -- third_party/amneziawg-windows/README.md "$stage/Tunnel-LICENSE.md"
 msi="deeps-kaskad-$version-x64.msi"
 (
     cd "$stage"
-    "$wixl" -a x64 -D "KASKAD_VERSION=$version" -o "$msi" appsplit-preview.wxs
+    "$wixl" -a x64 -D "KASKAD_VERSION=$msi_version" -o "$msi" appsplit-preview.wxs
 )
 # wixl 0.106 ignores WiX's File/@Version. Windows Installer needs versioned
 # keyfiles to replace them during a major upgrade, so fill the File table
 # directly and import it back into the finished database.
 "$msiinfo" export "$stage/$msi" File > "$stage/File.idt"
-python3 - "$stage/File.idt" "$version" <<'PY'
+python3 - "$stage/File.idt" "$msi_version" <<'PY'
 import sys
 path, version = sys.argv[1], sys.argv[2]
 with open(path, 'r', encoding='utf-8', newline='') as source:

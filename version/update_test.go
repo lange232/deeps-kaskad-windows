@@ -45,6 +45,17 @@ func TestCheckUpdate(t *testing.T) {
 	}
 }
 
+func TestCheckUpdateDevToStable(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"tag_name":"v0.8.0","assets":[{"name":"deeps-kaskad-0.8.0-x64.msi","state":"uploaded"}]}`)
+	}))
+	defer server.Close()
+	update, err := checkUpdate(t.Context(), server.Client(), server.URL, "v0.8.0-dev.1")
+	if err != nil || update.Tag != "v0.8.0" || !update.HasInstaller {
+		t.Fatalf("update = %+v, error = %v", update, err)
+	}
+}
+
 func TestUpdateURL(t *testing.T) {
 	if got := UpdateURL("v0.6.4", true); got != releasesURL+"/download/v0.6.4/deeps-kaskad-0.6.4-x64.msi" {
 		t.Fatalf("installer URL = %q", got)

@@ -48,13 +48,25 @@ jobs:
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          version=$(sed -n 's/^[[:space:]]*Number[[:space:]]*=[[:space:]]*"\([0-9.]*\)"$/\1/p' version/version.go)
-          if [[ -z "$version" ]]; then
-            echo "Cannot read the version from version/version.go" >&2
-            exit 1
-          fi
+          set -euo pipefail
+          source installer/kaskad-version.sh
+          version=$(kaskad_release_version "$PWD/version/version.go")
+          kaskad_msi_version "$version" >/dev/null
           if [[ "$TAG" != "v$version" ]]; then
             echo "Tag $TAG does not match source version $version" >&2
+            exit 1
+          fi
+
+      - name: Check the manual source ref matches the tag
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag_commit=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          head_commit=$(git rev-parse --verify HEAD)
+          if [[ "$tag_commit" != "$head_commit" ]]; then
+            echo "Source ref $head_commit does not match tag $TAG ($tag_commit)" >&2
             exit 1
           fi
 
@@ -83,13 +95,24 @@ jobs:
             # The tag predates its notes file; keep the published description.
             rm -f "$notes"
           fi
+          release_flags=()
+          if [[ "$TAG" == *-dev.* ]]; then
+            release_flags=(--prerelease --latest=false)
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$msi" --clobber
+            edit_args=()
             if [[ -f "$notes" ]]; then
-              gh release edit "$TAG" --notes-file "$notes"
+              edit_args+=(--notes-file "$notes")
+            fi
+            if (( ${#release_flags[@]} )); then
+              edit_args+=("${release_flags[@]}")
+            fi
+            if (( ${#edit_args[@]} )); then
+              gh release edit "$TAG" "${edit_args[@]}"
             fi
           elif [[ -f "$notes" ]]; then
-            gh release create "$TAG" "$msi" --title "DEEPS KASKAD ${TAG#v}" --notes-file "$notes"
+            gh release create "$TAG" "$msi" --title "DEEPS KASKAD ${TAG#v}" --notes-file "$notes" "${release_flags[@]}"
           else
-            gh release create "$TAG" "$msi" --title "DEEPS KASKAD ${TAG#v}" --generate-notes
+            gh release create "$TAG" "$msi" --title "DEEPS KASKAD ${TAG#v}" --generate-notes "${release_flags[@]}"
           fi

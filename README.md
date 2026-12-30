@@ -25,6 +25,26 @@ WINDRES_CPP=cpp WINDRES_INCLUDE=/usr/share/mingw-w64/include make msi
 
 The build downloads checksum-verified Wintun and split-tunnel driver assets into `.distfiles/`. The signed IVPN driver and its corresponding source archive are in `installer/app-route-driver/`; `make msi` verifies and packages both. See [Selected apps through VPN](docs/app-vpn-driver.md). The MSI is written to `dist/deeps-kaskad-<version>-x64.msi`. No adjacent source checkouts, VM access, signing keys or panel credentials are required. Tool locations can be supplied through `GO`, `WINDRES`, `WIXL` and `RSVG_CONVERT`; `WINDRES_CPP` and `WINDRES_INCLUDE` are available for separately installed MinGW binutils and headers.
 
+### Development releases
+
+Development releases use semantic versions with a `-dev.N` suffix, for example
+`0.8.0-dev.1` and tag `v0.8.0-dev.1`. Windows Installer compares only three
+version fields, so the MSI version encodes the patch and dev number in the
+third field: `X.Y.Z-dev.N` becomes `X.Y.(Z*100+N)` and stable `X.Y.Z` becomes
+`X.Y.(Z*100+99)`. `N` is limited to `1..98`; major and minor are limited to
+`255`, and patch to `654` (Windows Installer fields are `255.255.65535`).
+For example, `0.8.0-dev.1` builds as `0.8.1` and `0.8.0` as `0.8.99`, so dev
+builds upgrade one another, the matching stable release upgrades them, and
+older builds cannot downgrade newer ones. The full version stays in the client,
+file name, release title and notes.
+
+Push a matching tag to run the `release` workflow. Dev tags are published as
+GitHub pre-releases (`--prerelease --latest=false`) and are ignored by the
+stable client update check; a dev client offers the stable release when it
+becomes available. Manual workflow runs must use an existing tag and a source
+ref at that tag's commit. Release notes, when present, live in
+`docs/release-notes/<tag>.md`.
+
 See [Kaskad on Windows](docs/kaskad.md), [Windows app exclusions](docs/app-split-tunnel.md) and the [panel HTTP API](https://github.com/lange232/deeps-kaskad/blob/main/docs/API.md) for details.
 
 ## Interface

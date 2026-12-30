@@ -52,10 +52,17 @@ WINDRES_CPP=cpp WINDRES_INCLUDE=/usr/share/mingw-w64/include make msi
 The [packaging script](../installer/build-kaskad-msi.sh) reads `Number`
 from [version/version.go](../version/version.go), verifies downloaded assets
 in `.distfiles/` and checks the signed IVPN driver and source archive in
-`installer/app-route-driver/`. It builds the GUI executable with Windows
-resources, runs `wixl`, then updates the MSI file versions and upgrade
-properties with `msibuild`. The final output is
-`dist/deeps-kaskad-<version>-x64.msi` and the script prints its SHA-256 digest.
+`installer/app-route-driver/`. `Number` is either `X.Y.Z` or `X.Y.Z-dev.N`.
+The MSI uses the numeric version `X.Y.(Z*100+99)` for stable builds and
+`X.Y.(Z*100+N)` for dev builds (`N` from 1 to 98); the full version is used in
+the executable string resources and the file name. `make test` checks this
+mapping and its limits with `installer/kaskad-version_test.sh`.
+
+It builds the GUI executable with Windows resources, runs `wixl`, then updates
+the MSI file versions and upgrade properties with `msibuild`. The final output
+is `dist/deeps-kaskad-<version>-x64.msi` and the script prints its SHA-256
+digest. Dev tags such as `v0.8.0-dev.1` are published as GitHub pre-releases
+and are not offered to stable clients.
 
 On Windows x64, install the Microsoft Edge WebView2 Evergreen Runtime if
 needed, install the MSI and open **DEEPS KASKAD** from Start. Closing the
