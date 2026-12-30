@@ -159,18 +159,19 @@
   #sideSignOut { grid-column: 2; grid-row: 2; }
   #accountSession { grid-column: 1; grid-row: 2; margin: 0; padding: 0; }
   #accountSession:empty { display: none; }
-  /* App version on the left, the panel release pinned to the right edge. */
+  /* App and panel versions stay on separate lines so neither is truncated. */
   .side-versions {
-    grid-column: 1 / -1; display: flex; align-items: baseline;
-    justify-content: space-between; gap: 8px; min-width: 0;
+    grid-column: 1 / -1; display: flex; flex-direction: column;
+    align-items: flex-start; gap: 0; min-width: 0;
     margin: 0; padding: 0;
+    line-height: var(--ui-lh-tight);
+    font-variant-numeric: tabular-nums;
   }
   #sidebarVersion, #sidebarPanelVersion {
-    flex: 0 1 auto; min-width: 0;
+    display: block; max-width: 100%; min-width: 0;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   #sidebarVersion:empty, #sidebarPanelVersion:empty { display: none; }
-  #sidebarPanelVersion { flex: 0 1 auto; text-align: right; }
   .spacer { flex: 1; }
   button.linklike {
     height: auto; padding: 0; border: 0; border-radius: var(--ui-radius-sm);
