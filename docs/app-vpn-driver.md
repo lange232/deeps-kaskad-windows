@@ -61,13 +61,24 @@ retries for the current selection and tunnel session.
 These policies do not cover IPv6 or unlisted child executables.
 
 The app guard is registered before the split drivers so that fresh
-installations keep higher WFP sublayer priority. If an app guard sublayer with
-a lower weight already exists from an earlier run, it is reused as-is and the
-priority is not raised until that sublayer disappears (for example after a
-reboot). Updating without a reboot has not been verified. The guard installs a
-hard permit limited to IPv4 UDP wildcard binds (`IP_LOCAL_ADDRESS = 0.0.0.0`),
+installations keep higher WFP sublayer priority. Older versions left a shared
+app guard sublayer with weight 65533 after an exclusions-first start; switching
+that installation to VPN-only without a reboot kept the IPv4 UDP socket bound
+to the physical address and allowed direct public traffic. The service now
+checks the owner and weight of an existing sublayer and, if the weight is below
+65535, deletes and recreates it at maximum weight in one WFP transaction. If
+the sublayer is busy, startup fails without removing its filters. Ownership is
+checked by the WFP display name, not an authenticated identity; a sublayer with
+a different display name is left untouched and startup fails. After the split
+driver starts, the service also checks
+that the guard is at maximum weight and strictly above the active Mullvad and
+IVPN driver sublayers, failing the tunnel start otherwise. The guard installs
+a hard permit limited to IPv4 UDP wildcard binds (`IP_LOCAL_ADDRESS = 0.0.0.0`),
 which keeps a new unbound socket available for loopback while explicit binds,
-TCP and IPv6 still reach the driver redirect.
+TCP and IPv6 still reach the driver redirect. Windows 11 update testing
+confirmed migration from a stale low-weight guard without a reboot and clean
+startup after a reboot; Windows 10 smoke testing confirmed creating the guard
+with the expected weight.
 
 On Windows 10 connection policies are unavailable. In exclusions the permit is
 not installed and loopback requires an explicit bind to `127.0.0.1`. In

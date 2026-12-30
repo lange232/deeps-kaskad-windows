@@ -230,6 +230,7 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 
 	if len(splitPaths) != 0 || len(activeApps) != 0 {
 		if err := firewall.EnsureAppGuardLayer(); err != nil {
+			log.Printf("Application routing guard setup failed: %v", err)
 			serviceError = services.ErrorFirewall
 			return
 		}
@@ -252,6 +253,11 @@ func (service *tunnelService) Execute(args []string, r <-chan svc.ChangeRequest,
 			} else {
 				serviceError = services.ErrorFirewall
 			}
+			return
+		}
+		if err := firewall.VerifyAppGuardPriority(); err != nil {
+			log.Printf("Application routing priority check failed: %v", err)
+			serviceError = services.ErrorFirewall
 			return
 		}
 	}

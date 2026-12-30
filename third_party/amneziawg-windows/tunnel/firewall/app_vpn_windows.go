@@ -13,7 +13,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+const appGuardName = "DEEPS KASKAD app guard"
+
 var appVPNGuardLayer = windows.GUID{Data1: 0x18407eee, Data2: 0x56ef, Data3: 0x49ff, Data4: [8]byte{0x89, 0x52, 0xe9, 0xb9, 0x6a, 0xe0, 0x2d, 0xf1}}
+var ivpnSublayerKey = windows.GUID{Data1: 0xd267063d, Data2: 0xed71, Data3: 0x4b65, Data4: [8]byte{0x8c, 0xbd, 0x87, 0x62, 0x96, 0x17, 0x4f, 0x6b}}
 var appVPNNextHop = windows.GUID{Data1: 0x93ae8f5b, Data2: 0x7f6f, Data3: 0x4719, Data4: [8]byte{0x98, 0xc8, 0x14, 0xe9, 0x74, 0x29, 0xef, 0x04}}
 var appVPNArrival = windows.GUID{Data1: 0x618a9b6d, Data2: 0x386b, Data3: 0x4136, Data4: [8]byte{0xad, 0x6e, 0xb5, 0x15, 0x87, 0xcf, 0xb1, 0xcd}}
 
@@ -92,6 +95,40 @@ func EnsureAppGuardLayer() error {
 	return ensureAppGuardLayer()
 }
 
+func appGuardDisplayName(layer *wtFwpmSublayer0) string {
+	if layer == nil || layer.displayData.name == nil {
+		return ""
+	}
+	return windows.UTF16PtrToString(layer.displayData.name)
+}
+
+func appGuardAction(displayName string, weight uint16) (bool, error) {
+	if displayName != appGuardName {
+		return false, fmt.Errorf("app guard sublayer has unexpected owner %q", displayName)
+	}
+	if weight == ^uint16(0) {
+		return false, nil
+	}
+	return true, nil
+}
+
+type namedSublayerWeight struct {
+	name   string
+	weight uint16
+}
+
+func appGuardPriorityError(guardWeight uint16, drivers []namedSublayerWeight) error {
+	if guardWeight != ^uint16(0) {
+		return fmt.Errorf("app guard weight %d is not maximum %d", guardWeight, ^uint16(0))
+	}
+	for _, driver := range drivers {
+		if driver.weight >= guardWeight {
+			return fmt.Errorf("%s sublayer weight %d is not below app guard weight %d", driver.name, driver.weight, guardWeight)
+		}
+	}
+	return nil
+}
+
 func ensureAppGuardLayer() error {
 	// A non-persistent shared sublayer allows two separate dynamic sessions
 	// to reference it. It has no effect after their filters disappear.
@@ -100,12 +137,137 @@ func ensureAppGuardLayer() error {
 		return err
 	}
 	defer fwpmEngineClose0(shared)
-	err = registerSublayer(shared, nil, appVPNGuardLayer, "DEEPS KASKAD app guard", "", ^uint16(0))
-	var layerErr *wfpCodeError
-	if err != nil && !(errors.As(err, &layerErr) && layerErr.code == fwpErrAlreadyExists) {
+	layer, err := sublayerByKey(shared, appVPNGuardLayer)
+	if err != nil {
 		return err
 	}
+	if layer == nil {
+		err = registerSublayer(shared, nil, appVPNGuardLayer, appGuardName, "", ^uint16(0))
+		var layerErr *wfpCodeError
+		if err == nil {
+			created, err := sublayerByKey(shared, appVPNGuardLayer)
+			if err != nil {
+				return err
+			}
+			if created == nil {
+				return errors.New("app guard sublayer missing after creation")
+			}
+			createdName := appGuardDisplayName(created)
+			createdWeight := created.weight
+			fwpmFreeMemory0(unsafe.Pointer(&created))
+			if createdName != appGuardName {
+				return fmt.Errorf("app guard sublayer has unexpected owner %q", createdName)
+			}
+			log.Printf("app guard created; weight=%d", createdWeight)
+			return nil
+		}
+		if !errors.As(err, &layerErr) || layerErr.code != fwpErrAlreadyExists {
+			return err
+		}
+		layer, err = sublayerByKey(shared, appVPNGuardLayer)
+		if err != nil {
+			return err
+		}
+		if layer == nil {
+			return errors.New("app guard sublayer disappeared during registration")
+		}
+	}
+	displayName := appGuardDisplayName(layer)
+	weight := layer.weight
+	fwpmFreeMemory0(unsafe.Pointer(&layer))
+	migrate, err := appGuardAction(displayName, weight)
+	if err != nil {
+		return err
+	}
+	if !migrate {
+		return nil
+	}
+	log.Printf("app guard migration: weight %d -> %d", weight, ^uint16(0))
+	err = runTransaction(shared, func(session uintptr) error {
+		current, err := sublayerByKey(session, appVPNGuardLayer)
+		if err != nil {
+			return err
+		}
+		if current == nil {
+			return errors.New("app guard sublayer disappeared before migration")
+		}
+		currentName := appGuardDisplayName(current)
+		currentWeight := current.weight
+		fwpmFreeMemory0(unsafe.Pointer(&current))
+		migrate, err := appGuardAction(currentName, currentWeight)
+		if err != nil {
+			return err
+		}
+		if !migrate {
+			return nil
+		}
+		if err := deleteSublayer(session, appVPNGuardLayer); err != nil {
+			return err
+		}
+		return registerSublayer(session, nil, appVPNGuardLayer, appGuardName, "", ^uint16(0))
+	})
+	if err != nil {
+		return fmt.Errorf("migrate app guard sublayer: %w", err)
+	}
+	layer, err = sublayerByKey(shared, appVPNGuardLayer)
+	if err != nil {
+		return err
+	}
+	if layer == nil {
+		return errors.New("app guard sublayer missing after migration")
+	}
+	displayName = appGuardDisplayName(layer)
+	weight = layer.weight
+	fwpmFreeMemory0(unsafe.Pointer(&layer))
+	if displayName != appGuardName || weight != ^uint16(0) {
+		return fmt.Errorf("app guard migration left owner %q weight %d", displayName, weight)
+	}
+	log.Printf("app guard migrated; weight=%d", weight)
 	return nil
+}
+
+// VerifyAppGuardPriority fails when the guard is not maximum weight or an
+// active split-tunnel driver sublayer has equal or higher weight.
+func VerifyAppGuardPriority() error {
+	shared, err := createWfpSessionWithFlags(0)
+	if err != nil {
+		return err
+	}
+	defer fwpmEngineClose0(shared)
+	guard, err := sublayerByKey(shared, appVPNGuardLayer)
+	if err != nil {
+		return err
+	}
+	if guard == nil {
+		return errors.New("app guard sublayer is missing")
+	}
+	guardName := appGuardDisplayName(guard)
+	guardWeight := guard.weight
+	fwpmFreeMemory0(unsafe.Pointer(&guard))
+	if guardName != appGuardName {
+		return fmt.Errorf("app guard sublayer has unexpected owner %q", guardName)
+	}
+	known := []struct {
+		name string
+		key  windows.GUID
+	}{
+		{"Mullvad baseline", splitBaseline},
+		{"Mullvad DNS", splitDNS},
+		{"IVPN", ivpnSublayerKey},
+	}
+	drivers := make([]namedSublayerWeight, 0, len(known))
+	for _, driver := range known {
+		layer, err := sublayerByKey(shared, driver.key)
+		if err != nil {
+			return err
+		}
+		if layer == nil {
+			continue
+		}
+		drivers = append(drivers, namedSublayerWeight{name: driver.name, weight: layer.weight})
+		fwpmFreeMemory0(unsafe.Pointer(&layer))
+	}
+	return appGuardPriorityError(guardWeight, drivers)
 }
 
 func installAppVPNFilters(paths []string, luid uint64) (*AppVPNRules, error) {

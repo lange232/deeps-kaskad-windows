@@ -23,21 +23,41 @@ var procFwpmSubLayerDeleteByKey0 = modfwpuclnt.NewProc("FwpmSubLayerDeleteByKey0
 // shutdown never removes a sublayer owned by another VPN client.
 var createdSharedSublayers []windows.GUID
 
-func sublayerExists(session uintptr, key windows.GUID) (bool, error) {
+// sublayerByKey returns a WFP-allocated copy for the caller to free, or nil
+// when the sublayer does not exist.
+func sublayerByKey(session uintptr, key windows.GUID) (*wtFwpmSublayer0, error) {
 	var layer *wtFwpmSublayer0
 	code, _, _ := syscall.SyscallN(procFwpmSubLayerGetByKey0.Addr(), session,
 		uintptr(unsafe.Pointer(&key)), uintptr(unsafe.Pointer(&layer)))
 	switch uint32(code) {
 	case 0:
-		if layer != nil {
-			fwpmFreeMemory0(unsafe.Pointer(&layer))
-		}
-		return true, nil
+		return layer, nil
 	case fwpErrSubLayerNotFound:
-		return false, nil
+		return nil, nil
 	default:
-		return false, &wfpCodeError{call: "FwpmSubLayerGetByKey0", name: "app split tunnel", code: uint32(code)}
+		return nil, &wfpCodeError{call: "FwpmSubLayerGetByKey0", name: "app split tunnel", code: uint32(code)}
 	}
+}
+
+func deleteSublayer(session uintptr, key windows.GUID) error {
+	code, _, _ := syscall.SyscallN(procFwpmSubLayerDeleteByKey0.Addr(), session, uintptr(unsafe.Pointer(&key)))
+	if code != 0 {
+		return &wfpCodeError{call: "FwpmSubLayerDeleteByKey0", name: "app split tunnel", code: uint32(code)}
+	}
+	return nil
+}
+
+func sublayerExists(session uintptr, key windows.GUID) (bool, error) {
+	layer, err := sublayerByKey(session, key)
+	if err != nil {
+		return false, err
+	}
+	if layer == nil {
+		return false, nil
+	}
+	// FwpmFreeMemory0 zeroes the pointer, so remember existence first.
+	fwpmFreeMemory0(unsafe.Pointer(&layer))
+	return true, nil
 }
 
 func ensureSharedSublayer(session uintptr, key windows.GUID, name, description string, weight uint16) error {
@@ -122,9 +142,8 @@ func closeSharedSublayers() {
 	sharedSublayerSession = 0
 	defer fwpmEngineClose0(session)
 	for _, key := range createdSharedSublayers {
-		code, _, _ := syscall.SyscallN(procFwpmSubLayerDeleteByKey0.Addr(), session, uintptr(unsafe.Pointer(&key)))
-		if code != 0 {
-			log.Printf("Could not remove app split tunnel sublayer: %#x", uint32(code))
+		if err := deleteSublayer(session, key); err != nil {
+			log.Printf("Could not remove app split tunnel sublayer: %v", err)
 		}
 	}
 	createdSharedSublayers = createdSharedSublayers[:0]
