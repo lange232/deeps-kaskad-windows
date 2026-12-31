@@ -45,6 +45,268 @@ func TestVPNOnlyUDPRetry(t *testing.T) {
 	})
 }
 
+func TestIPv6RetryKeepsIPv4(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rules := &AppVPNRules{
+			session:     7,
+			udpPolicies: []windows.GUID{{Data1: 1}},
+			v6Paths:     []string{`C:\Apps\example.exe`},
+			v6Luid:      9,
+		}
+		calls := 0
+		install := func(rules *AppVPNRules) error {
+			calls++
+			if calls == 1 {
+				return windows.ERROR_ACCESS_DENIED
+			}
+			rules.udpPoliciesV6 = append(rules.udpPoliciesV6, windows.GUID{Data1: 2})
+			rules.v6Installed = true
+			return nil
+		}
+		rules.refreshIPv6With(install)
+		if calls != 1 || len(rules.udpPolicies) != 1 || len(rules.udpPoliciesV6) != 0 {
+			t.Fatal("IPv6 failure changed IPv4 rules")
+		}
+		rules.refreshIPv6With(install)
+		if calls != 1 {
+			t.Fatal("IPv6 retried before delay")
+		}
+		time.Sleep(2 * time.Second)
+		rules.refreshIPv6With(install)
+		if calls != 2 || len(rules.udpPolicies) != 1 || len(rules.udpPoliciesV6) != 1 {
+			t.Fatal("IPv6 did not recover independently")
+		}
+		rules.refreshIPv6With(install)
+		if calls != 2 {
+			t.Fatal("IPv6 reinstalled after recovery")
+		}
+	})
+}
+
+func withIPv6Hooks(t *testing.T, support func() error, add func(*AppVPNRules, string, uint64) error, permits func(*AppVPNRules, []string) error, del func(uintptr, *windows.GUID) uint32) {
+	t.Helper()
+	oldSupport, oldAdd, oldPermits, oldDelete := ipv6PolicySupport, addIPv6UDPPolicyHook, addIPv6PermitsHook, deleteIPv6PolicyHook
+	ipv6PolicySupport, addIPv6UDPPolicyHook, addIPv6PermitsHook, deleteIPv6PolicyHook = support, add, permits, del
+	t.Cleanup(func() {
+		ipv6PolicySupport, addIPv6UDPPolicyHook, addIPv6PermitsHook, deleteIPv6PolicyHook = oldSupport, oldAdd, oldPermits, oldDelete
+	})
+}
+
+func TestIPv6PolicyFailureRollsBackAndRetries(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rules := &AppVPNRules{
+			session:     7,
+			udpPolicies: []windows.GUID{{Data1: 1}},
+			v6Paths:     []string{`C:\Apps\a.exe`, `C:\Apps\b.exe`},
+			v6Luid:      9,
+		}
+		nextKey := uint32(10)
+		var deleted []uint32
+		permitCalls := 0
+		var permitPaths []string
+		addCalls := 0
+		withIPv6Hooks(t,
+			func() error { return nil },
+			func(r *AppVPNRules, path string, luid uint64) error {
+				if luid != 9 {
+					t.Fatalf("wrong IPv6 LUID: %d", luid)
+				}
+				addCalls++
+				if path == `C:\Apps\b.exe` && addCalls == 2 {
+					return windows.ERROR_ACCESS_DENIED
+				}
+				key := windows.GUID{Data1: nextKey}
+				nextKey++
+				r.udpPoliciesV6 = append(r.udpPoliciesV6, key)
+				return nil
+			},
+			func(r *AppVPNRules, paths []string) error {
+				permitCalls++
+				permitPaths = append([]string(nil), paths...)
+				return nil
+			},
+			func(_ uintptr, key *windows.GUID) uint32 {
+				deleted = append(deleted, key.Data1)
+				return 0
+			})
+		rules.RefreshIPv6()
+		if len(rules.udpPolicies) != 1 || len(rules.udpPoliciesV6) != 0 || rules.v6Installed ||
+			permitCalls != 0 || !slices.Equal(deleted, []uint32{10}) {
+			t.Fatalf("partial IPv6 failure was not rolled back: policies=%v deleted=%v permits=%d",
+				rules.udpPoliciesV6, deleted, permitCalls)
+		}
+		rules.RefreshIPv6()
+		if addCalls != 2 {
+			t.Fatal("IPv6 retried before delay")
+		}
+		time.Sleep(2 * time.Second)
+		rules.RefreshIPv6()
+		if !rules.v6Installed || len(rules.udpPolicies) != 1 || len(rules.udpPoliciesV6) != 2 ||
+			permitCalls != 1 || !slices.Equal(permitPaths, rules.v6Paths) {
+			t.Fatalf("IPv6 did not recover cleanly: policies=%v permits=%v", rules.udpPoliciesV6, permitPaths)
+		}
+		rules.RefreshIPv6()
+		if addCalls != 4 || permitCalls != 1 {
+			t.Fatal("installed IPv6 policies were installed twice")
+		}
+	})
+}
+
+func TestIPv6PermitFailureRollsBackPolicies(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rules := &AppVPNRules{
+			session:     7,
+			udpPolicies: []windows.GUID{{Data1: 1}},
+			v6Paths:     []string{`C:\Apps\a.exe`, `C:\Apps\b.exe`},
+			v6Luid:      9,
+		}
+		nextKey := uint32(20)
+		var deleted []uint32
+		permitCalls := 0
+		permitFail := true
+		withIPv6Hooks(t,
+			func() error { return nil },
+			func(r *AppVPNRules, path string, luid uint64) error {
+				key := windows.GUID{Data1: nextKey}
+				nextKey++
+				r.udpPoliciesV6 = append(r.udpPoliciesV6, key)
+				return nil
+			},
+			func(r *AppVPNRules, paths []string) error {
+				permitCalls++
+				if permitFail {
+					return windows.ERROR_ACCESS_DENIED
+				}
+				if !slices.Equal(paths, rules.v6Paths) {
+					t.Fatalf("unexpected permit paths: %v", paths)
+				}
+				return nil
+			},
+			func(_ uintptr, key *windows.GUID) uint32 {
+				deleted = append(deleted, key.Data1)
+				return 0
+			})
+		rules.RefreshIPv6()
+		if len(rules.udpPolicies) != 1 || len(rules.udpPoliciesV6) != 0 || rules.v6Installed ||
+			!slices.Equal(deleted, []uint32{20, 21}) {
+			t.Fatalf("permit failure did not roll back IPv6 policies: policies=%v deleted=%v",
+				rules.udpPoliciesV6, deleted)
+		}
+		permitFail = false
+		time.Sleep(2 * time.Second)
+		rules.RefreshIPv6()
+		if !rules.v6Installed || len(rules.udpPoliciesV6) != 2 || permitCalls != 2 {
+			t.Fatalf("IPv6 permit recovery failed: policies=%v permits=%d", rules.udpPoliciesV6, permitCalls)
+		}
+		seen := map[uint32]bool{}
+		for _, key := range rules.udpPoliciesV6 {
+			if seen[key.Data1] {
+				t.Fatalf("duplicate IPv6 policy key: %v", key)
+			}
+			seen[key.Data1] = true
+		}
+	})
+}
+
+func TestIPv6CleanupFailureRetriedBeforeInstall(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rules := &AppVPNRules{
+			session:     7,
+			udpPolicies: []windows.GUID{{Data1: 1}},
+			v6Paths:     []string{`C:\Apps\a.exe`, `C:\Apps\b.exe`},
+			v6Luid:      9,
+		}
+		nextKey := uint32(30)
+		deleteFail := true
+		deleteCalls := 0
+		addCalls := 0
+		permitCalls := 0
+		withIPv6Hooks(t,
+			func() error { return nil },
+			func(r *AppVPNRules, path string, luid uint64) error {
+				addCalls++
+				if path == `C:\Apps\b.exe` && addCalls == 2 {
+					return windows.ERROR_ACCESS_DENIED
+				}
+				key := windows.GUID{Data1: nextKey}
+				nextKey++
+				r.udpPoliciesV6 = append(r.udpPoliciesV6, key)
+				return nil
+			},
+			func(r *AppVPNRules, paths []string) error {
+				permitCalls++
+				return nil
+			},
+			func(_ uintptr, key *windows.GUID) uint32 {
+				deleteCalls++
+				if deleteFail {
+					return 5
+				}
+				return 0
+			})
+		rules.RefreshIPv6()
+		if len(rules.udpPoliciesV6) != 1 || rules.udpPoliciesV6[0].Data1 != 30 || rules.v6Installed {
+			t.Fatalf("failed cleanup lost IPv6 key: %v", rules.udpPoliciesV6)
+		}
+		deleteFail = false
+		time.Sleep(2 * time.Second)
+		rules.RefreshIPv6()
+		if addCalls != 4 || deleteCalls != 2 || permitCalls != 1 || !rules.v6Installed ||
+			len(rules.udpPoliciesV6) != 2 || rules.udpPoliciesV6[0].Data1 != 31 {
+			t.Fatalf("cleanup/retry state wrong: add=%d delete=%d permits=%d policies=%v",
+				addCalls, deleteCalls, permitCalls, rules.udpPoliciesV6)
+		}
+	})
+}
+
+func TestIPv6PermitUsesInstalledPathsOnly(t *testing.T) {
+	rules := &AppVPNRules{
+		session: 7,
+		v6Paths: []string{`C:\Apps\missing.exe`, `C:\Apps\good.exe`},
+		v6Luid:  9,
+	}
+	var permitPaths []string
+	withIPv6Hooks(t,
+		func() error { return nil },
+		func(r *AppVPNRules, path string, luid uint64) error {
+			if path == `C:\Apps\missing.exe` {
+				return windows.ERROR_FILE_NOT_FOUND
+			}
+			r.udpPoliciesV6 = append(r.udpPoliciesV6, windows.GUID{Data1: 40})
+			return nil
+		},
+		func(r *AppVPNRules, paths []string) error {
+			permitPaths = append([]string(nil), paths...)
+			return nil
+		},
+		func(uintptr, *windows.GUID) uint32 { return 0 })
+	rules.RefreshIPv6()
+	if !rules.v6Installed || !slices.Equal(permitPaths, []string{`C:\Apps\good.exe`}) {
+		t.Fatalf("permit installed for missing path: %v", permitPaths)
+	}
+}
+
+func TestIPv6UnsupportedStopsRetries(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rules := &AppVPNRules{
+			session: 7,
+			v6Paths: []string{`C:\Apps\example.exe`},
+			v6Luid:  9,
+		}
+		calls := 0
+		install := func(*AppVPNRules) error {
+			calls++
+			return ErrUDPPolicyUnsupported
+		}
+		rules.refreshIPv6With(install)
+		time.Sleep(time.Hour)
+		rules.refreshIPv6With(install)
+		if calls != 1 || !rules.v6Retry.stopped {
+			t.Fatal("unsupported IPv6 retried")
+		}
+	})
+}
+
 func TestUDPPolicyRetry(t *testing.T) {
 	now := time.Now()
 	var r UDPPolicyRetry
@@ -217,6 +479,62 @@ func TestAppBindPermitConditions(t *testing.T) {
 		got[2].conditionValue._type != cFWP_UINT32 ||
 		got[2].conditionValue.value != 0 {
 		t.Fatal("bind permit must match only wildcard 0.0.0.0")
+	}
+}
+
+func TestAppBindPermitConditionsV6(t *testing.T) {
+	var app wtFwpByteBlob
+	local := wtFwpV6AddrAndMask{prefixLength: 128}
+	var pin runtime.Pinner
+	pin.Pin(&app)
+	pin.Pin(&local)
+	defer pin.Unpin()
+	got := appBindPermitConditionsV6(&app, &local)
+	if len(got) != 3 {
+		t.Fatalf("got %d conditions, want 3", len(got))
+	}
+	if got[0].fieldKey != cFWPM_CONDITION_ALE_APP_ID ||
+		got[0].matchType != cFWP_MATCH_EQUAL ||
+		got[0].conditionValue._type != cFWP_BYTE_BLOB_TYPE ||
+		got[0].conditionValue.value != uintptr(unsafe.Pointer(&app)) {
+		t.Fatal("IPv6 bind permit must match the selected executable")
+	}
+	if got[1].fieldKey != cFWPM_CONDITION_IP_PROTOCOL ||
+		got[1].matchType != cFWP_MATCH_EQUAL ||
+		got[1].conditionValue._type != cFWP_UINT8 ||
+		got[1].conditionValue.value != uintptr(cIPPROTO_UDP) {
+		t.Fatal("IPv6 bind permit must match only UDP")
+	}
+	if got[2].fieldKey != cFWPM_CONDITION_IP_LOCAL_ADDRESS ||
+		got[2].matchType != cFWP_MATCH_EQUAL ||
+		got[2].conditionValue._type != cFWP_V6_ADDR_MASK ||
+		got[2].conditionValue.value != uintptr(unsafe.Pointer(&local)) ||
+		local.addr != [16]byte{} || local.prefixLength != 128 {
+		t.Fatal("IPv6 bind permit must match only wildcard ::/128")
+	}
+}
+
+func TestIPv6UDPPolicyScopesApplicationAndExcludesLoopback(t *testing.T) {
+	var app wtFwpByteBlob
+	var loopback wtFwpV6AddrAndMask
+	var pin runtime.Pinner
+	pin.Pin(&app)
+	pin.Pin(&loopback)
+	defer pin.Unpin()
+	got := ipv6UDPPolicyConditions(&app, &loopback)
+	if len(got) != 3 || got[0].fieldKey != cFWPM_CONDITION_ALE_APP_ID ||
+		got[0].matchType != cFWP_MATCH_EQUAL || got[0].conditionValue._type != cFWP_BYTE_BLOB_TYPE ||
+		got[0].conditionValue.value != uintptr(unsafe.Pointer(&app)) {
+		t.Fatal("IPv6 policy must match only the selected executable")
+	}
+	if got[1].fieldKey != cFWPM_CONDITION_IP_PROTOCOL || got[1].matchType != cFWP_MATCH_EQUAL ||
+		got[1].conditionValue._type != cFWP_UINT8 || got[1].conditionValue.value != uintptr(cIPPROTO_UDP) {
+		t.Fatal("IPv6 policy must match only UDP")
+	}
+	if got[2].fieldKey != cFWPM_CONDITION_IP_REMOTE_ADDRESS || got[2].matchType != cFWP_MATCH_NOT_EQUAL ||
+		got[2].conditionValue._type != cFWP_V6_ADDR_MASK || got[2].conditionValue.value != uintptr(unsafe.Pointer(&loopback)) ||
+		loopback.addr != [16]byte{15: 1} || loopback.prefixLength != 128 {
+		t.Fatal("IPv6 policy must exclude ::1/128")
 	}
 }
 

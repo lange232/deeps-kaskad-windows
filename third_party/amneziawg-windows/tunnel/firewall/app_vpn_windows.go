@@ -31,9 +31,15 @@ var appVPNBindV6 = windows.GUID{Data1: 0xbef02c9c, Data2: 0x606b, Data3: 0x4536,
 // AppVPNRules owns a dynamic WFP session. Its filters disappear when the
 // owner exits, including when Windows Installer stops the manager.
 type AppVPNRules struct {
-	session     uintptr
-	udpPolicies []windows.GUID
-	vpnUDP      *vpnUDPRouting
+	session       uintptr
+	udpPolicies   []windows.GUID
+	udpPoliciesV6 []windows.GUID
+	vpnUDP        *vpnUDPRouting
+	v6Paths       []string
+	v6Luid        uint64
+	v6Excluded    bool
+	v6Installed   bool
+	v6Retry       UDPPolicyRetry
 }
 
 type vpnUDPRouting struct {
@@ -52,8 +58,11 @@ func (rules *AppVPNRules) RefreshVPNOnlyUDP() {
 		if err := checkUDPPolicySupport(); err != nil {
 			return nil, err
 		}
-		return installUDPBatch(paths, luid, false)
+		return installUDPBatch(paths, luid, luid, false)
 	})
+	if rules.vpnUDP.rules != nil {
+		rules.vpnUDP.rules.RefreshIPv6()
+	}
 }
 
 func (u *vpnUDPRouting) refresh(install func([]string, uint64) (*AppVPNRules, error)) {
@@ -293,7 +302,7 @@ func installAppVPNFilters(paths []string, luid uint64) (*AppVPNRules, error) {
 				}
 				return fmt.Errorf("install VPN-only rules for %q: %w", path, err)
 			}
-			if err := addAppBindPermits(session, path); err != nil {
+			if err := addAppBindPermitV4(session, path); err != nil {
 				return fmt.Errorf("install loopback bind permits for %q: %w", path, err)
 			}
 			if err := addAppLoopbackPermits(session, path); err != nil {
@@ -406,26 +415,39 @@ func appBindPermitConditions(appID *wtFwpByteBlob) []wtFwpmFilterCondition0 {
 	}
 }
 
-// addAppBindPermits installs a hard permit for IPv4 UDP wildcard binds. The
-// split-tunnel drivers rewrite wildcard binds at bind-redirect; the hard
-// permit keeps the socket unbound for loopback while explicit binds still
-// reach the driver. TCP and IPv6 are not changed.
-func addAppBindPermits(session uintptr, path string) error {
-	name, err := windows.UTF16PtrFromString(path)
-	if err != nil {
-		return err
+func appBindPermitConditionsV6(appID *wtFwpByteBlob, local *wtFwpV6AddrAndMask) []wtFwpmFilterCondition0 {
+	return []wtFwpmFilterCondition0{
+		{
+			fieldKey:  cFWPM_CONDITION_ALE_APP_ID,
+			matchType: cFWP_MATCH_EQUAL,
+			conditionValue: wtFwpConditionValue0{
+				_type: cFWP_BYTE_BLOB_TYPE,
+				value: uintptr(unsafe.Pointer(appID)),
+			},
+		},
+		{
+			fieldKey:  cFWPM_CONDITION_IP_PROTOCOL,
+			matchType: cFWP_MATCH_EQUAL,
+			conditionValue: wtFwpConditionValue0{
+				_type: cFWP_UINT8, value: uintptr(cIPPROTO_UDP),
+			},
+		},
+		{
+			fieldKey:  cFWPM_CONDITION_IP_LOCAL_ADDRESS,
+			matchType: cFWP_MATCH_EQUAL,
+			conditionValue: wtFwpConditionValue0{
+				_type: cFWP_V6_ADDR_MASK,
+				value: uintptr(unsafe.Pointer(local)),
+			},
+		},
 	}
-	var appID *wtFwpByteBlob
-	if err := fwpmGetAppIdFromFileName0(name, unsafe.Pointer(&appID)); err != nil {
-		return err
-	}
-	defer fwpmFreeMemory0(unsafe.Pointer(&appID))
+}
 
+func addAppBindPermitFilter(session uintptr, path string, layer windows.GUID, conditions []wtFwpmFilterCondition0) error {
 	display, err := createWtFwpmDisplayData0("DEEPS KASKAD loopback bind permit", path)
 	if err != nil {
 		return err
 	}
-	conditions := appBindPermitConditions(appID)
 	// The split-tunnel driver uses an FWP_UINT64 weight of MAXUINT64; an
 	// FWP_UINT8 weight would always lose inside the same layer.
 	var maximum uint64 = ^uint64(0)
@@ -437,9 +459,46 @@ func addAppBindPermits(session uintptr, path string) error {
 		numFilterConditions: uint32(len(conditions)),
 		filterCondition:     &conditions[0],
 		action:              wtFwpmAction0{_type: cFWP_ACTION_PERMIT},
+		layerKey:            layer,
 	}
-	filter.layerKey = appVPNBindV4
 	return fwpmFilterAdd0(session, &filter, 0, nil)
+}
+
+// addAppBindPermitV4 installs a hard permit for IPv4 UDP wildcard binds. The
+// split-tunnel drivers rewrite wildcard binds at bind-redirect; the hard
+// permit keeps the socket unbound for loopback while explicit binds still
+// reach the driver. TCP is not changed.
+func addAppBindPermitV4(session uintptr, path string) error {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	var appID *wtFwpByteBlob
+	if err := fwpmGetAppIdFromFileName0(name, unsafe.Pointer(&appID)); err != nil {
+		return err
+	}
+	defer fwpmFreeMemory0(unsafe.Pointer(&appID))
+	return addAppBindPermitFilter(session, path, appVPNBindV4, appBindPermitConditions(appID))
+}
+
+// addAppBindPermitV6 installs the matching permit for IPv6 UDP wildcard binds
+// only when IPv6 routing policies are active.
+func addAppBindPermitV6(session uintptr, path string) error {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	var appID *wtFwpByteBlob
+	if err := fwpmGetAppIdFromFileName0(name, unsafe.Pointer(&appID)); err != nil {
+		return err
+	}
+	defer fwpmFreeMemory0(unsafe.Pointer(&appID))
+	var local6 wtFwpV6AddrAndMask
+	local6.prefixLength = 128
+	var pin runtime.Pinner
+	pin.Pin(&local6)
+	defer pin.Unpin()
+	return addAppBindPermitFilter(session, path, appVPNBindV6, appBindPermitConditionsV6(appID, &local6))
 }
 
 // addAppLoopbackPermits keeps the selected application's local sockets

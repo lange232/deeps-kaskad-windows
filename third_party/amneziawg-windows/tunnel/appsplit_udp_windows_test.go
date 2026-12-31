@@ -68,52 +68,55 @@ func testExcludedUDPUplinkChange(t *testing.T) {
 	// Identical addresses avoid driver I/O and exercise adapter replacement
 	// even when the new network has the same IPv4 configuration.
 	d := appSplit{active: true, excluded: []string{`C:\Apps\example.exe`}}
-	var calls []uint64
-	install := func(paths []string, luid uint64) (*firewall.AppVPNRules, error) {
+	var calls [][2]uint64
+	install := func(paths []string, luid4, luid6 uint64) (*firewall.AppVPNRules, error) {
 		if !slices.Equal(paths, d.excluded) || d.udpRules != nil {
 			t.Fatal("wrong selection or previous rules still active")
 		}
-		calls = append(calls, luid)
-		if luid == 2 && len(calls) == 2 {
+		calls = append(calls, [2]uint64{luid4, luid6})
+		if luid4 == 2 && len(calls) == 2 {
 			return nil, errors.New("policy rejected")
 		}
-		if luid == 3 {
+		if luid4 == 3 {
 			return nil, firewall.ErrUDPPolicyUnsupported
 		}
 		return &firewall.AppVPNRules{}, nil
 	}
-	refresh := func(id winipcfg.LUID, wantRules bool) {
+	refresh := func(id, id6 winipcfg.LUID, wantRules bool) {
 		t.Helper()
-		if err := d.refreshExclusions(d.last, id, install); err != nil {
+		if err := d.refreshExclusions(d.last, id, id6, install); err != nil {
 			t.Fatal(err)
 		}
 		if (d.udpRules != nil) != wantRules || !d.active {
-			t.Fatalf("unexpected fallback on uplink %d", id)
+			t.Fatalf("unexpected fallback on uplink %d/%d", id, id6)
 		}
 	}
-	refresh(1, true)
-	refresh(1, true)
-	refresh(2, false)
+	refresh(1, 10, true)
+	refresh(1, 10, true)
+	refresh(2, 10, false)
 	time.Sleep(time.Second)
-	refresh(2, false)
+	refresh(2, 10, false)
 	time.Sleep(time.Second)
-	refresh(2, true)
+	refresh(2, 10, true)
 	time.Sleep(time.Minute)
-	refresh(2, true)
-	refresh(3, false)
+	refresh(2, 10, true)
+	refresh(3, 20, false)
 	time.Sleep(time.Hour)
-	refresh(3, false)
-	refresh(4, true)
-	if !slices.Equal(calls, []uint64{1, 2, 2, 3, 4}) {
+	refresh(3, 20, false)
+	refresh(4, 20, true)
+	refresh(4, 21, true)
+	refresh(4, 21, true)
+	want := [][2]uint64{{1, 10}, {2, 10}, {2, 10}, {3, 20}, {4, 20}, {4, 21}}
+	if !slices.Equal(calls, want) {
 		t.Fatalf("policy installations: %v", calls)
 	}
 	d.active = false
-	if err := d.suspend(); err != nil || d.udpRules != nil || d.udpUplink != 0 {
-		t.Fatal("suspend must forget the uplink and release the rules")
+	if err := d.suspend(); err != nil || d.udpRules != nil || d.udpUplink != 0 || d.udpUplink6 != 0 {
+		t.Fatal("suspend must forget the uplinks and release the rules")
 	}
 	d.active = true
-	refresh(4, true)
-	if len(calls) != 6 {
+	refresh(4, 21, true)
+	if len(calls) != len(want)+1 {
 		t.Fatal("missing reinstall after reconnect")
 	}
 }

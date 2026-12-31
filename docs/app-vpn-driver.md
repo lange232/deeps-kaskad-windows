@@ -38,7 +38,7 @@ version 3.15.15; UDP, IPv6, DNS, exclusions and other driver versions remain
 strict. A run with no other failures is reported as `PASS WITH KNOWN
 LIMITATIONS`, not plain `PASS`. IPv6 is handled separately.
 
-### IPv4 UDP and loopback
+### IPv4/IPv6 UDP and loopback
 
 On Windows x64 the tunnel checks for `FwpmConnectionPolicyAdd0` and
 `FwpmConnectionPolicyDeleteByKey0`. For each enabled executable it requests
@@ -58,7 +58,22 @@ guards. UDP may then time out rather than use the physical interface.
 The service retries unknown settings and installation errors after 2 seconds,
 doubling the delay up to 60 seconds. Disabled policies and missing APIs stop
 retries for the current selection and tunnel session.
-These policies do not cover IPv6 or unlisted child executables.
+
+IPv6 UDP uses the same connection-policy mechanism when the IPv6 active route
+policies setting is enabled. In VPN-only mode selected applications use the
+tunnel next-hop interface; in exclusions the excluded applications use the
+uplink next-hop interface. The policy excludes only `::1/128`, so loopback
+continues to work while long-running sockets remain attached to the tunnel or
+uplink. TCP6 policies are not installed: the split driver already redirects
+TCP6 correctly. If IPv6 route policies are disabled or unavailable, IPv6 UDP
+policies are skipped and IPv6 keeps the baseline driver behavior; automatic
+`::1` then fails with `ERR10049` and requires an explicit `::1` bind.
+IPv6 policy installation has its own rollback and retry state: a failure keeps
+the IPv4 policies active, removes partial IPv6 policies and retries later; the
+IPv6 loopback permit is installed only after the IPv6 policies succeed.
+Synthetic IPv6 testing confirmed the routing and loopback behavior; a real
+external IPv6 provider and DNS have not yet been tested.
+These policies do not cover unlisted child executables.
 
 The app guard is registered before the split drivers so that fresh
 installations keep higher WFP sublayer priority. Older versions left a shared
@@ -73,12 +88,15 @@ a different display name is left untouched and startup fails. After the split
 driver starts, the service also checks
 that the guard is at maximum weight and strictly above the active Mullvad and
 IVPN driver sublayers, failing the tunnel start otherwise. The guard installs
-a hard permit limited to IPv4 UDP wildcard binds (`IP_LOCAL_ADDRESS = 0.0.0.0`),
-which keeps a new unbound socket available for loopback while explicit binds,
-TCP and IPv6 still reach the driver redirect. Windows 11 update testing
-confirmed migration from a stale low-weight guard without a reboot and clean
-startup after a reboot; Windows 10 smoke testing confirmed creating the guard
-with the expected weight.
+a hard permit limited to IPv4 UDP wildcard binds (`IP_LOCAL_ADDRESS = 0.0.0.0`)
+and, when IPv6 UDP policies are active, a matching permit for IPv6 UDP wildcard
+binds (`IP_LOCAL_ADDRESS = ::/128`). This keeps a new unbound socket available
+for loopback while explicit binds, TCP and IPv6 still reach the driver
+redirect. The IPv6 permit is omitted when IPv6 policies are unavailable, so
+external IPv6 UDP does not lose the driver bind redirect. Windows 11 update
+testing confirmed migration from a stale low-weight guard without a reboot and
+clean startup after a reboot; Windows 10 smoke testing confirmed creating the
+guard with the expected weight.
 
 On Windows 10 connection policies are unavailable. In exclusions the permit is
 not installed and loopback requires an explicit bind to `127.0.0.1`. In
