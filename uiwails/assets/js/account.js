@@ -12,7 +12,7 @@ function renderAccount() {
   $('accountSignedOut').textContent = t('Not signed in', 'Вход не выполнен');
   $('accountSession').textContent = state.signedIn ? sessionText() : '';
   const versionNode = $('sidebarVersion');
-  versionNode.textContent = state.version ? t('Version ', 'Версия ') + state.version : '';
+  versionNode.textContent = state.version ? t('Version: ', 'Версия: ') + state.version : '';
   versionNode.title = versionNode.textContent;
   const panelVersion = state.panelVersion ? t('Panel: ', 'Панель: ') + state.panelVersion : '';
   const panelNode = $('sidebarPanelVersion');
