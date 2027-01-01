@@ -163,5 +163,40 @@ with open(path, 'w', encoding='utf-8', newline='') as target:
     target.writelines(rows)
 PY
 "$msibuild" "$stage/$msi" -i "$stage/Property.idt"
+# wixl 0.106 cannot author an inline JScript custom action (type 37). The
+# pre-install check records whether DEEPSKASKADManager was actually running;
+# RestoreManager only restores a service that was running before the upgrade.
+"$msiinfo" export "$stage/$msi" CustomAction > "$stage/CustomAction.idt"
+"$msiinfo" export "$stage/$msi" InstallExecuteSequence > "$stage/InstallExecuteSequence.idt"
+python3 - "$stage/CustomAction.idt" "$stage/InstallExecuteSequence.idt" <<'PY'
+import sys
+
+custom_path, sequence_path = sys.argv[1], sys.argv[2]
+script = (
+    'Session.Property("Kmr")="0";try{var q=GetObject("winmgmts:root\\\\cimv2")'
+    '.ExecQuery("select Name from Win32_Service where Name=\'DEEPSKASKADManager\' '
+    'and State=\'Running\'");if(q.Count>0)Session.Property("Kmr")="1"}catch(e){}'
+)
+if len(script) > 255:
+    raise SystemExit('script length changed')
+with open(custom_path, 'a', encoding='utf-8', newline='') as target:
+    target.write(f'KaskadCheckManager\t4197\t\t{script}\t\r\n')
+with open(sequence_path, encoding='utf-8', newline='') as source:
+    rows = source.readlines()
+for line in rows[2:]:
+    fields = line.rstrip('\r\n').split('\t')
+    if fields[0] == 'CostFinalize':
+        cost_sequence = int(fields[2])
+        break
+else:
+    raise SystemExit('MSI is missing CostFinalize')
+check_sequence = cost_sequence + 1
+if any(line.split('\t')[0] == 'KaskadCheckManager' for line in rows):
+    raise SystemExit('MSI already has KaskadCheckManager')
+with open(sequence_path, 'a', encoding='utf-8', newline='') as target:
+    target.write(f'KaskadCheckManager\t\t{check_sequence}\r\n')
+PY
+"$msibuild" "$stage/$msi" -i "$stage/CustomAction.idt"
+"$msibuild" "$stage/$msi" -i "$stage/InstallExecuteSequence.idt"
 mv -f -- "$stage/$msi" "$root/dist/$msi"
 sha256sum "$root/dist/$msi"

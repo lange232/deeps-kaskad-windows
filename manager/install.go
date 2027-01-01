@@ -110,19 +110,21 @@ func InstallManager() error {
 		return err
 	}
 
-	config := mgr.Config{
-		ServiceType:  windows.SERVICE_WIN32_OWN_PROCESS,
-		StartType:    mgr.StartAutomatic,
-		ErrorControl: mgr.ErrorNormal,
-		DisplayName:  version.ProductName + " Manager",
-	}
-
-	service, err = m.CreateService(serviceName, path, config, "/managerservice")
+	service, err = m.CreateService(serviceName, path, managerServiceConfig(), "/managerservice")
 	if err != nil {
 		return err
 	}
 	err = service.Start()
 	return errors.Join(err, service.Close())
+}
+
+func managerServiceConfig() mgr.Config {
+	return mgr.Config{
+		ServiceType:  windows.SERVICE_WIN32_OWN_PROCESS,
+		StartType:    mgr.StartAutomatic,
+		ErrorControl: mgr.ErrorNormal,
+		DisplayName:  version.ProductName + " Manager",
+	}
 }
 
 func UninstallManager() error {
@@ -232,7 +234,10 @@ func UninstallTunnel(name string) error {
 }
 
 func waitForServiceRemoval(m *mgr.Mgr, name string) error {
-	deadline := time.Now().Add(35 * time.Second)
+	return waitForServiceRemovalUntil(m, name, time.Now().Add(35*time.Second))
+}
+
+func waitForServiceRemovalUntil(m *mgr.Mgr, name string, deadline time.Time) error {
 	for {
 		service, err := m.OpenService(name)
 		switch err {
@@ -245,10 +250,14 @@ func waitForServiceRemoval(m *mgr.Mgr, name string) error {
 		default:
 			return err
 		}
-		if time.Now().After(deadline) {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
 			return ErrServiceStopTimeout
 		}
-		time.Sleep(200 * time.Millisecond)
+		if remaining > 200*time.Millisecond {
+			remaining = 200 * time.Millisecond
+		}
+		time.Sleep(remaining)
 	}
 }
 

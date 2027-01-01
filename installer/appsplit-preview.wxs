@@ -32,8 +32,10 @@
     <Condition Message="This version of DEEPS KASKAD is already installed. Uninstall it before repairing or reinstalling. A newer version also blocks this installer.">Installed OR (NOT KASKAD_NEWER AND NOT KASKAD_NEWER_PREVIEW AND NOT KASKAD_SAME)</Condition>
     <!-- Older MSIs remove these shared services during their own uninstall. -->
     <Condition Message="An older installer would remove a shared AmneziaWG service. Exit the old client from the system tray before upgrading.">Installed OR (NOT KASKAD_OLDER_OR_SAME AND NOT KASKAD_LEGACY_PREVIEW) OR (NOT LEGACY_MANAGER_IMAGE AND NOT LEGACY_DRIVER_IMAGE)</Condition>
+    <CustomAction Id="RestoreManager" FileKey="ClientExe" ExeCommand="/restoremanagerservice" Execute="commit" Return="ignore" Impersonate="no"/>
     <InstallExecuteSequence>
       <RemoveExistingProducts After="InstallInitialize"/>
+      <Custom Action="RestoreManager" After="StartServices">NOT REMOVE AND $$Client=3 AND Kmr="1"</Custom>
     </InstallExecuteSequence>
     <Icon Id="DeepsKaskad.ico" SourceFile="deeps-kaskad.ico"/>
     <Directory Id="TARGETDIR" Name="SourceDir">

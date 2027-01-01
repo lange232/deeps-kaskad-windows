@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/svc/eventlog"
 
 	"github.com/amnezia-vpn/amneziawg-windows/v3/tunnel"
 
@@ -29,6 +30,42 @@ import (
 	"deepskaskad/windows/uiwails"
 	"deepskaskad/windows/version"
 )
+
+const restoreManagerProcessTimeout = 48 * time.Second
+
+func logRestoreManagerError(err error) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		logEntry, openErr := eventlog.Open(version.ProductName)
+		if openErr != nil {
+			return
+		}
+		defer logEntry.Close()
+		_ = logEntry.Error(1, err.Error())
+	}()
+	timer := time.NewTimer(2 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+	}
+}
+
+func runRestoreManagerService() error {
+	result := make(chan error, 1)
+	go func() {
+		result <- manager.RestoreManagerService()
+	}()
+	timer := time.NewTimer(restoreManagerProcessTimeout)
+	defer timer.Stop()
+	select {
+	case err := <-result:
+		return err
+	case <-timer.C:
+		return fmt.Errorf("manager restore timed out after %s", restoreManagerProcessTimeout)
+	}
+}
 
 func setLogFile() {
 	logHandle, err := windows.GetStdHandle(windows.STD_ERROR_HANDLE)
@@ -67,6 +104,7 @@ func usage() {
 	flags := [...]string{
 		l18n.Sprintf("(no argument): elevate and install manager service"),
 		"/installmanagerservice",
+		"/restoremanagerservice",
 		"/installtunnelservice CONFIG_PATH",
 		"/uninstallmanagerservice",
 		"/uninstalltunnelservice TUNNEL_NAME",
@@ -157,6 +195,17 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == kaskad.PresetIconRendererArg {
 		if err := kaskad.RenderPresetIcon(os.Stdin, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	if len(os.Args) >= 2 && os.Args[1] == "/restoremanagerservice" {
+		if len(os.Args) != 2 {
+			os.Exit(2)
+		}
+		if err := runRestoreManagerService(); err != nil {
+			logRestoreManagerError(err)
 			os.Exit(1)
 		}
 		return
